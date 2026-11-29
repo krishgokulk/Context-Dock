@@ -30,7 +30,7 @@ struct GlobalCommandRuntime {
     var run: @MainActor (SystemCommand, String) async -> String?
 
     static let live = GlobalCommandRuntime(
-        commands: { SystemCommandsRegistry.shared.commands },
+        commands: { GlobalCommandCapabilities.effectiveCommands() },
         readValue: { await GlobalCommandCapabilities.readLiveValue(of: $0) },
         run: { await GlobalCommandCapabilities.runLive($0, value: $1) })
 }
@@ -38,6 +38,21 @@ struct GlobalCommandRuntime {
 enum GlobalCommandCapabilities {
     /// Capability ids are namespaced so the registry can clear/refresh just these.
     static let idPrefix = "globalcmd."
+
+    /// Live registry commands plus enabled, runnable built-in system controls
+    /// (Bluetooth, Wi-Fi, Volume, Appearance, Keep Awake, Sleep, Empty Trash,
+    /// Restart, Shut Down) retired from the launcher's SystemCommandsRegistry to
+    /// avoid duplicating SystemUtilities.doraxpack, while keeping native General Chat
+    /// live-state reads and approval-backed system capabilities intact.
+    @MainActor
+    static func effectiveCommands() -> [SystemCommand] {
+        let live = SystemCommandsRegistry.shared.commands
+        let liveNames = Set(live.map { $0.name.lowercased() })
+        let builtinFallback = SystemCommandsRegistry.defaults.filter { cmd in
+            cmd.isEnabled && isRunnable(cmd) && !liveNames.contains(cmd.name.lowercased())
+        }
+        return live + builtinFallback
+    }
 
     static func register(in registry: CapabilityRegistry) {
         for capability in capabilities(runtime: .live) {
@@ -78,7 +93,7 @@ enum GlobalCommandCapabilities {
         let q = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let actionSignals = ["run ", "execute ", "open ", "start ", "launch "]
         guard actionSignals.contains(where: q.hasPrefix) else { return nil }
-        guard let command = SystemCommandsRegistry.shared.commands
+        guard let command = effectiveCommands()
             .filter({ $0.isEnabled && isRunnable($0) })
             .sorted(by: { $0.name.count > $1.name.count })
             .first(where: { q.contains($0.name.lowercased()) })
@@ -249,7 +264,7 @@ enum GlobalCommandCapabilities {
     private static func rankedMatches(for query: String) -> [(command: SystemCommand, score: Int)] {
         let terms = significantTerms(query)
         guard !terms.isEmpty else { return [] }
-        return SystemCommandsRegistry.shared.commands
+        return effectiveCommands()
             .filter { $0.isEnabled && isRunnable($0) }
             .map { command -> (command: SystemCommand, score: Int) in
                 let name = command.name.lowercased()

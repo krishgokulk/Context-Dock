@@ -25,8 +25,14 @@ struct GlobalFallbacksTests {
 
     @Test func theRowsAreAskThenWebThenTerminalOnlyForACommand() {
         let words = GlobalFallbacks.rows(for: "hello there") { _ in }
-        #expect(words.map(\.rankingKind) == [GlobalFallbacks.askKind, GlobalFallbacks.webKind])
+        #expect(words.map(\.rankingKind) == [
+            GlobalFallbacks.askKind,
+            GlobalFallbacks.webKind,
+            GlobalFallbacks.finderKind,
+        ])
         #expect(words.allSatisfy { $0.resultSection == GlobalFallbacks.section })
+        let commandRows = GlobalFallbacks.rows(for: "/bin/ls") { _ in }
+        #expect(commandRows.last?.rankingKind == GlobalFallbacks.terminalKind)
         #expect(GlobalFallbacks.rows(for: "   ") { _ in }.isEmpty)
     }
 
