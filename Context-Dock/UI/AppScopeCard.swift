@@ -112,6 +112,28 @@ enum AppScopeContext {
     }
 }
 
+// MARK: - Shortcut keys (pure)
+
+/// The keys shown beside each of the card's actions (#134, owner 2026-10-20: "keys inside
+/// the card" means the action's existing shortcut, not API keys and not ↑↓/↩/Esc). An
+/// action that presses a menu item has that item's own binding, read from the menu cache
+/// the field already searches; nothing else has a binding, so nothing else shows one.
+enum AppScopeActionKeys {
+    nonisolated static func display(
+        for action: AdapterAction,
+        bundleID: String,
+        record: ([String], String) -> AppMenuCapabilityRecord? = {
+            AppMenuCapabilityCache.shared.record(path: $0, bundleIdentifier: $1)
+        }
+    ) -> String? {
+        guard action.type == .menubar, !bundleID.isEmpty,
+              let path = action.menuPath, !path.isEmpty,
+              let item = record(path, bundleID) else { return nil }
+        return MenuShortcutFormatter.display(
+            char: item.shortcutChar, modifiers: item.shortcutModifiers)
+    }
+}
+
 // MARK: - The card
 
 struct AppScopeCard: View {
@@ -221,6 +243,12 @@ struct AppScopeCard: View {
                         .foregroundStyle(.secondary)
                     Text(action.name).lineLimit(1)
                     Spacer(minLength: 0)
+                    if let keys = AppScopeActionKeys.display(for: action, bundleID: bundleID) {
+                        Text(keys)
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Shortcut \(keys)")
+                    }
                 }
                 .contentShape(Rectangle())
             }
