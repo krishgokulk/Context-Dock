@@ -169,8 +169,8 @@ struct GlobalTopHitTests {
         appPill.resultSection = GlobalResultSection.applications
 
         let rows: [AppChatRow] = [.dock(menuPill), .dock(appPill)]
-        #expect(GlobalQuery.topHit(rows, query: "messages")?.id == "app:Messages")
-        #expect(GlobalQuery.topHit(rows, query: "mess")?.id == "app:Messages")
+        #expect(GlobalQuery.topHit(rows, query: "messages")?.id == "dock:app:Messages")
+        #expect(GlobalQuery.topHit(rows, query: "mess")?.id == "dock:app:Messages")
     }
 
     @Test func globalDoraxPackV3CommandMatchesTopHitByPrefix() {
@@ -181,7 +181,7 @@ struct GlobalTopHitTests {
 
         let menuRow = menu("Preventing Sleep", app: "Activity Monitor")
         let rows: [AppChatRow] = [menuRow, .dock(sleepPill)]
-        #expect(GlobalQuery.topHit(rows, query: "sleep")?.id == "dorax-v3-global-sleep-mac")
+        #expect(GlobalQuery.topHit(rows, query: "sleep")?.id == "dock:dorax-v3-global-sleep-mac")
     }
 }
 
@@ -264,12 +264,18 @@ struct AppScopeDestructiveTests {
             ask: { _ in },
             askPet: { _ in }
         )
-        #expect(rows.map(\.name) == [
+        let nonDefineRows = rows.filter { $0.rankingKind != GlobalFallbacks.defineKind }
+        #expect(nonDefineRows.map(\.name) == [
             "Ask Dora: summarize",
             "Ask Safari Pet: summarize",
             "Search Google for “summarize”",
+            "Search Files for “summarize” in Finder",
         ])
-        #expect(rows.map(\.keyboardShortcutLabel) == ["↵", "⌥↵", "⌘↵"])
+        #expect(nonDefineRows.map(\.keyboardShortcutLabel) == ["↵", "⌥↵", "⌘↵", nil])
+        for defineRow in rows where defineRow.rankingKind == GlobalFallbacks.defineKind {
+            #expect(defineRow.keyboardShortcutLabel == nil)
+            #expect(defineRow.name.hasPrefix("Define “summarize”"))
+        }
     }
 
     @Test func dualAIFallbacksOmitAppPetWhenNoFrontmostApp() {
@@ -279,9 +285,11 @@ struct AppScopeDestructiveTests {
             ask: { _ in },
             askPet: { _ in }
         )
-        #expect(rows.map(\.name) == [
+        let nonDefineRows = rows.filter { $0.rankingKind != GlobalFallbacks.defineKind }
+        #expect(nonDefineRows.map(\.name) == [
             "Ask Dora: summarize",
             "Search Google for “summarize”",
+            "Search Files for “summarize” in Finder",
         ])
     }
 
@@ -297,11 +305,13 @@ struct AppScopeDestructiveTests {
             ask: { _ in },
             askApp: { _, _ in }
         )
-        #expect(rows.map(\.name) == [
+        let nonDefineRows = rows.filter { $0.rankingKind != GlobalFallbacks.defineKind }
+        #expect(nonDefineRows.map(\.name) == [
             "Ask Dora: draft",
             "Ask Safari Pet: draft",
             "Ask Notes Chat: draft",
             "Search Google for “draft”",
+            "Search Files for “draft” in Finder",
         ])
         #expect(rows[1].menuItemImage === safariIcon)
         #expect(rows[2].menuItemImage === notesIcon)

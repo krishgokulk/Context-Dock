@@ -203,7 +203,10 @@ struct CornerDockPhaseTests {
         #expect(!finder.isSearchField)
         // An app without pins gets the compact pill without tab bar (owner 2026-11-03).
         #expect(!finder.showsTabBar)
+        // Pinning the app to itself does not open a redundant tab bar; only a distinct pin does.
         finder.dockPins.pin(.app(bundleID: "com.apple.finder"), title: "Finder", app: "com.apple.finder")
+        #expect(!finder.showsTabBar)
+        finder.dockPins.pin(.app(bundleID: "com.apple.Safari"), title: "Safari", app: "com.apple.finder")
         #expect(finder.showsTabBar)
         // Its live menus are not read from Global — the read that once froze the field.
         #expect(finder.finderSkipsLiveMenus)
