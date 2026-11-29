@@ -86,6 +86,7 @@ The Corner is **not a different product** — it is the same surfaces in a small
 | Media Dock | — | — | **Labs in v1** (the old Dock window is retired in #257) | `[code]` `MediaDockSurface` |
 | Full-window chat | Chat Window (separate) | — | Stays a separate window by design | `[code]` Chat Window hotkey |
 | Live Progress panel (reasoning + steps beside an App Chat) | ✅ | ✅ | **Moved** — one panel for both positions (`CornerLivePanel`, drawn once in `AppChatPromptPill`). P5/#199: the panel renders the turn's whole trace from the step list — reasoning (Understood → Lane → Chose → Shortcut → Gate) above the tool steps that ran, built by `CornerLivePanelLayout.progressRows` from `ProgressTraceRules.reasoning` + the recorded `ActivityStep`s — not model prose, so a turn that reasoned but ran no registered tool no longer reads "No steps recorded". Folds in #185 (one trace, no raw JSON, no temp-screenshot card) | `[code]` `CornerLivePanel`, `CornerBoardLayout`, `ActivityStep`; `ProgressPanelStepsTests` |
+| App settings card (Can do / Knows / Sees now / Allowed), from the app chip ⚙ | — | ✅ | **Corner-only** (#105; the Dock window is retired, #257). One card for the field’s app, an app stepped into from Global, and another app’s row. Each action shows its existing shortcut key (#134) | `[code]` `UI/AppScopeCard.swift`, `AppScopeCardTests`, `AppScopeActionKeysTests` |
 
 **Keep this table current.** Each PR that moves a job updates its row. When the last Dock-only row
 reads "Moved", the Dock can retire (§5).
