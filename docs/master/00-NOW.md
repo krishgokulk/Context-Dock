@@ -14,7 +14,9 @@ None — ready for the next queued task.
 
 ## Queued (next)
 
-- **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged.
+- **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
+- **Next for 1.0:** see *Next, in order* below — owner decisions #160 and #134, then the B1–B8 release items (#34–#41).
+- Open draft PR **#416** (`claude/app-knowledge-update-skills`, CI pass): automatic update and in-window UI perception guidance for every installed app skill — waiting on review.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
@@ -854,14 +856,12 @@ Owner rules: merge only on the owner's "merge N" / "N passed" (docs-only PRs the
 Owner order (2026-10-01): security first, then the AI engine plan, with the two owner bugs after E1.
 The planner labels the next issue `ready` when the one before it is in review.
 
-0. **App agent plan (owner 2026-10-06, "confirm plan")** — `docs/master/00-APP-AGENT-PLUGIN-PLAN.md`, in this order: ~~#195 P1~~ (#209, merged 2026-10-10) · ~~#196 P2~~ · ~~#197 P3~~ (#276) · ~~#198 P4~~ (#297) · ~~#199 P5~~ (#299, folds #185) · ~~#200 P6~~ · ~~#201 P7~~ · ~~#202/#203 P8/P9~~ (#309 + #311, merged 2026-10-22) · ~~#208 P13~~ (#312, merged 2026-10-26) · ~~#205 P11~~ (#367, merged) · ~~#368 Unified Frontmost App Agent & Autonomous Computer Use~~ (closed 2026-11-03) · **#204 P10** (retire remaining pre-model shortcuts in `DockCore+AIChat.swift`, one per PR: Notes #314/#315, Menu Command #402, Mail Question #403 merged; remaining shortcuts queued) · **#405–#413 Agent Harness Model (H0–H6)**.
-1. ~~#146~~ (#163) · ~~#150 E2~~ (#170) — merged 2026-10-02
-2. ~~#147~~ Drop Shelf becomes an icon at the end of the dock, in every app (UI) — closed 2026-10-04
-3. ~~#165 E1b~~ (closed 2026-10-04) outbound-gate gaps: Mail/Messages/Notes untrusted, shell allow-list, exact typed URL (owner 2026-10-04: all three, option a)
-4. ~~#151 E3~~ Prompt order (closed 2026-11-07) · **#152 E5a → #153 E5b** On-device (E5 needs the owner's escalation answer first) · **#397** Foundation Models native image input (after E5)
-5. ~~#154 E6a → #155 E6b → #156 E7a · #157 E7b~~ (merged: #383, #389, #390, #391; closed 2026-11-07/08)
-6. ~~#158 E8a → #159 E8b~~ (merged: #392, #393) → #160 E8c: built in #394 with a deterministic heuristic judge; **issue left open** for the owner (is that enough for 1.0, or add a model judge?)
-7. **#134 Settings-card follow-ups** (`needs-owner`)
+Updated 2026-11-29: every engine and agent item above the release work is done — App agent plan P1–P13 incl. ~~#204 P10~~ (closed), Agent Harness ~~#405–#413~~ H0–H6, ~~#152 E5a~~ (#488), ~~#153 E5b~~ (#489), ~~#397~~ native image input (#497). Those PRs merged into `general-chat-agent`, so GitHub did not auto-close the issues; close #152, #153, #397, #413 by hand.
+
+1. **#160 E8c** Replay judge (`needs-owner`): built in #394 with a deterministic heuristic judge — is that enough for 1.0, or add a model judge?
+2. **#134** Settings-card follow-ups (`needs-owner`).
+3. **1.0 release items** (order not yet set by the owner): #34 B1 Onboarding · #35 B2 Settings · #36 B3 Signed, notarized install + signed updates · #37 B4 Privacy · #38 B5 Receipts & history · #39 B6 Feedback · #40 B7 Accessibility · #41 B8 Crash reporting + usage counts (opt-in). Proposed (not owner-confirmed): B3 first, since signing and notarization gate any outside install.
+4. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
 
