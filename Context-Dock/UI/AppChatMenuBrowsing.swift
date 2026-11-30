@@ -187,6 +187,8 @@ extension AppChatPromptModel {
             // The clipboard, quick notes and DoraX's notifications, after the rest (S4).
             rows += globalSourceRows(for: typed)
             if globalResultSource === GlobalContextResultSource.shared {
+                // Settings pages by name — "settings hotkeys" (B2, #35).
+                rows += SettingsSearch.rows(for: typed)
                 // Frontmost app & Web-App contextual actions (including matching .doraxpack v3 commands first).
                 rows += frontmostContextualActionRows(for: typed)
                 // Background .doraxpack v3 global commands searchable by name, keyword, or alias.

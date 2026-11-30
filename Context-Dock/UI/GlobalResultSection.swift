@@ -91,6 +91,7 @@ enum GlobalResultSection {
         applications,
         commands,
         extensions,
+        SettingsSearch.section,
         windowLayouts,
         openTabs,
         menuCommands,
