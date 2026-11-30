@@ -893,6 +893,7 @@ class AppSettings: ObservableObject {
     /// Quick Note's assistant pane. Persisted so hiding it stays hidden — a note
     /// window is often wanted as just a note.
     @AppStorage("quickNoteAISidecarVisible") var quickNoteAISidecarVisible: Bool = true
+    @AppStorage("hasCompletedOnboarding") var hasCompletedOnboarding: Bool = false
 
     /// When true, General Chat lets the model decide what to do with a request instead of
     /// letting keyword routers answer it first.

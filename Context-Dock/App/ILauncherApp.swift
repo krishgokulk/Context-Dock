@@ -301,8 +301,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Setup menu bar icon
         setupMenuBar()
 
-        // Check accessibility permissions
-        checkAccessibilityPermissions()
+        // Show onboarding on first launch; it handles accessibility permission inline.
+        // On subsequent launches, run the legacy alert check if permission was never granted.
+        if AppSettings.shared.hasCompletedOnboarding {
+            checkAccessibilityPermissions()
+        } else {
+            OnboardingWindowController.shared.showIfNeeded()
+        }
 
         // Restore access to saved search directories (security-scoped bookmarks)
         restoreSearchDirectoryAccess()
