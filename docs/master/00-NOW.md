@@ -10,16 +10,19 @@
 
 ## In progress
 
-- None — ready for **#34** B1 · Onboarding (B3 Developer ID deferred to next month).
+- **#35** B2 · Settings (B1 Onboarding #34 done in PR #502; B3 Developer ID deferred to next month).
 
 ## Queued (next)
 
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
-- **Next for 1.0:** see *Next, in order* below — **#34** B1 Onboarding next (#36 B3 Developer ID deferred to next month; #160 and #134 done).
+- **Next for 1.0:** see *Next, in order* below — **#35** B2 Settings next (#34 B1 done, PR #502; #36 B3 Developer ID deferred to next month; #160 and #134 done).
 - Open draft PR **#416** (`claude/app-knowledge-update-skills`, CI pass): automatic update and in-window UI perception guidance for every installed app skill — waiting on review.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
+
+**Task #34 (PR #502): B1 first-run onboarding (2026-11-30, hand-checked by owner):**
+- Four-step first-run window (`Context-Dock/UI/Onboarding/`): Welcome, Accessibility (live 1s trust poll, Continue unblocks on grant), Provider (four featured providers → `selectedAIProvider`), Hotkeys (⌘⌘ / ⌥⌥). Gated by `AppSettings.hasCompletedOnboarding`, launched from `ILauncherApp`.
 
 **Task #134 (PR #500): Settings card shows each action's shortcut key (2026-11-29, `e3dfb8f7`):**
 - Added `AppScopeActionKeys.display(for:bundleID:record:)` reading `AppMenuCapabilityCache` for `.menubar` actions in `Context-Dock/UI/AppScopeCard.swift`, displaying existing shortcut keys (e.g. `⌘N`, `⇧⌘R`) on the right without inventing bindings for script/shell/URL actions, plus `AppScopeActionKeysTests` and `docs/master/00-DOCK-AND-CORNER.md` parity update.
@@ -867,7 +870,7 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
-3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate, making **#34 B1 Onboarding** next): #34 B1 Onboarding · #35 B2 Settings · #36 B3 Signed, notarized install + signed updates · #37 B4 Privacy · #38 B5 Receipts & history · #39 B6 Feedback · #40 B7 Accessibility · #41 B8 Crash reporting + usage counts (opt-in).
+3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate, making **#34 B1 Onboarding** next): ~~#34 B1 Onboarding~~ (PR #502) · #35 B2 Settings · #36 B3 Signed, notarized install + signed updates · #37 B4 Privacy · #38 B5 Receipts & history · #39 B6 Feedback · #40 B7 Accessibility · #41 B8 Crash reporting + usage counts (opt-in).
 4. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
