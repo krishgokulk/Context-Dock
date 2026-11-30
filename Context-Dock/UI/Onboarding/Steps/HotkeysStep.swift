@@ -6,7 +6,6 @@ struct HotkeysStep: View {
     private let hotkeys: [(keys: String, title: String, description: String)] = [
         ("⌘⌘",    "Global Context",   "Double-tap Command to open the bottom launcher from anywhere"),
         ("⌥⌥",    "Centred Launcher", "Double-tap Option to open the centred floating launcher"),
-        ("⌥Space", "Quick Launcher",  "Hold Option and press Space — the fastest single-shortcut open"),
     ]
 
     var body: some View {
@@ -19,7 +18,7 @@ struct HotkeysStep: View {
             VStack(spacing: 6) {
                 Text("Your Shortcuts")
                     .font(.title.bold())
-                Text("Three ways to open Context-Dock — use whichever feels natural.")
+                Text("Two ways to open Context-Dock — use whichever feels natural.")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

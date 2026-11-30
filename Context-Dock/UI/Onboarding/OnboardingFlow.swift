@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import ApplicationServices
 
 enum OnboardingStep: Int, CaseIterable {
     case welcome = 0
@@ -11,11 +12,12 @@ enum OnboardingStep: Int, CaseIterable {
 @Observable
 final class OnboardingFlow {
     var step: OnboardingStep = .welcome
+    var accessibilityGranted: Bool = AXIsProcessTrusted()
 
     var canAdvance: Bool {
         switch step {
         case .welcome: return true
-        case .permission: return AXIsProcessTrusted()
+        case .permission: return accessibilityGranted
         case .provider: return true
         case .hotkeys: return true
         }

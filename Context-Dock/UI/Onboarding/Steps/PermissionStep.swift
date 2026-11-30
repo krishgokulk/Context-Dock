@@ -3,15 +3,14 @@ import ApplicationServices
 
 struct PermissionStep: View {
     @Bindable var flow: OnboardingFlow
-    @State private var granted = AXIsProcessTrusted()
     @State private var timer: Timer?
 
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            Image(systemName: granted ? "checkmark.shield.fill" : "lock.shield")
+            Image(systemName: flow.accessibilityGranted ? "checkmark.shield.fill" : "lock.shield")
                 .font(.system(size: 56))
-                .foregroundStyle(granted ? Color.green : Color.accentColor)
+                .foregroundStyle(flow.accessibilityGranted ? Color.green : Color.accentColor)
                 .contentTransition(.symbolEffect(.replace))
 
             VStack(spacing: 8) {
@@ -24,7 +23,7 @@ struct PermissionStep: View {
                     .lineSpacing(3)
             }
 
-            if granted {
+            if flow.accessibilityGranted {
                 Label("Access granted", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .font(.headline)
@@ -45,11 +44,11 @@ struct PermissionStep: View {
     }
 
     private func startPolling() {
-        guard !granted else { return }
+        guard !flow.accessibilityGranted else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
             let trusted = AXIsProcessTrusted()
-            if trusted != granted {
-                withAnimation { granted = trusted }
+            if trusted != flow.accessibilityGranted {
+                withAnimation { flow.accessibilityGranted = trusted }
             }
             if trusted { timer?.invalidate(); timer = nil }
         }
