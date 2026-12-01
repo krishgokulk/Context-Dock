@@ -17,19 +17,67 @@ enum MCPToolSafety {
         var requiresApproval: Bool { self != .read }
     }
 
+    /// Read, write or unknown, from the tool's name alone.
+    ///
+    /// Whole words, not substrings (#505): "get_settings" is a read even though it contains
+    /// "set", and "forget_history" or "purge_list" are writes even though they end in a read
+    /// noun. The name is split on `_`, `-`, spaces and camelCase ("getIssue" → get, issue).
+    /// Any change verb anywhere makes it a write; otherwise any read word makes it a read;
+    /// otherwise it is unknown, which every caller treats as needing approval.
     nonisolated static func classify(name: String) -> Risk {
-        let value = name.lowercased()
-        let mutations = [
-            "create", "add", "append", "update", "edit", "write", "set", "send",
-            "post", "publish", "delete", "remove", "move", "rename", "upload",
-            "execute", "run", "install", "uninstall", "enable", "disable", "archive",
-        ]
-        if mutations.contains(where: value.contains) { return .write }
-        let reads = [
-            "read", "get", "list", "search", "find", "query", "lookup", "fetch",
-            "count", "status", "history", "recent", "inspect", "describe", "show",
-        ]
-        return reads.contains(where: value.contains) ? .read : .unknown
+        let words = nameWords(name)
+        if words.contains(where: isChangeWord) { return .write }
+        return words.contains(where: readWords.contains) ? .read : .unknown
+    }
+
+    nonisolated private static let changeWords: Set<String> = [
+        "create", "add", "append", "update", "edit", "write", "set", "send", "post",
+        "publish", "delete", "remove", "move", "rename", "upload", "execute", "run",
+        "install", "uninstall", "enable", "disable", "archive", "put", "patch", "insert",
+        "forget", "purge", "clear", "reset", "kill", "terminate", "stop", "submit", "approve",
+        "merge", "push", "apply", "save", "sync", "reply", "forward", "trash", "empty",
+        "drop", "revoke", "cancel", "assign", "invite", "share", "deploy", "restart",
+        "shutdown", "close", "mark", "toggle", "replace", "modify", "commit",
+    ]
+
+    nonisolated private static let readWords: Set<String> = [
+        "read", "get", "list", "search", "find", "query", "lookup", "fetch", "count",
+        "status", "history", "recent", "inspect", "describe", "show", "view", "browse",
+    ]
+
+    /// A change verb or one of its inflections ("creates", "deleted", "updating", "running").
+    /// Exact forms only, so "settings" is not "set" and "markdown" is not "mark".
+    nonisolated private static let changeForms: Set<String> = {
+        var forms = Set<String>()
+        for verb in changeWords {
+            let stem = verb.hasSuffix("e") ? String(verb.dropLast()) : verb
+            forms.formUnion([verb, verb + "s", verb + "es", verb + "d", verb + "ed",
+                             stem + "ed", stem + "ing"])
+            if let last = verb.last, !"aeiouwxy".contains(last) {
+                forms.formUnion([verb + String(last) + "ing", verb + String(last) + "ed"])
+            }
+        }
+        return forms
+    }()
+
+    nonisolated private static func isChangeWord(_ word: String) -> Bool {
+        changeForms.contains(word)
+    }
+
+    /// "getIssue_by-ID" → ["get", "issue", "by", "id"].
+    nonisolated static func nameWords(_ name: String) -> [String] {
+        var spaced = ""
+        var previous: Character?
+        for character in name {
+            if let previous, character.isUppercase, previous.isLowercase || previous.isNumber {
+                spaced.append(" ")
+            }
+            spaced.append(character)
+            previous = character
+        }
+        return spaced.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
     }
 
     nonisolated static func isClearlyReadOnly(name: String) -> Bool {
