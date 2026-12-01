@@ -1,0 +1,102 @@
+// TurnDriverReplayTests.swift
+// Context-DockTests
+//
+// #508 — regression cases that run today's harness through `TurnDriver`, so a prompt,
+// routing or dispatch change that brings a fixed bug back fails here. Each case names the
+// bug it guards. Rule from now on: every routing or tool bug gets a case here that fails on
+// the commit before its fix.
+//
+// Spec: docs/superpowers/specs/2026-12-01-agent-harness-hardening.md §4.5.
+
+import Foundation
+import Testing
+
+@testable import Context_Dock
+
+@MainActor
+@Suite("TurnDriverReplayTests")
+struct TurnDriverReplayTests {
+
+    // MARK: - #357: a read-only question must not press a menu
+
+    /// The tab count is answered by the local tab reader before any provider sees the
+    /// question, so no menu tool can be reached at all.
+    @Test func tabCountQuestionIsReadLocallyBeforeAnyModel() async {
+        let outcome = await TurnDriver().run(query: "how many tabs are opened?", rounds: [[]])
+        #expect(outcome.preModelRoute == .browserLibrary)
+    }
+
+    /// A question that does reach the provider (the shape #357 took on the CLI path).
+    private let windowQuestion = "how many windows are open in Safari?"
+
+    @Test func aQuestionThatReachesTheModelIsOfferedNoActionTool() async {
+        let outcome = await TurnDriver().run(query: windowQuestion, rounds: [[]])
+        #expect(outcome.preModelRoute == nil)
+        #expect(outcome.focusByRound == [.answer], "a pure question starts in the answer round")
+        #expect(outcome.offered.isEmpty)
+        for action in ["run_menu_command", "operate_app", "run_command", "send_keys", "window_control"] {
+            #expect(!outcome.listed.contains(action), "\(action) listed for a question")
+        }
+    }
+
+    /// The gap #504 closes: a question turn is kept away from menu presses only by leaving
+    /// the tool off the list. A model or a CLI over MCP that names it anyway still gets it
+    /// run. Remove `withKnownIssue` in #504, when `dispatch` refuses it.
+    @Test func aQuestionRefusesAMenuPressThatIsCalledAnyway() async {
+        let outcome = await TurnDriver().run(
+            query: windowQuestion,
+            rounds: [[DriverCall(name: "run_menu_command", arguments: ["path": "Window ▸ Merge All Windows"])]])
+        #expect(outcome.preModelRoute == nil, "the call must reach dispatch for this check to mean anything")
+        withKnownIssue("#504: dispatch does not yet refuse a change on a question turn") {
+            #expect(outcome.refused == ["run_menu_command"])
+            #expect(outcome.ran.isEmpty)
+        }
+    }
+
+    // MARK: - #235: a question about a tool name is not a browser-history read
+
+    @Test func toolNameQuestionGoesToTheModelNotBrowserHistory() async {
+        let outcome = await TurnDriver().run(
+            query: "what does the browser_console_messages tool return?", rounds: [[]])
+        #expect(outcome.preModelRoute == nil)
+    }
+
+    @Test func browsingHistoryQuestionStillReadsLocalHistory() async {
+        let outcome = await TurnDriver().run(query: "show my browsing history", rounds: [[]])
+        #expect(outcome.preModelRoute == .browserLibrary)
+    }
+
+    // MARK: - #188: "run curl" is a shell command, not a chat-history lookup
+
+    @Test func onDeviceRunCurlIsRefusedBeforeTheModel() async {
+        let outcome = await TurnDriver().run(
+            query: "run curl https://httpbin.org/get", provider: .onDevice, rounds: [[]])
+        #expect(outcome.preModelRoute == .onDeviceShellRefusal)
+    }
+
+    @Test func apiRunCurlIsAnActionTurnWithTheShellTool() async {
+        let outcome = await TurnDriver().run(
+            query: "run curl https://httpbin.org/get", rounds: [[]])
+        #expect(outcome.preModelRoute == nil)
+        #expect(outcome.focusByRound == [.inspect], "an action starts by looking, not answering")
+        #expect(outcome.listed.contains("run_command"))
+    }
+
+    // MARK: - Window verbs keep their tools (the reason toolsAvailable consults isActionRequest)
+
+    @Test func windowVerbIsAnActionAndKeepsItsTools() async {
+        let outcome = await TurnDriver().run(query: "minimise the current window", rounds: [[]])
+        #expect(outcome.focusByRound == [.inspect])
+        #expect(outcome.listed.contains("window_control"))
+    }
+
+    // MARK: - The driver itself
+
+    @Test func anActionTurnRunsAnOfferedReadThenMovesToTheActRound() async {
+        let outcome = await TurnDriver().run(
+            query: "minimise the current window",
+            rounds: [[DriverCall(name: "find_capability", arguments: ["query": "minimise"])], []])
+        #expect(outcome.ran == ["find_capability"])
+        #expect(outcome.focusByRound == [.inspect, .act])
+    }
+}
