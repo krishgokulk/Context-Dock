@@ -48,7 +48,7 @@ struct PromptOrderCacheTests {
         prompt.set(.identity, "STABLE_IDENTITY")
         prompt.set(.sourceRule, "STABLE_RULE")
 
-        let assembled = prompt.assemble(for: .openAI)
+        let assembled = prompt.assemble(for: .ollama)
         let ruleIndex = assembled.range(of: "STABLE_RULE")!.lowerBound
         let identityIndex = assembled.range(of: "STABLE_IDENTITY")!.lowerBound
         let skillsIndex = assembled.range(of: "STABLE_SKILLS")!.lowerBound
