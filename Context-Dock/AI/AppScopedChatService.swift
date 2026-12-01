@@ -76,6 +76,9 @@ enum AppScopedChatService {
         var savedSkill: SolvedSkill? = nil
         /// Set when this turn has write calls and qualifies for a save offer. Surfaces show "Save as a skill?".
         var pendingWriteSkillOffer: SolvedSkill? = nil
+        /// Private context (selection, page, files, app data, a private tool read) reached the
+        /// model in this turn, so a later turn on a model that may not see it must not replay it.
+        var usedPrivateContext = false
     }
 
     struct ObservedMenuEvidence: Equatable {
@@ -1496,7 +1499,7 @@ enum AppScopedChatService {
         // The chat and what its user typed are bound for the turn, so the Claude Code CLI knows
         // whether it may hold its own network and shell (E1c), and the outbound gate knows which
         // addresses the user typed rather than the follow-up prompts DoraX composes.
-        var (answer, withheld) = try await PrivateContextPolicy.track {
+        var (answer, withheld, carried) = try await PrivateContextPolicy.trackTurn {
             try await TurnRecorder.run(provider: AppSettings.shared.selectedAIProvider.rawValue) {
                 try await ClaudeCodeChat.$scope.withValue(scope) {
                     try await TurnUserText.bind(history: history, query: query) {
@@ -1519,6 +1522,7 @@ enum AppScopedChatService {
             query: query, scope: scope, answer: answer,
             toolCalls: SolvedSkillToolCallCollector.shared.take(scope: scope))
         var tagged = answer
+        tagged.usedPrivateContext = carried
         tagged.savedSkill = captureOutcome.savedSkill
         tagged.pendingWriteSkillOffer = captureOutcome.pendingWriteSkillOffer
         return tagged
@@ -2030,8 +2034,13 @@ enum AppScopedChatService {
             // something now says which slot was empty instead of inventing a value.
             let resolved = ContextResolver.resolve(scope: scope, appName: appName, query: query)
             contextBefore = resolved
-            let block = (PrivateContextPolicy.mayShare(with: provider)
-                ? resolved : resolved.withoutPrivateSlots()).promptBlock()
+            let mayShareResolved = PrivateContextPolicy.mayShare(with: provider)
+            if mayShareResolved,
+                resolved.slots.contains(where: { ResolvedContext.privateSlotNames.contains($0.name) })
+            {
+                PrivateContextPolicy.markCarried()
+            }
+            let block = (mayShareResolved ? resolved : resolved.withoutPrivateSlots()).promptBlock()
             prompt.set(.resolvedContext, block)
             log.notice("context \(resolved.summary, privacy: .public)")
             // Say what was read, not just that something was. "what's playing" was
@@ -2284,6 +2293,7 @@ enum AppScopedChatService {
                 let outcome = FinderContextGrounder.resolveFinderContext(query: query)
                 let block = FinderContextGrounder.promptBlock(for: outcome)
                 if !block.isEmpty {
+                    PrivateContextPolicy.markCarried()
                     prompt.set(.resolvedContext, block)
                     sourceTrace.append("Grounded live filesystem context: \(outcome.targetPath)")
                     if !outcome.matchingFiles.isEmpty {

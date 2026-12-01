@@ -32,6 +32,24 @@ enum ChatHistoryBudget {
     /// still an exchange the model does not need in full to answer the next one.
     private static let maximumTurns = 20
 
+    /// For a model that may not see private context, the turns that carried it are left out:
+    /// the answer, and the question it answered. Earlier private turns would otherwise reach a
+    /// cloud model through history even though this turn's prompt withheld them.
+    static func withoutPrivateTurns(_ history: [ChatMessage], provider: AIProvider) -> [ChatMessage] {
+        guard !PrivateContextPolicy.mayShare(with: provider),
+            history.contains(where: { $0.usedPrivateContext == true })
+        else { return history }
+        var out: [ChatMessage] = []
+        for message in history {
+            guard message.usedPrivateContext == true else {
+                out.append(message)
+                continue
+            }
+            if message.role == .assistant, out.last?.role == .user { out.removeLast() }
+        }
+        return out
+    }
+
     /// The tail of a conversation that fits the budget, plus a note when anything was left
     /// out.
     ///
@@ -45,7 +63,7 @@ enum ChatHistoryBudget {
         limit: Int? = nil
     ) -> [ChatMessage] {
         let budget = limit ?? characterBudget(for: provider)
-        let usable = history.filter { $0.role != .system }
+        let usable = withoutPrivateTurns(history.filter { $0.role != .system }, provider: provider)
         guard !usable.isEmpty else { return [] }
 
         var kept: [ChatMessage] = []

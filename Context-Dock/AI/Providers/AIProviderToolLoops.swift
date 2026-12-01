@@ -300,7 +300,8 @@ extension AIProviderService {
                             commandExecutor: commandExecutor, userContext: userContext,
                             userRequest: message,
                             attachments: imageAttachments, chatScope: chatScope,
-                            grantedApps: grantedApps, turn: turn, onStatus: onStatus)
+                            grantedApps: grantedApps, turn: turn, onStatus: onStatus,
+                            provider: adapter.provider)
                     ) {
                         success = dispatched.success
                         output = dispatched.output
