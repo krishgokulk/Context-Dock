@@ -68,7 +68,7 @@ struct PrivacyOverviewSection: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Divider().padding(.vertical, 4)
-                    Toggle(isOn: $settings.allowSelectedTextCloudSharing) {
+                    HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Send private context to cloud models")
                                 .font(.system(size: 13, weight: .medium))
@@ -76,8 +76,11 @@ struct PrivacyOverviewSection: View {
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Toggle("", isOn: $settings.allowSelectedTextCloudSharing)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
                     }
-                    .toggleStyle(.switch)
                 }
                 .padding(.vertical, 12)
             }
@@ -109,7 +112,9 @@ struct PrivacyOverviewSection: View {
             title: provider.displayName,
             subtitle: isLocal
                 ? "Runs on this Mac. Nothing you send leaves it."
-                : "Your question is sent to the provider's servers."
+                : provider == .shortcuts
+                    ? "Your question goes to a shortcut, which may send it anywhere."
+                    : "Your question is sent to the provider's servers."
         ) {
             HStack(spacing: 6) {
                 if provider == settings.selectedAIProvider {
