@@ -230,11 +230,14 @@ is only a default for tools from outside (third-party MCP servers, adapters).
   intent.
 - No single-word `contains` or `hasPrefix` on the raw query in intent checks. That includes
   `isActionRequest`.
-- `MCPToolSafety` (built in #505, because #504 depends on it) splits the tool name on `_`, `-` and camelCase, and says read-only **only if
-  the first word is a read verb** (`get`, `list`, `read`, `search`, `find`, `fetch`, `show`,
-  `describe`) **and** no word is a change verb. Anything else is `.reversible`. So `forget_history`
-  and `purge_list` are writes, and `getIssue` is a read.
-  Multi-word phrases may keep `contains`.
+- `MCPToolSafety` (built in #505, because #504 depends on it) splits the tool name on `_`, `-`
+  and camelCase. **Read** only when the first word is a read verb (`get`, `list`, `read`,
+  `search`, `find`, `fetch`, `show`, `describe`, `query`, `lookup`, `count`, `view`, `browse`,
+  `inspect`) and no *unambiguous* change verb appears anywhere; **write** when the first word is
+  a change verb or an unambiguous one appears; otherwise unknown (needs approval). Words that are
+  a change only in the lead (`sync`, `empty`, `share`, `set`, `close` …) and past participles after
+  a read verb are filters, so `list_closed_issues` and `get_sync_status` stay reads, while
+  `forget_history`, `purge_list` and `overwrite_history` are not reads.
 - `CapabilityFallbackClassifier` stays the only model-based classifier.
 - The trace records which one chose the route: `route_source=rule|model`.
 
