@@ -1154,7 +1154,11 @@ class AppSettings: ObservableObject {
     // Layer Toggles — controls which layers are accessible via swipe and hotkeys
     // Layer 1 (search + pinned apps) is always on and cannot be disabled.
     @AppStorage("enableLayer2") var enableLayer2: Bool = true  // Context Layer (app panel / shortcuts dock)
-    @AppStorage("enableLayer3") var enableLayer3: Bool = true  // Media Layer (L3)
+    @AppStorage("enableLayer3") var enableLayer3: Bool = true  // Media Layer (L3) — Settings ▸ Labs ▸ Media Dock
+    /// Settings ▸ Labs (B2): a file drag wakes the Corner and shows the Drop Shelf.
+    @AppStorage("labsDropShelfEnabled") var labsDropShelfEnabled: Bool = true
+    /// Settings ▸ Labs (B2): App Chat offers to hand a coding task to Claude Code / Codex.
+    @AppStorage("labsCodingWorkersEnabled") var labsCodingWorkersEnabled: Bool = true
     var l2OnlyMode: Bool { false }
     @AppStorage("l2ScrollPassthrough") var l2ScrollPassthrough: Bool = false  // Forward scroll events to frontmost app while in context dock
     // Context Dock intelligence features

@@ -58,6 +58,8 @@ struct SettingsDetailView: View {
             UpdatesSettingsPage()
         case .advanced:
             AdvancedSettingsPage()
+        case .labs:
+            LabsSettingsPage()
         case .about:
             AboutSettingsPage()
         }

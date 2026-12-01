@@ -32,6 +32,14 @@ final class MediaDockEngine: ObservableObject {
     }
 
     func refresh() {
+        // Settings ▸ Labs ▸ Media Dock (B2): off reads nothing and leaves the dock empty.
+        guard AppSettings.shared.enableLayer3 else {
+            title = ""; artist = ""; album = ""; isPlaying = false
+            AppState.shared.mediaDock.title = ""
+            AppState.shared.mediaDock.artist = ""
+            AppState.shared.mediaDock.isPlaying = false
+            return
+        }
         let info = MediaInfoProvider.shared.getNowPlayingInfo()
         let miniInfo = MiniPlayerController.shared.playerInfo
 
