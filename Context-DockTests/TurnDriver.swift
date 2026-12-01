@@ -9,6 +9,11 @@
 // `AIToolBudget.apply`), and `dispatch` with every gate in it. Only the tools themselves are
 // fakes, so nothing touches the Mac, and the run stays offline: no key, no network.
 //
+// Coverage, honestly: an unscoped API turn (General Chat shape). The turn is set up with the
+// query and provider only — no App Pet `allowedToolNames`, no surface read-only flag, no
+// private/untrusted starting taint, and no custom or UTCP tools. Scoped policy is a later
+// extension of `run(...)`, not something these cases prove.
+//
 // Spec: docs/superpowers/specs/2026-12-01-agent-harness-hardening.md §4.5.
 
 import Foundation
@@ -79,10 +84,15 @@ final class TurnDriver {
     func run(
         query: String,
         provider: AIProvider = .anthropic,
+        checksPreModelRoutes: Bool = true,
         rounds: [[DriverCall]]
     ) async -> DriverOutcome {
-        var outcome = DriverOutcome(preModelRoute: Self.preModelRoute(for: query, provider: provider))
+        var outcome = DriverOutcome(
+            preModelRoute: checksPreModelRoutes ? Self.preModelRoute(for: query, provider: provider) : nil)
         guard outcome.preModelRoute == nil else { return outcome }
+        // A succeeding fake is noted for solved-skill capture; take it back so nothing this
+        // run did reaches another suite reading the shared collector.
+        defer { _ = SolvedSkillToolCallCollector.shared.take(scope: nil) }
 
         registry.prepareTurnBudget(query: query, provider: provider)
         let turn = registry.beginTurn(userText: [query])
@@ -115,8 +125,11 @@ final class TurnDriver {
         return outcome
     }
 
-    /// The routes that answer before any provider: today's pre-model checks, in the order the
-    /// surfaces consult them.
+    /// Two of the pre-model predicates the surfaces consult, called directly. This is not the
+    /// surfaces' whole pre-model decision: the browser-library answer also needs a browser
+    /// scope with no attachment or selection, and other routes (extension auto-run, the
+    /// on-device timer, route recovery) are not modelled. Pass `checksPreModelRoutes: false`
+    /// for a turn that reaches the provider anyway.
     static func preModelRoute(for query: String, provider: AIProvider) -> DriverPreModelRoute? {
         if provider == .onDevice, DockCore.looksLikeOnDeviceShellQuery(query) {
             return .onDeviceShellRefusal

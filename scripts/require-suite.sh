@@ -9,7 +9,7 @@ set -euo pipefail
 # replay turn driver (#508) guards fixed routing bugs; a run where it silently did not run
 # must not count as a pass.
 #
-#   scripts/require-suite.sh TurnDriverReplayTests 9
+#   scripts/require-suite.sh TurnDriverReplayTests 10
 
 SUITE="${1:?suite name}"
 MIN="${2:-1}"

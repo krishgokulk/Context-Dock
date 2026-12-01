@@ -26,6 +26,17 @@ struct TurnDriverReplayTests {
         #expect(outcome.preModelRoute == .browserLibrary)
     }
 
+    /// #357's own question where it reaches the provider: an App Pet that is not a browser,
+    /// or a browser turn with a selection or attachment, skips the local tab answer.
+    @Test func tabCountQuestionThatReachesTheModelIsOfferedNoMenuPress() async {
+        let outcome = await TurnDriver().run(
+            query: "how many tabs are opened?", checksPreModelRoutes: false, rounds: [[]])
+        #expect(outcome.focusByRound == [.answer])
+        #expect(outcome.offered.isEmpty)
+        #expect(!outcome.listed.contains("run_menu_command"))
+        #expect(!outcome.listed.contains("operate_app"))
+    }
+
     /// A question that does reach the provider (the shape #357 took on the CLI path).
     private let windowQuestion = "how many windows are open in Safari?"
 
@@ -74,6 +85,10 @@ struct TurnDriverReplayTests {
         #expect(outcome.preModelRoute == .onDeviceShellRefusal)
     }
 
+    /// The spec's "no app_chat_history" check can't be made from the tool list:
+    /// `app_chat_history` is a prose-protocol directive (`AIOrchestrationModels.swift`), not a
+    /// registered tool. What the harness controls is that the turn is an action and is
+    /// offered the shell tool, so a model has the right route.
     @Test func apiRunCurlIsAnActionTurnWithTheShellTool() async {
         let outcome = await TurnDriver().run(
             query: "run curl https://httpbin.org/get", rounds: [[]])
