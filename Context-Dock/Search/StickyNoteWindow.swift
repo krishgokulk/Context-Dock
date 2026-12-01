@@ -529,8 +529,12 @@ private struct StickyNoteContent: View {
             // Same live gather the extension panels do, so "summarise the page I'm on"
             // works from a note as well as from a panel.
             var knowledge: [String] = []
+            var withheld = false
             for app in apps {
-                let block = await AppKnowledgeService.context(forAppNamed: app)
+                // Live readings of another app are private context.
+                let raw = await AppKnowledgeService.context(forAppNamed: app)
+                let block = PrivateContextPolicy.mayShare(with: provider) ? raw : ""
+                if !raw.isEmpty, block.isEmpty { withheld = true }
                 if !block.isEmpty { knowledge.append(block) }
             }
             let prompt = knowledge.isEmpty
@@ -555,8 +559,13 @@ private struct StickyNoteContent: View {
             } catch {
                 reply = "⚠️ AI error: \(error.localizedDescription)"
             }
-            let body = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-            store.appendChatMessage(ChatMessage(role: .assistant, content: body), for: noteID)
+            var body = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            if withheld { body += "\n\n" + PrivateContextPolicy.withheldNote }
+            store.appendChatMessage(
+                ChatMessage(
+                    role: .assistant, content: body,
+                    usedPrivateContext: knowledge.isEmpty ? nil : true),
+                for: noteID)
             isGenerating = false
         }
     }

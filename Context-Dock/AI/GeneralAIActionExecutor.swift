@@ -900,6 +900,10 @@ final class GeneralAIActionExecutor {
         if let reason = SensitivePageGuard.refusal(for: context.url) {
             return .init(success: false, message: reason.message)
         }
+        guard PrivateContextPolicy.mayShare(with: AppSettings.shared.selectedAIProvider) else {
+            PrivateContextPolicy.markWithheld()
+            return .init(success: false, message: PrivateContextPolicy.withheldNote)
+        }
         do {
             let response = try await AIProviderRouter.shared.send(
                 AIRequest(
