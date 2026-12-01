@@ -140,3 +140,4 @@ Format: `YYYY-MM-DD · agent/branch · did · next · blocked`
 
 - 2026-11-14 (claude/consolidate-read-attachment-e0fb01): #413 H6 (3/n) — read_attachment retired; read_file reads attachments by path, filename or no path (one attachment), OCR for images. check.sh --full green (3460 tests). Attachment hand check owed by owner; not pushed.
 - 2026-11-20 (antigravity/general-chat-agent): Queued Unified Spotlight-Pet Surface (zero-modal single surface, spec 2026-11-10) and General Chat Scope Integrity fix (strip frontmost menu bleed in AppScopedChatService:1885 + native OS fast paths) into 00-NOW.md Queued section and Owner Decisions table per owner request.
+- 2026-12-01 (claude/issue-508-replay-driver): #508 replay turn driver + 10 regression cases, require-suite CI step; check.sh --full 3951/0; draft PR #512. Next: #505 effect table.
