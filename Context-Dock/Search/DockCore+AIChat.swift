@@ -181,6 +181,16 @@ enum GeneralAIChatConversationStore {
 }
 
 extension DockCore {
+    /// The prompt block for what the user has highlighted right now. It belongs in the
+    /// assembler's `.selection` slot (withheld from cloud models by default), never in
+    /// `.attachments`, which is only what the user explicitly attached or captured.
+    static func liveSelectionPromptBlock(_ text: String?) -> String? {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
+        else { return nil }
+        return "SELECTED TEXT (highlighted on screen right now; use this to answer the user):\n"
+            + String(text.prefix(4000))
+    }
+
     var isCLIToolScopeLocked: Bool {
         currentGlobalScopedBundleID?.hasPrefix("cli://") == true
     }
@@ -3048,10 +3058,12 @@ extension DockCore {
         // because the only thing that ever filled this was the OCR menu item and the app's
         // live selection was never read.
         //
-        // Reaching the provider is still gated: AIProviderRouter checks
-        // allowSelectedTextCloudSharing and asks before selected text leaves the Mac, so
-        // including it here inherits that consent rather than going around it.
-        let submittedContextDockText = contextDockChatCapturedText ?? liveSelectionForChat()
+        // The live selection is private context: it goes to the prompt's `.selection` slot,
+        // which `ScopedPromptAssembler` drops for a cloud model unless the user allowed it.
+        // Only what the user explicitly captured is an attachment (attaching is consent).
+        let explicitCapturedText = contextDockChatCapturedText
+        let liveSelectionText = explicitCapturedText == nil ? liveSelectionForChat() : nil
+        let submittedContextDockText = explicitCapturedText ?? liveSelectionText
         let submittedSelectedFiles: [URL] = {
             let id = scopedBundleId.isEmpty ? frontmost.bundleID : scopedBundleId
             guard id.caseInsensitiveCompare("com.apple.finder") == .orderedSame else { return [] }
@@ -3511,7 +3523,8 @@ extension DockCore {
                         scopedAppName: scopedAppName
                     )
                 }
-                var appleData = canUseAppleAppsContext
+                var dictionaryFacts = ""
+                let appleData = canUseAppleAppsContext
                     ? await self.appleAppsAndWeatherContext(
                         for: query, scopeBundleId: scopedBundleId)
                     : ""
@@ -3534,9 +3547,9 @@ extension DockCore {
                             appName: scopedAppName.isEmpty
                                 ? (frontmostName ?? frontmost.name) : scopedAppName,
                             query: query)
-                        if !dictionaryRead.isEmpty {
-                            appleData += (appleData.isEmpty ? "" : "\n\n") + dictionaryRead
-                        }
+                        // The app's own state, not the user's Calendar/Contacts, so it is
+                        // not part of the withheld `.liveAppData` slot.
+                        dictionaryFacts = dictionaryRead
                     }
                 }
                 // Live MCP tools linked to this app (App Adapters → Linked MCP).
@@ -3620,10 +3633,14 @@ extension DockCore {
                             ? (frontmostName ?? frontmost.name) : scopedAppName,
                         query: query
                     )
-                    var block = resolved.promptBlock()
+                    let mayShareContext = PrivateContextPolicy.mayShare(with: provider)
+                    var block = (mayShareContext ? resolved : resolved.withoutPrivateSlots())
+                        .promptBlock()
 
                     // If in General Chat or Finder, ground live filesystem context when asking about files/folders (#384):
-                    if (scopedBundleId.isEmpty || isFinder), FinderContextGrounder.wantsFileGrounding(query) {
+                    if (scopedBundleId.isEmpty || isFinder), mayShareContext,
+                        FinderContextGrounder.wantsFileGrounding(query)
+                    {
                         let outcome = FinderContextGrounder.resolveFinderContext(query: query)
                         let fileBlock = FinderContextGrounder.promptBlock(for: outcome)
                         if !fileBlock.isEmpty {
@@ -3653,8 +3670,9 @@ extension DockCore {
                 // but the content never reached the model.
                 let attachmentBlock = contextDockChatAttachmentPromptBlock(
                     files: submittedContextDockFiles,
-                    capturedText: submittedContextDockText
+                    capturedText: explicitCapturedText
                 )
+                let liveSelectionBlock = Self.liveSelectionPromptBlock(liveSelectionText)
                 // Identity is not memory evidence, so it is not subject to the rule that
                 // withholds memory when the question needs a fresh reading.
                 let profileBlock = MarkdownMemoryStore.shared.profileBlock()
@@ -3718,7 +3736,9 @@ extension DockCore {
                     prompt.set(.reference, referenceBlock)
                     prompt.set(.browserPage, browserPageBlock)
                     prompt.set(.attachments, attachmentBlock)
+                    prompt.set(.selection, liveSelectionBlock)
                     prompt.set(.liveAppData, appleData)
+                    prompt.append(.workspace, dictionaryFacts)
                     prompt.set(.mcp, mcpBlock)
                     prompt.set(.capabilities, scopedModelCandidates)
                     prompt.append(.sourceRule, RequestLane.menuRouteInstruction(for: query))

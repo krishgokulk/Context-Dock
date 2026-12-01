@@ -76,6 +76,23 @@ struct ResolvedContext {
         return lines.joined(separator: "\n")
     }
 
+    /// Slots that carry what the user is looking at, not what the app is.
+    static let privateSlotNames: Set<String> = [
+        "selection", "selected files", "page", "matching files", "folder items",
+    ]
+
+    /// The context with its private slots removed and the text count zeroed, for a turn whose
+    /// provider may not see them. Marks the turn withheld when a slot was removed.
+    func withoutPrivateSlots() -> ResolvedContext {
+        var out = self
+        let before = out.slots.count
+        out.slots.removeAll { Self.privateSlotNames.contains($0.name) }
+        out.gaps.removeAll { Self.privateSlotNames.contains($0.name) }
+        out.readability?.axTextCharacterCount = 0
+        if out.slots.count != before { PrivateContextPolicy.markWithheld() }
+        return out
+    }
+
     /// What changed between two resolutions of the same scope. Used after an action to
     /// check the claim against the machine: an empty result means nothing observable
     /// happened, which is worth saying out loud.

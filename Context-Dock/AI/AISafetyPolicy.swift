@@ -114,9 +114,9 @@ final class AISafetyPolicy {
 
     private func hasPrivateContext(_ context: UserContext) -> Bool {
         switch context {
-        case .filesSelected, .textSelected, .contactSelected:
+        case .filesSelected, .textSelected, .contactSelected, .url:
             return true
-        case .url, .appFocused, .none:
+        case .appFocused, .none:
             return false
         }
     }
