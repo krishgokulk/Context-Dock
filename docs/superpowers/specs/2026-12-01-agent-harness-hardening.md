@@ -1,6 +1,6 @@
 # Agent Harness Hardening: rules in code, proven by replay
 
-> **Date:** 2026-12-01 · **Revision 6**
+> **Date:** 2026-12-01 · **Revision 7**
 > - Goldfish review 1: 15 blocking, mostly wrong or missing facts about the code. Fixed in rev 2.
 > - Goldfish review 2: 9 blocking, in the design itself: per-turn state, the CLI's own tools, the
 >   solved-skill bypass, unknown turns, spend, order, and a test meant to fail. Fixed in rev 3.
@@ -13,6 +13,8 @@
 > - Goldfish review 5 (focused on the rev 5 changes): 3 blocking: task groups can't abandon a
 >   child task, the nested `dorax_ask` effect, and the replay MCP card. Fixed in rev 6, together
 >   with its warnings. Each implementing PR gets its own zero-context review (`AGENTS.md`).
+> - Codex review on PR #511: 3 × P2 (the CLI's own tools on a read-only surface, supplied turn
+>   ids that are no longer live, deadlines on provider requests). Fixed in rev 7.
 >
 > **Status:** Draft for owner review. The owner asked for this design ("make the doc perfect,
 > understand our app clearly and plan, like your app").
@@ -176,7 +178,7 @@ calls `beginTurn`, so it stores an effect too; that is intended, for §4.6 later
 |---|---|
 | API | `toolsAvailable` leaves it out of the list, and `dispatch` refuses it if called anyway |
 | CLI: DoraX tools | **At the top of `DoraXMCPServer.callTool`**, before any routing, using `effect(of:)` for the MCP tool name. This covers the tools that skip `dispatch` too (`dorax_run_shortcut`, `dorax_write_output_file`, `dorax_remember`) and every alias `callTool` accepts (`look`, `read_data`, `do`, `script`, `dorax_look`, `dorax_do`, `dorax_script`, `context_dock_*`, `DoraXMCPServer.swift:969-1086`). `tools/list` is filtered the same way, but the check in `callTool` is the real gate, because `callTool` accepts any name. A nested `dorax_ask`: `callTool` looks up the stored effect of the calling turn and binds `TurnEffect.current` around `runTurn` (`DoraXMCPServer.swift:864, 1127-1136`). The nested turn binds `TurnUserText` to the model's own text (`AppScopedChatService.swift:1501`), but because the bound effect overrides `decide`, a read turn can't get writes through `dorax_ask("minimise safari")` |
-| CLI: the CLI's own tools | Before the process starts, the CLI service calls `TurnEffect.decide` directly (this works with the MCP server on or off). On `.read`, Claude Code runs with `ToolAccess.research` (no Edit/Write/Bash). Codex is already `--sandbox read-only` on every turn |
+| CLI: the CLI's own tools | Before the process starts, the CLI service calls `TurnEffect.decide` directly (this works with the MCP server on or off). Access is capped to `ToolAccess.research` (no Edit/Write/Bash) when `turnEffect == .read` **or** the surface is read-only. `sendWithTools` passes the surface's `refusesChanges` into the subscription branch's access choice, so `PanelAssistant` and `PluginAuthoringEngine` turns never get `.full`. Codex is already `--sandbox read-only` on every turn |
 | Solved-skill replay | `SolvedSkillMatch.run` takes the query, begins and ends its own turn, and sends **all three** routes (capability, menu, MCP) through `dispatch`. `dispatch` gets a `recordsSolvedSkill: false` flag, so a replay isn't recorded again as a new skill (the reason `SolvedSkillMatch.swift:85-86` avoids `dispatch` today). The user sees the result's `userSummary` (`AgentToolRegistry.swift:219-243`), not `dispatch`'s model-facing output (#316). The capability route keeps its read-back: if `verifiedByReadBack` is false or contradicted, replay returns nil and the model takes the turn, as today (`SolvedSkillMatch.swift:250-255`). The MCP route **keeps its own replay card** (`SolvedSkillMatch.swift:276`); `run_mcp_tool` runs reads without a card, so removing it would mean the user is never asked |
 
 **Unknown and evicted turns.**
@@ -185,11 +187,12 @@ calls `beginTurn`, so it stores an effect too; that is intended, for §4.6 later
 - *Live CLI turns are never evicted.* A turn registered with `registerLiveTurn` is skipped
   by the `maxLiveTurns = 8` eviction (`AgentToolRegistry.swift:444, 478-482`), so a long CLI turn
   isn't refused partway through just because follow-up passes and replays started other turns.
-- *Evicted or ended turn* (pushed out when more than `maxLiveTurns = 8` are live, or ended
-  while its CLI is still running): this **fails closed**. The registry keeps the last 64 ended or
-  evicted ids. `DoraXMCPServer` passes the raw `request.turnID` into `callTool` and checks this set
-  **before** `liveTurn(id:)` turns the id into nil (`:290`), refusing tools that change something
-  with "This turn has ended; start it again."
+- *A supplied turn id that is not live* (ended, evicted, or never issued) **fails closed**, with
+  no tombstone list that could age out. `DoraXMCPServer` passes the raw `request.turnID` into
+  `callTool`. If an id is supplied and `liveTurn(id:)` returns nil, every tool that changes
+  something is refused with "This turn has ended; start it again." Only a request with **no**
+  turn id at all gets the no-turn behaviour above. Attendance (the launch-wide key) is checked
+  separately and does not change this.
 
 The places that work the decision out today call `TurnEffect.decide` instead: `AppScopedChatService`,
 `FrontmostAppTaskPlan`, `ScopedRoutePolicy`, `RoundFocusTracker`, `AppAdapterManager`,
@@ -243,7 +246,7 @@ is only a default for tools from outside (third-party MCP servers, adapters).
 |---|---|
 | Rounds (4 / 7 / 9), no-progress stop, `maxToolCalls` | keep as they are |
 | A run for every turn | Today only `sendWithTools` opens a run (`track`, `AIProviderService.swift:1472`). A CLI turn reached through `sendWithTools` already runs inside that run (`AIProviderService.swift:1471`, around the CLI call at :1501); it **joins** it. Only a CLI turn started elsewhere opens its own, keyed to its `AgentTurnToken`. `reserveToolCall` gets a new signature, `reserveToolCall(token:)`, so MCP calls (where the task-local `activeRunID` is nil) find their run by token |
-| Wall-clock | **Enforce `maxWallClockSeconds`.** (1) It is checked in `reserveToolCall` and at the start of every provider round. (2) Each tool call runs in an unstructured `Task { }`, which keeps the task-locals (`UnattendedRun.current`, `TaskRunStore.activeRunID`, `TurnUserText.current`, `TurnRecorder.current`); only `Task.detached` drops them. It is raced against the deadline with a first-result box like `AsyncTimeout`'s `FirstResultBox`, and `handle.cancel()` is called at the deadline. A task group is **not** used, because it waits for every child to finish (the lesson recorded at `AsyncTimeout.swift:6-11`), and neither is `AsyncTimeout` itself, which detaches. A tool that never reaches a cancellation point is **abandoned, not stopped**: the turn says "stopped; <tool> may still finish", and the tool's late result is logged but not returned to the model. (3) Time waiting on an approval card does not count: `TaskRunStore.pauseClock(token)` / `resumeClock(token)` are called by every place that shows a card (`AICapabilityApprovalCenter`, the `OutboundGate` card, `TerminalAIBridge`'s approval, menu consent). (4) A CLI process gets a watchdog rather than a fixed timeout: it ends the process once the run's **unpaused** time passes the limit, so a CLI turn waiting on a card is never killed |
+| Wall-clock | **Enforce `maxWallClockSeconds`.** (1) It is checked in `reserveToolCall` and at the start of every provider round. (2) Each tool call runs in an unstructured `Task { }`, which keeps the task-locals (`UnattendedRun.current`, `TaskRunStore.activeRunID`, `TurnUserText.current`, `TurnRecorder.current`); only `Task.detached` drops them. It is raced against the deadline with a first-result box like `AsyncTimeout`'s `FirstResultBox`, and `handle.cancel()` is called at the deadline. A task group is **not** used, because it waits for every child to finish (the lesson recorded at `AsyncTimeout.swift:6-11`), and neither is `AsyncTimeout` itself, which detaches. A tool that never reaches a cancellation point is **abandoned, not stopped**: the turn says "stopped; <tool> may still finish", and the tool's late result is logged but not returned to the model. (3) Time waiting on an approval card does not count: `TaskRunStore.pauseClock(token)` / `resumeClock(token)` are called by every place that shows a card (`AICapabilityApprovalCenter`, the `OutboundGate` card, `TerminalAIBridge`'s approval, menu consent). (4) **Provider requests count too.** `sendRound` and `streamRound`, including the stream-to-buffered fallback (`AIProviderToolLoops.swift:230-240`), are raced against the remaining deadline the same way as tool calls. A round that would finish past the limit is cancelled, and a final-text reply that arrives after the limit is not reported as a normal completion: the turn stops with the wall-clock reason. (5) A CLI process gets a watchdog rather than a fixed timeout: it ends the process once the run's **unpaused** time passes the limit, so a CLI turn waiting on a card is never killed |
 | Tokens | Add `maxTokens` per turn, counted from what the provider reports (`AITokenLedger`). **Tokens, not dollars**, to keep the ledger's existing decision that a price table goes stale (`AITokenLedger.swift:11-15`). Subscription CLIs, Ollama and on-device turns get the wall-clock limit only |
 
 When a limit is hit, the turn stops and shows what was done and why it stopped. It is never a
