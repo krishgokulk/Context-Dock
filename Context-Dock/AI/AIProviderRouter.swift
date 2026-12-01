@@ -523,6 +523,7 @@ final class AIProviderRouter {
     static func redacting(_ request: AIRequest, for provider: AIProvider) -> AIRequest {
         var out = request
         out.liveContext = request.liveContext.map { PrivateContextPolicy.redact($0, for: provider) }
+        out.context = PrivateContextPolicy.redact(request.context, for: provider)
         return out
     }
 

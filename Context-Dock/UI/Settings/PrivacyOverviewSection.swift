@@ -26,7 +26,7 @@ enum PrivacyReport {
     static let cloudTurnSends: [String] = [
         "Your message, and any file or image you attach.",
         "In App Chat, the active app's name and a text summary of it — never a continuous screen feed.",
-        "Selected text, files, contacts and browser pages your question uses.",
+        "Selected text, files, contacts and browser pages your question uses — only while the switch below is on.",
         "Screenshots only when you attach one or approve a capture.",
     ]
 
@@ -72,7 +72,7 @@ struct PrivacyOverviewSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Send private context to cloud models")
                                 .font(.system(size: 13, weight: .medium))
-                            Text("Local models always get it. Today this covers Global chat only — App Chat and tool turns still send your selection.")
+                            Text("Local models always get it.")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }

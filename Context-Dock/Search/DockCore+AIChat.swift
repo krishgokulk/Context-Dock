@@ -909,13 +909,18 @@ extension DockCore {
             let history: [ChatMessage] = l2.chatMessages.compactMap { message in
                 switch message.role {
                 case .user: return ChatMessage(role: .user, content: message.content)
-                case .assistant: return ChatMessage(role: .assistant, content: message.content)
+                case .assistant:
+                    return ChatMessage(
+                        role: .assistant, content: message.content,
+                        usedPrivateContext: message.usedPrivateContext ? true : nil)
                 case .tool, .approval: return nil
                 }
             }
             let answer = await AppScopedChatService.runChosenRoute(
                 id, query: question, history: history, scope: scope)
-            l2.chatMessages.append(AIChatMessage(role: .assistant, content: answer.text))
+            var reply = AIChatMessage(role: .assistant, content: answer.text)
+            reply.usedPrivateContext = answer.usedPrivateContext
+            l2.chatMessages.append(reply)
         }
     }
 
@@ -4335,6 +4340,14 @@ extension DockCore {
                     toolsRan: toolsRan)
             }
             lastResult = result
+            // An MCP tool's result is the user's data: a model that may not see it gets the
+            // result shown as it is, not read back to it.
+            guard PrivateContextPolicy.mayShare(with: provider) else {
+                PrivateContextPolicy.markWithheld()
+                toolsRan.append("\(call.tool) via \(call.server.isEmpty ? "MCP" : call.server)")
+                return (answer: plainMCPAnswer(result), toolsRan: toolsRan)
+            }
+            PrivateContextPolicy.markCarried()
             toolsRan.append("\(call.tool) via \(call.server.isEmpty ? "MCP" : call.server)")
             if let grounded = groundedMCPAnswer(
                 toolResult: result,

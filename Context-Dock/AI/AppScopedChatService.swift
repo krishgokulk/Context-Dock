@@ -403,6 +403,16 @@ enum AppScopedChatService {
                 ? "Done — \(route.title)."
                 : "Ran \(route.title), but I couldn't confirm it took effect."
                     + (verificationEvidence.map { " \($0)" } ?? "")
+        } else if PrivateContextPolicy.isPrivateApp(bundleId: route.bundleId),
+            !PrivateContextPolicy.mayShare(with: provider)
+        {
+            // What this route read or changed belongs to the user (Calendar, Notes, Mail, a
+            // web page, ...): a model that may not see it is not handed the output. The
+            // user gets it as it is.
+            PrivateContextPolicy.markWithheld()
+            phrased = route.isReadOnly
+                ? result.output
+                : "Done — \(route.title)."
         } else if !route.isReadOnly {
             // An action is reported, not answered. The user asked for something to happen;
             // the answer says whether it did, and the state block stays in the Console
@@ -1063,8 +1073,14 @@ enum AppScopedChatService {
                     : "\(ranLabel) did not run")
             loopHistory.append(ChatMessage(role: .user, content: loopQuery))
             loopHistory.append(ChatMessage(role: .assistant, content: raw))
+            // A private read (Calendar, Mail, notes, clipboard, a page) is not handed back to a
+            // model that may not see it.
+            let followUpOutput = announced.map {
+                PrivateContextPolicy.gatedInvocationOutput(
+                    call.output, kind: $0.kind, capabilityID: $0.capabilityID, provider: provider)
+            } ?? call.output
             loopQuery = Self.toolResultFollowUp(
-                originalQuery: query, label: call.label, output: call.output,
+                originalQuery: query, label: call.label, output: followUpOutput,
                 success: call.success)
         }
 

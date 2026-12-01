@@ -658,6 +658,10 @@ final class CapabilityRegistry {
                         output: "Page text is not ready. Reload the page and allow the Context Dock Safari Extension for this website."
                     )
                 }
+                guard PrivateContextPolicy.mayShare(with: AppSettings.shared.selectedAIProvider) else {
+                    PrivateContextPolicy.markWithheld()
+                return .init(success: false, output: PrivateContextPolicy.withheldNote)
+                }
                 let compacted = MarkItDownService.compact(
                     pageText, for: "summarize this page", limit: 5_000)
                 let response = try await AIProviderRouter.shared.send(

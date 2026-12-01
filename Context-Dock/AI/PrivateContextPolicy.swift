@@ -113,10 +113,20 @@ enum PrivateContextPolicy {
     ]
 
     /// Capability families whose results are private; the ones below only write.
-    private static let privateCapabilityPrefixes = ["mail.", "contacts.", "calendar."]
+    private static let privateCapabilityPrefixes = [
+        "mail.", "contacts.", "calendar.", "notes.", "reminders.", "messages.", "browser.",
+    ]
     private static let writeOnlyCapabilities: Set<String> = [
         "mail.send", "mail.createDraft", "contacts.create",
         "calendar.create", "calendar.update", "calendar.delete",
+        "notes.append", "notes.create", "notes.delete", "notes.update",
+        "reminders.complete", "reminders.create", "reminders.delete",
+        "messages.send", "messages.compose", "browser.openURL",
+    ]
+    /// Clipboard capabilities that hand clipboard contents back.
+    private static let clipboardReads: Set<String> = [
+        "clipboard.read", "clipboard.history", "clipboard.glance", "clipboard.quickLook",
+        "clipboard.filterKind",
     ]
 
     /// Whether a call returns private data to the model: a named read tool, or
@@ -125,7 +135,7 @@ enum PrivateContextPolicy {
         if privateReadTools.contains(toolName) { return true }
         guard toolName == "run_capability", let id = arguments["capability_id"] as? String
         else { return false }
-        if id == "clipboard.read" { return true }
+        if clipboardReads.contains(id) { return true }
         return !writeOnlyCapabilities.contains(id)
             && privateCapabilityPrefixes.contains { id.hasPrefix($0) }
     }
@@ -145,5 +155,79 @@ enum PrivateContextPolicy {
         }
         markCarried()
         return nil
+    }
+
+    // MARK: - Free text and typed context
+
+    /// Text read from the user's Mac (live app data, page text, attached-app readings) as
+    /// the model may see it: unchanged for a model that may share, empty otherwise.
+    static func gated(_ text: String, for provider: AIProvider) -> String {
+        guard !text.isEmpty else { return text }
+        guard mayShare(with: provider) else {
+            markWithheld()
+            return ""
+        }
+        markCarried()
+        return text
+    }
+
+    /// The typed context with its private cases removed: selected text, selected files and a
+    /// selected contact. A URL or the focused app is not private.
+    static func redact(_ context: UserContext, for provider: AIProvider) -> UserContext {
+        switch context {
+        case .filesSelected, .textSelected, .contactSelected:
+            guard !mayShare(with: provider) else {
+                markCarried()
+                return context
+            }
+            markWithheld()
+            return .none
+        default:
+            return context
+        }
+    }
+
+    /// Apps whose readings are the user's own data or a web page: Calendar, Contacts,
+    /// Reminders, Notes, Mail, Messages and the browsers.
+    static func isPrivateApp(bundleId: String) -> Bool {
+        let id = bundleId.lowercased()
+        let exact: Set<String> = [
+            "com.apple.ical", "com.apple.addressbook", "com.apple.reminders", "com.apple.notes",
+            "com.apple.mail", "com.apple.mobilesms", "com.apple.safari",
+            "com.google.chrome", "company.thebrowser.browser", "org.mozilla.firefox",
+            "com.brave.browser", "com.microsoft.edgemac",
+        ]
+        return exact.contains(id)
+    }
+
+    /// Whether the result of a typed invocation (the text tool-call loop) is private data.
+    /// A capability or MCP call follows the same rule as the native tool path.
+    @MainActor
+    static func isPrivateInvocation(kind: AITypedInvocationKind, capabilityID: String) -> Bool {
+        switch kind {
+        case .capability, .mcp:
+            let registered = CapabilityRegistry.shared.capability(id: capabilityID) != nil
+            if kind == .mcp, !registered { return true }
+            return isPrivateRead(
+                toolName: "run_capability", arguments: ["capability_id": capabilityID])
+        case .axSnapshot:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// What a typed invocation's output becomes for the model: itself, or the withheld line.
+    @MainActor
+    static func gatedInvocationOutput(
+        _ output: String, kind: AITypedInvocationKind, capabilityID: String, provider: AIProvider
+    ) -> String {
+        guard isPrivateInvocation(kind: kind, capabilityID: capabilityID) else { return output }
+        guard mayShare(with: provider) else {
+            markWithheld()
+            return withheldToolResult
+        }
+        markCarried()
+        return output
     }
 }

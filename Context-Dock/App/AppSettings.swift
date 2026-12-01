@@ -1138,7 +1138,7 @@ class AppSettings: ObservableObject {
     @AppStorage("enableStatusBar") var enableStatusBar: Bool = true  // Show status bar extensions
     @AppStorage("enableFrontmostDetection") var enableFrontmostDetection: Bool = true  // Show frontmost app context
     @AppStorage("enableContextAIExtensions") var enableContextAIExtensions: Bool = true  // Show built-in context-aware AI extensions
-    @AppStorage("allowSelectedTextCloudSharing") var allowSelectedTextCloudSharing: Bool = true
+    @AppStorage("allowSelectedTextCloudSharing") var allowSelectedTextCloudSharing: Bool = false
     @AppStorage("singleCommandTogglesContextScope") var singleCommandTogglesContextScope: Bool =
         true
     @AppStorage("showFloatingAppLogo") var showFloatingAppLogo: Bool = false
