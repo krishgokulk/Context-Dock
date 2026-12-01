@@ -17,10 +17,17 @@ import Foundation
 final class WithheldRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false
+    private var carriedFlag = false
 
     var withheld: Bool {
         get { lock.lock(); defer { lock.unlock() }; return flag }
         set { lock.lock(); flag = newValue; lock.unlock() }
+    }
+
+    /// Private context actually reached the model during the turn.
+    var carried: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return carriedFlag }
+        set { lock.lock(); carriedFlag = newValue; lock.unlock() }
     }
 }
 
@@ -41,6 +48,21 @@ enum PrivateContextPolicy {
         recorder?.withheld = true
     }
 
+    /// Tells the surface that private context was handed to the model this turn, so the turn
+    /// must not be replayed as history to a model that may not see it.
+    static func markCarried() {
+        recorder?.carried = true
+    }
+
+    /// Like `track`, and also reports whether private context was carried to the model.
+    static func trackTurn<T>(_ body: () async throws -> T) async rethrows
+        -> (value: T, withheld: Bool, carried: Bool)
+    {
+        let recorder = WithheldRecorder()
+        let value = try await $recorder.withValue(recorder) { try await body() }
+        return (value, recorder.withheld, recorder.carried)
+    }
+
     /// Runs one turn and reports whether any gate withheld private context during it.
     static func track<T>(_ body: () async throws -> T) async rethrows -> (T, Bool) {
         let recorder = WithheldRecorder()
@@ -51,7 +73,14 @@ enum PrivateContextPolicy {
     /// The snapshot with its private parts removed. Marks the turn withheld when something
     /// was removed.
     static func redact(_ context: ContextSnapshot, for provider: AIProvider) -> ContextSnapshot {
-        guard !mayShare(with: provider) else { return context }
+        guard !mayShare(with: provider) else {
+            if context.selectedText?.isEmpty == false || !context.selectedFiles.isEmpty
+                || context.browserContext != nil || !context.connectedBrowserContexts.isEmpty
+            {
+                markCarried()
+            }
+            return context
+        }
         return redacted(context)
     }
 
@@ -70,5 +99,51 @@ enum PrivateContextPolicy {
         out.connectedBrowserContexts = []
         if hadPrivate { markWithheld() }
         return out
+    }
+
+    // MARK: - Tool results
+
+    static let withheldToolResult =
+        "Withheld — private context stays on this Mac (Settings ▸ Privacy)"
+
+    /// Tools whose result is what the user is looking at or keeps in an app.
+    static let privateReadTools: Set<String> = [
+        "read_selection", "read_page", "clipboard.read", "calendar.list", "get_today_events",
+        "run_mcp_tool",
+    ]
+
+    /// Capability families whose results are private; the ones below only write.
+    private static let privateCapabilityPrefixes = ["mail.", "contacts.", "calendar."]
+    private static let writeOnlyCapabilities: Set<String> = [
+        "mail.send", "mail.createDraft", "contacts.create",
+        "calendar.create", "calendar.update", "calendar.delete",
+    ]
+
+    /// Whether a call returns private data to the model: a named read tool, or
+    /// `run_capability` on a private capability.
+    static func isPrivateRead(toolName: String, arguments: [String: Any]) -> Bool {
+        if privateReadTools.contains(toolName) { return true }
+        guard toolName == "run_capability", let id = arguments["capability_id"] as? String
+        else { return false }
+        if id == "clipboard.read" { return true }
+        return !writeOnlyCapabilities.contains(id)
+            && privateCapabilityPrefixes.contains { id.hasPrefix($0) }
+    }
+
+    /// What to return to the model instead of the data, or nil when the call may run. A cloud
+    /// model with the switch off gets the withheld line; a call that does run marks the turn as
+    /// having carried private context.
+    static func toolGate(
+        toolName: String, arguments: [String: Any], provider: AIProvider?
+    ) -> String? {
+        guard let provider, isPrivateRead(toolName: toolName, arguments: arguments) else {
+            return nil
+        }
+        guard mayShare(with: provider) else {
+            markWithheld()
+            return withheldToolResult
+        }
+        markCarried()
+        return nil
     }
 }

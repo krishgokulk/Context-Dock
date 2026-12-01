@@ -189,6 +189,10 @@ struct AgentToolContext {
     /// threads promise existed only on the prose-recovery path.
     var chatScope: GeneralChatScope? = nil
 
+    /// The model this turn's tool results go back to. Nil means no model (MCP clients, repair
+    /// passes), which `PrivateContextPolicy` treats as consent.
+    var provider: AIProvider? = nil
+
     init(
         commandExecutor: @escaping (String, String, Bool) async -> (Bool, String, Int32),
         userContext: UserContext = .none,
@@ -197,8 +201,10 @@ struct AgentToolContext {
         chatScope: GeneralChatScope? = nil,
         grantedApps: [String: String] = [:],
         turn: AgentTurnToken? = nil,
-        onStatus: ((String) -> Void)? = nil
+        onStatus: ((String) -> Void)? = nil,
+        provider: AIProvider? = nil
     ) {
+        self.provider = provider
         self.commandExecutor = commandExecutor
         self.userContext = userContext
         self.userRequest = userRequest
@@ -795,6 +801,15 @@ final class AgentToolRegistry {
                 ],
                 context: context)
         }
+        // Private reads (selection, page, clipboard, Calendar, Mail, Contacts, MCP) are not
+        // returned to a cloud model unless the user allowed it.
+        if let withheld = PrivateContextPolicy.toolGate(
+            toolName: name, arguments: arguments, provider: context.provider)
+        {
+            return AgentToolResult(
+                success: false, output: withheld, displayCommand: "\(name) (withheld)")
+        }
+
         guard let tool = tool(named: name) else { return nil }
 
         context.onStatus?(ScopedToolStep.label(for: name))

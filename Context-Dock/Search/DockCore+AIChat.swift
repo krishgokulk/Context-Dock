@@ -3168,7 +3168,9 @@ extension DockCore {
                         content += "\n\n[Capability writes this turn: \(evidence)]"
                     }
                 }
-                return ChatMessage(role: role, content: content)
+                return ChatMessage(
+                    role: role, content: content,
+                    usedPrivateContext: msg.usedPrivateContext ? true : nil)
             }
 
         l2.currentTask = Task {
@@ -3634,6 +3636,13 @@ extension DockCore {
                         query: query
                     )
                     let mayShareContext = PrivateContextPolicy.mayShare(with: provider)
+                    if mayShareContext,
+                        resolved.slots.contains(where: {
+                            ResolvedContext.privateSlotNames.contains($0.name)
+                        })
+                    {
+                        PrivateContextPolicy.markCarried()
+                    }
                     var block = (mayShareContext ? resolved : resolved.withoutPrivateSlots())
                         .promptBlock()
 
@@ -3902,6 +3911,7 @@ extension DockCore {
                             evidenceReceipts: answer.evidenceReceipts,
                             subjectiveEvaluation: answer.subjectiveEvaluation,
                             trace: self.l2.routerTrace)
+                        msg.usedPrivateContext = answer.usedPrivateContext
                         msg.savedSkill = answer.savedSkill
                         msg.pendingWriteSkillOffer = answer.pendingWriteSkillOffer
                         msg = self.tagMessageWithProposal(msg)

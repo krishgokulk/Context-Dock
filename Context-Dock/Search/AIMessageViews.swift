@@ -466,6 +466,8 @@ struct AIChatMessage: Identifiable, Equatable {
     var actionChoices: [ActionChoice] = []  // pick-one routes, rendered as buttons
     /// Active mode for an App Pet turn (e.g. "Research", "Browse", "Inspect") (#341).
     var activeMode: String? = nil
+    /// Private context reached the model while this answer was produced (#37).
+    var usedPrivateContext = false
     /// Provenance string for the mode active on this turn (e.g. "Safari: Research") (#341).
     var modeProvenance: String? = nil
     var trace: [String] = []  // routing steps ("Matching 31 actions…"), shown collapsed

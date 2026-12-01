@@ -529,6 +529,7 @@ final class GeneralChatWindowModel: ObservableObject {
                 actionChoices: answer.routeChoices,
                 noRouteOptions: AgentToolRegistry.consumeLastNoRouteOptions())
         message.activity = activity
+        message.usedPrivateContext = answer.usedPrivateContext
         if scope == activeScope {
             pendingParticipantRequest = answer.enableApp
         }
@@ -546,7 +547,10 @@ final class GeneralChatWindowModel: ObservableObject {
         let history: [ChatMessage] = messages.compactMap { message in
             switch message.role {
             case .user: return ChatMessage(role: .user, content: message.content)
-            case .assistant: return ChatMessage(role: .assistant, content: message.content)
+            case .assistant:
+                return ChatMessage(
+                    role: .assistant, content: message.content,
+                    usedPrivateContext: message.usedPrivateContext ? true : nil)
             case .tool, .approval: return nil
             }
         }
@@ -1199,7 +1203,10 @@ final class GeneralChatWindowModel: ObservableObject {
         let history: [ChatMessage] = messages.compactMap { message in
             switch message.role {
             case .user: return ChatMessage(role: .user, content: message.content)
-            case .assistant: return ChatMessage(role: .assistant, content: message.content)
+            case .assistant:
+                return ChatMessage(
+                    role: .assistant, content: message.content,
+                    usedPrivateContext: message.usedPrivateContext ? true : nil)
             case .tool, .approval: return nil
             }
         }

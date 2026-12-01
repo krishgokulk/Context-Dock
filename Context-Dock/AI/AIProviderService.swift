@@ -28,6 +28,7 @@ struct MessageContext: Codable {
     static func from(_ context: UserContext) -> MessageContext {
         switch context {
         case .filesSelected(let urls):
+            PrivateContextPolicy.markCarried()
             let ext = urls.first?.pathExtension.uppercased() ?? "file"
             let summary = urls.count == 1 ? urls.first!.lastPathComponent : "\(urls.count) \(ext) files"
             return MessageContext(
@@ -38,6 +39,7 @@ struct MessageContext: Codable {
                 contextSummary: summary
             )
         case .textSelected(let text):
+            PrivateContextPolicy.markCarried()
             let wordCount = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.count
             return MessageContext(
                 appName: nil,
@@ -89,8 +91,14 @@ struct ChatMessage: Codable, Identifiable {
     let content: String
     let timestamp: Date
     let context: MessageContext?
+    /// The turn's prompt carried private context to the model. Optional so saved history still decodes.
+    var usedPrivateContext: Bool?
 
-    init(role: MessageRole, content: String, timestamp: Date = Date(), context: MessageContext? = nil) {
+    init(
+        role: MessageRole, content: String, timestamp: Date = Date(),
+        context: MessageContext? = nil, usedPrivateContext: Bool? = nil
+    ) {
+        self.usedPrivateContext = usedPrivateContext
         self.id = UUID()
         self.role = role
         self.content = content
@@ -505,6 +513,7 @@ class AIProviderService: ObservableObject {
             prompt += "(Page text was not shared with this model.)\n"
 
         case .url(let urlString):
+            PrivateContextPolicy.markCarried()
             // Multi-page research session takes priority over single page
             let research = WebResearchSession.shared
             if !research.isEmpty {

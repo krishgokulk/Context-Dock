@@ -220,6 +220,8 @@ struct ScopedPromptAssembler {
             for section in ScopedPromptSection.privateSections where kept.removeValue(forKey: section) != nil {
                 PrivateContextPolicy.markWithheld()
             }
+        } else if ScopedPromptSection.privateSections.contains(where: { kept[$0] != nil }) {
+            PrivateContextPolicy.markCarried()
         }
         if let budget = Self.budget(for: provider) {
             var used = kept.values.reduce(0) { $0 + $1.count + 2 }
