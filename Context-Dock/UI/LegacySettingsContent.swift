@@ -7428,6 +7428,8 @@ struct PermissionsSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                // Settings ▸ Privacy (B4, #37): what leaves the Mac, before the permissions.
+                PrivacyOverviewSection()
                 permissionHero
                 permissionCapabilityGrid
 
