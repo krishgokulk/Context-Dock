@@ -218,6 +218,8 @@ final class DropShelfController: NSObject {
     }
 
     func dragEntered() {
+        // Settings ▸ Labs ▸ Drop Shelf (B2): off, a drag no longer wakes the shelf.
+        guard AppSettings.shared.labsDropShelfEnabled else { return }
         dragEndTask?.cancel()
         dragEndTask = nil
         presentation.dragEntered()
@@ -231,6 +233,7 @@ final class DropShelfController: NSObject {
     /// shell's own: the Corner's is the controller's, the Dock keeps one of its own so that
     /// opening the shelf in one shell never opens a card in the other.
     func iconDragEntered(_ presentation: DropShelfPresentation) {
+        guard AppSettings.shared.labsDropShelfEnabled else { return }
         if presentation === self.presentation {
             dragEndTask?.cancel()
             dragEndTask = nil

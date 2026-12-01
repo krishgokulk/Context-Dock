@@ -863,7 +863,7 @@ extension DockCore {
             name: "Add a folder to search files & folders",
             icon: "folder.badge.plus",
             accentColorName: "blue",
-            badge: "Settings › Data & Storage",
+            badge: "Settings › Find",
             execute: {
                 AppDelegate.shared?.showSettings()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {

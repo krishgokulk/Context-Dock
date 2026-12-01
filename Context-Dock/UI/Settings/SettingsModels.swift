@@ -19,6 +19,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case hotkeys
     case dataStorage
     case updates
+    case labs
     case advanced
     case about
 
@@ -27,8 +28,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .aiProviders: return "AI Providers"
-        case .integrations: return "Apps"
+        case .aiProviders: return "Ask & Providers"
+        case .integrations: return "Apps & Integrations"
         case .plugins: return "Store / Packs"
         case .appPacks: return "App Packs"
         case .extensionsGlobalWithSelection: return "With Selection"
@@ -36,14 +37,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .extensionsCLIToolScope: return "CLI Tool Scope"
         case .extensionImport: return "Plugin Creator"
         case .frontmostAppAdapters: return "App Pack Actions"
-        case .mediaActions: return "Media Actions"
+        case .mediaActions: return "Act on this"
         case .workflows: return "Automation / Workflows"
         case .shortcutSheetWorkflows: return "Selection Scope"
-        case .permissions: return "Permissions"
+        case .permissions: return "Privacy"
         case .appearance: return "Appearance"
         case .hotkeys: return "Hotkeys"
-        case .dataStorage: return "Data & Storage"
+        case .dataStorage: return "Find"
         case .updates: return "Updates"
+        case .labs: return "Labs"
         case .advanced: return "Advanced"
         case .about: return "About"
         }
@@ -61,14 +63,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .extensionsCLIToolScope: return "Pinned command-line tools available everywhere."
         case .extensionImport: return "Describe a plugin and draft it with AI, or write the manifest by hand."
         case .frontmostAppAdapters: return "Each app's App Pack and its actions."
-        case .mediaActions: return "Image, video, audio, and PDF actions."
+        case .mediaActions: return "Actions for a selected image, video, audio file, or PDF."
         case .workflows: return "Context rules and automation flows."
         case .shortcutSheetWorkflows: return "Actions for the Selection Scope — share and act on selected text or files."
-        case .permissions: return "Accessibility, automation, files, network, and AI risk."
+        case .permissions: return "Permissions, what DoraX can reach, and AI risk."
         case .appearance: return "Visual preferences for dock and panels."
         case .hotkeys: return "Global keyboard shortcuts and launcher bindings."
-        case .dataStorage: return "Backups, local indexes, cache, and storage."
+        case .dataStorage: return "Search folders, local indexes, backups, cache, and storage."
         case .updates: return "Version and update policy."
+        case .labs: return "Experimental features, off by default."
         case .advanced: return "Developer metadata, menu cache, and diagnostics."
         case .about: return "App identity and build information."
         }
@@ -94,6 +97,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .hotkeys: return "keyboard.fill"
         case .dataStorage: return "internaldrive.fill"
         case .updates: return "arrow.down.circle.fill"
+        case .labs: return "flask.fill"
         case .advanced: return "slider.horizontal.3"
         case .about: return "info.circle.fill"
         }
@@ -119,6 +123,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .hotkeys: return .mint
         case .dataStorage: return .brown
         case .updates: return .blue
+        case .labs: return .purple
         case .advanced: return .gray
         case .about: return .secondary
         }
@@ -159,39 +164,17 @@ struct SettingsSidebarRow: Identifiable {
 }
 
 extension SettingsSidebarSection {
+    /// B2 (#35): General · Hotkeys · Find · Ask & Providers · Act on this · Apps & Integrations ·
+    /// Privacy · Labs · Updates · About, with Appearance, Store / Packs and Advanced kept beside
+    /// their nearest page (owner 2026-12-01). Legacy page cases keep their rawValues for deep links.
     static let all: [SettingsSidebarSection] = [
-        SettingsSidebarSection(
-            id: "general",
-            title: "General",
-            rows: [
-                SettingsSidebarRow("General", page: .general),
-                SettingsSidebarRow("AI Providers", page: .aiProviders)
-            ]
-        ),
-        SettingsSidebarSection(
-            id: "extensions",
-            title: "Extensions",
-            rows: [
-                // Unified Extensions section (Spec 2026-11-05 §2.1): Apps and Store / Packs.
-                // Plugin Creator is accessible inside Store / Packs via the [+ Create Pack]
-                // header action. Legacy page cases keep their enum rawValues for deep-link
-                // compatibility.
-                SettingsSidebarRow(SettingsPage.integrations.title, page: .integrations),
-                SettingsSidebarRow(SettingsPage.plugins.title, page: .plugins)
-            ]
-        ),
-        SettingsSidebarSection(
-            id: "system",
-            title: "System",
-            rows: [
-                SettingsSidebarRow("Permissions", page: .permissions),
-                SettingsSidebarRow("Appearance", page: .appearance),
-                SettingsSidebarRow("Hotkeys", page: .hotkeys),
-                SettingsSidebarRow("Data & Storage", page: .dataStorage),
-                SettingsSidebarRow("Updates", page: .updates),
-                SettingsSidebarRow("Advanced", page: .advanced),
-                SettingsSidebarRow("About", page: .about)
-            ]
-        )
+        section("general", "General", [.general, .appearance, .hotkeys]),
+        section("findAsk", "Find & Ask", [.dataStorage, .aiProviders]),
+        section("act", "Act", [.mediaActions, .integrations, .plugins]),
+        section("system", "System", [.permissions, .labs, .advanced, .updates, .about]),
     ]
+
+    private static func section(_ id: String, _ title: String, _ pages: [SettingsPage]) -> SettingsSidebarSection {
+        SettingsSidebarSection(id: id, title: title, rows: pages.map { SettingsSidebarRow($0.title, page: $0) })
+    }
 }

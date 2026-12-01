@@ -2749,7 +2749,8 @@ enum AppScopedChatService {
             appName: appName,
             workspace: ChatWorkingDirectory.resolve(for: nil))
         let installedWorkers = AIWorkerRegistry.shared.installed
-        if AIWorkerOffer.shouldOffer(
+        if AppSettings.shared.labsCodingWorkersEnabled,  // Settings ▸ Labs (B2)
+            AIWorkerOffer.shouldOffer(
             // A turn that already ran something is not asking where to start.
             hasLinkedRoute: !sendChoices.isEmpty || !outcome.mcpToolsRan.isEmpty || !executed.isEmpty,
             task: workerTask, workers: installedWorkers),

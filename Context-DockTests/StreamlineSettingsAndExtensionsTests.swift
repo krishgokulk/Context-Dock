@@ -18,12 +18,12 @@ struct StreamlineSettingsAndExtensionsTests {
 
     // MARK: - 1. Sidebar Consolidation
 
-    @Test("Extensions sidebar section consolidates 4 items into Apps and Store / Packs")
+    @Test("Act sidebar section holds Act on this, Apps & Integrations and Store / Packs (B2)")
     func extensionsSidebarSectionHasAppsAndStorePacks() throws {
         let section = try #require(
-            SettingsSidebarSection.all.first(where: { $0.id == "extensions" }))
-        #expect(section.rows.compactMap(\.page) == [.integrations, .plugins])
-        #expect(SettingsPage.integrations.title == "Apps")
+            SettingsSidebarSection.all.first(where: { $0.id == "act" }))
+        #expect(section.rows.compactMap(\.page) == [.mediaActions, .integrations, .plugins])
+        #expect(SettingsPage.integrations.title == "Apps & Integrations")
         #expect(SettingsPage.plugins.title == "Store / Packs")
 
         // Legacy `.appPacks` routes cleanly to Apps destination

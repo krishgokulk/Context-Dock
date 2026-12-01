@@ -27,6 +27,16 @@ struct SettingsSearchTests {
         #expect(SettingsSearch.matches("hotk") == [.hotkeys])
     }
 
+    @Test func sidebarHasTheB2Pages() {
+        let titles = SettingsSearch.pages.map(\.title)
+        for name in ["General", "Hotkeys", "Find", "Ask & Providers", "Act on this",
+                     "Apps & Integrations", "Privacy", "Labs", "Updates", "About"] {
+            #expect(titles.contains(name), "\(name)")
+        }
+        #expect(SettingsSearch.matches("settings labs").contains(.labs))
+        #expect(SettingsSearch.matches("settings permissions").contains(.permissions))
+    }
+
     @Test func unrelatedWordsFindNothing() {
         #expect(SettingsSearch.matches("settings zzqx").isEmpty)
         #expect(SettingsSearch.matches("h").isEmpty)
