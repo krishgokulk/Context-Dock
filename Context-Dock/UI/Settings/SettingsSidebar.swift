@@ -18,29 +18,22 @@ struct SettingsSidebar: View {
                         }
                     }
                 } header: {
-                    HStack(spacing: 6) {
-                        Text(section.title)
-                        if section.id == "extensions" {
-                            Text("BETA")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.purple)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.purple.opacity(0.15), in: Capsule())
-                        }
-                    }
+                    Text(section.title)
                 }
             }
         }
         .listStyle(.sidebar)
     }
 
+    /// Pages still marked BETA — the AI providers and the Extensions pair (Apps, Store / Packs).
+    private static let betaPages: Set<SettingsPage> = [.aiProviders, .integrations, .plugins]
+
     private func sidebarLabel(_ page: SettingsPage, title: String) -> some View {
         Label {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 13))
-                if page == .aiProviders {
+                if Self.betaPages.contains(page) {
                     Text("BETA")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.purple)
