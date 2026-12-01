@@ -17,51 +17,61 @@ enum MCPToolSafety {
         var requiresApproval: Bool { self != .read }
     }
 
-    /// Read, write or unknown, from the tool's name alone.
+    /// Read, write or unknown, from the tool's name alone (#505, spec §4.3).
     ///
-    /// Whole words, not substrings (#505): "get_settings" is a read even though it contains
-    /// "set", and "forget_history" or "purge_list" are writes even though they end in a read
-    /// noun. The name is split on `_`, `-`, spaces and camelCase ("getIssue" → get, issue).
-    /// Any change verb anywhere makes it a write; otherwise any read word makes it a read;
-    /// otherwise it is unknown, which every caller treats as needing approval.
+    /// Whole words, not substrings: the name is split on `_`, `-`, spaces and camelCase
+    /// ("getIssue" → get, issue).
+    /// - **write** when the first word is a change verb, or any word is an unambiguous one
+    ///   ("get_or_create_item", "deleted_items_purge").
+    /// - **read** only when the first word is a read verb and no word is an unambiguous change
+    ///   verb ("get_settings", "list_closed_issues", "get_sync_status").
+    /// - **unknown** otherwise ("forget_history", "safari_list_tabs", "autorun_status"),
+    ///   which every caller treats as needing approval.
+    ///
+    /// Past participles after a read verb are filters, not actions ("list_shared_drives"), so
+    /// only base and third-person forms count; no inflection is generated.
     nonisolated static func classify(name: String) -> Risk {
         let words = nameWords(name)
-        if words.contains(where: isChangeWord) { return .write }
-        return words.contains(where: readWords.contains) ? .read : .unknown
+        guard let first = words.first else { return .unknown }
+        if isChangeVerb(first) || words.contains(where: isUnambiguousChange) { return .write }
+        return readVerbs.contains(first) ? .read : .unknown
     }
 
-    nonisolated private static let changeWords: Set<String> = [
-        "create", "add", "append", "update", "edit", "write", "set", "send", "post",
-        "publish", "delete", "remove", "move", "rename", "upload", "execute", "run",
-        "install", "uninstall", "enable", "disable", "archive", "put", "patch", "insert",
-        "forget", "purge", "clear", "reset", "kill", "terminate", "stop", "submit", "approve",
-        "merge", "push", "apply", "save", "sync", "reply", "forward", "trash", "empty",
-        "drop", "revoke", "cancel", "assign", "invite", "share", "deploy", "restart",
-        "shutdown", "close", "mark", "toggle", "replace", "modify", "commit",
+    /// Verbs that only ever mean a change, wherever they sit in the name.
+    nonisolated private static let unambiguousChangeVerbs: Set<String> = [
+        "create", "delete", "remove", "update", "edit", "write", "send", "publish", "rename",
+        "move", "upload", "execute", "run", "install", "uninstall", "enable", "disable",
+        "archive", "insert", "append", "purge", "forget", "kill", "terminate", "submit",
+        "approve", "merge", "push", "apply", "revoke", "cancel", "deploy", "restart",
+        "shutdown", "replace", "modify", "commit", "reset", "overwrite", "trash",
     ]
 
-    nonisolated private static let readWords: Set<String> = [
-        "read", "get", "list", "search", "find", "query", "lookup", "fetch", "count",
-        "status", "history", "recent", "inspect", "describe", "show", "view", "browse",
+    /// Words that are a change only as the leading verb; after a read verb they are nouns or
+    /// adjectives ("get_sync_status", "get_empty_folders", "list_set_members").
+    nonisolated private static let leadingOnlyChangeVerbs: Set<String> = [
+        "add", "set", "post", "put", "patch", "save", "sync", "share", "mark", "toggle",
+        "clear", "close", "empty", "drop", "assign", "invite", "reply", "forward", "stop",
     ]
 
-    /// A change verb or one of its inflections ("creates", "deleted", "updating", "running").
-    /// Exact forms only, so "settings" is not "set" and "markdown" is not "mark".
-    nonisolated private static let changeForms: Set<String> = {
-        var forms = Set<String>()
-        for verb in changeWords {
-            let stem = verb.hasSuffix("e") ? String(verb.dropLast()) : verb
-            forms.formUnion([verb, verb + "s", verb + "es", verb + "d", verb + "ed",
-                             stem + "ed", stem + "ing"])
-            if let last = verb.last, !"aeiouwxy".contains(last) {
-                forms.formUnion([verb + String(last) + "ing", verb + String(last) + "ed"])
-            }
-        }
-        return forms
-    }()
+    nonisolated private static let readVerbs: Set<String> = [
+        "read", "get", "list", "search", "find", "fetch", "show", "describe", "query",
+        "lookup", "count", "view", "browse", "inspect",
+    ]
 
-    nonisolated private static func isChangeWord(_ word: String) -> Bool {
-        changeForms.contains(word)
+    /// The base form or its third-person form ("creates", "pushes").
+    nonisolated private static func matches(_ word: String, in verbs: Set<String>) -> Bool {
+        if verbs.contains(word) { return true }
+        if word.hasSuffix("es"), verbs.contains(String(word.dropLast(2))) { return true }
+        if word.hasSuffix("s"), verbs.contains(String(word.dropLast())) { return true }
+        return false
+    }
+
+    nonisolated private static func isUnambiguousChange(_ word: String) -> Bool {
+        matches(word, in: unambiguousChangeVerbs)
+    }
+
+    nonisolated private static func isChangeVerb(_ word: String) -> Bool {
+        matches(word, in: unambiguousChangeVerbs) || matches(word, in: leadingOnlyChangeVerbs)
     }
 
     /// "getIssue_by-ID" → ["get", "issue", "by", "id"].

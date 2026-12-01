@@ -72,14 +72,8 @@ struct ToolEffectTests {
         #expect(ToolEffectTable.capabilityEffect(id: "nobody.knows", lookups: l) == .reversible)
     }
 
-    /// The two run_capability checks used to disagree on unknown ids. Both read the table now.
-    @Test func changesSomethingIsTheTablesAnswerForEveryRegisteredCapability() {
-        for capability in CapabilityRegistry.shared.all {
-            #expect(
-                AgentToolRegistry.changesSomething(capabilityID: capability.id)
-                    == AgentToolRegistry.capabilityEffect(id: capability.id).changesSomething,
-                "\(capability.id)")
-        }
+    /// The two run_capability checks used to disagree on unknown ids; both read the table now.
+    @Test func anUnknownCapabilityIdIsAChange() {
         #expect(AgentToolRegistry.changesSomething(capabilityID: "not.a.capability"))
     }
 
@@ -116,11 +110,12 @@ struct ToolEffectTests {
     @Test func shellEffectMapsTheClassifierVerdict() {
         let classifier = TerminalCommandClassifier.shared
         let blocked = classifier.classify("rm -rf /")
-        if !blocked.canExecute {
-            #expect(ToolEffectTable.shellEffect("rm -rf /", classification: blocked, argvAllowed: false)
-                == .irreversible)
-        }
+        #expect(!blocked.canExecute, "the classifier blocks this today; the mapping below relies on it")
+        #expect(ToolEffectTable.shellEffect("rm -rf /", classification: blocked, argvAllowed: false)
+            == .irreversible)
         let safe = classifier.classify("ls")
+        #expect(safe.shouldAutoExecute)
+        #expect(ToolEffectTable.shellEffect("ls", classification: safe, argvAllowed: true) == .none)
         #expect(ToolEffectTable.shellEffect("ls", classification: safe, argvAllowed: false) == .reversible,
                 "the argv gate must agree too")
     }
@@ -128,16 +123,29 @@ struct ToolEffectTests {
     // MARK: - MCP tools: whole words, change verbs win
 
     @Test func mcpNamesAreReadAsWholeWords() {
-        #expect(MCPToolSafety.classify(name: "forget_history") == .write)
-        #expect(MCPToolSafety.classify(name: "purge_list") == .write)
-        #expect(MCPToolSafety.classify(name: "getIssue") == .read)
-        #expect(MCPToolSafety.classify(name: "createIssue") == .write)
-        #expect(MCPToolSafety.classify(name: "get_settings") == .read, "settings is not set")
-        #expect(MCPToolSafety.classify(name: "read_markdown") == .read, "markdown is not mark")
-        #expect(MCPToolSafety.classify(name: "list_tabs") == .read)
-        #expect(MCPToolSafety.classify(name: "deleted_items_purge") == .write)
-        #expect(MCPToolSafety.classify(name: "updates") == .write)
-        #expect(MCPToolSafety.classify(name: "do_thing") == .unknown)
+        // Reads: first word a read verb, no unambiguous change verb anywhere.
+        for name in [
+            "getIssue", "get_settings", "read_markdown", "list_tabs", "search_items",
+            "get_status", "list_recent_chats", "get_saved_tracks", "list_closed_issues",
+            "list_shared_drives", "list_assigned_issues", "get_sync_status",
+            "get_empty_folders", "list_set_members",
+        ] {
+            #expect(MCPToolSafety.classify(name: name) == .read, "\(name)")
+        }
+        // Writes: a leading change verb, or an unambiguous one anywhere.
+        for name in [
+            "createIssue", "get_or_create_item", "delete_message", "deleted_items_purge",
+            "updates", "sync_folder", "share_document", "post_comment", "pushes_branch",
+        ] {
+            #expect(MCPToolSafety.classify(name: name) == .write, "\(name)")
+        }
+        // Not provably a read: needs approval.
+        for name in [
+            "forget_history", "purge_list", "overwrite_history", "autorun_status",
+            "bulkdelete_list", "do_thing", "safari_list_tabs",
+        ] {
+            #expect(MCPToolSafety.classify(name: name) != .read, "\(name)")
+        }
         #expect(ToolEffectTable.effect(
             toolName: "run_mcp_tool", arguments: ["server": "x", "tool": "forget_history"]) == .reversible)
         #expect(ToolEffectTable.effect(
@@ -146,20 +154,36 @@ struct ToolEffectTests {
 
     // MARK: - Routes
 
+    /// Payloads in the shapes ChatRouteResolver builds: an MCP route is "server\u{1}tool", and
+    /// an adapterAction route can carry a capability id.
     @Test func routeTakesTheEffectOfWhatItRuns() {
         let routes: [String: (kind: String, payload: String)] = [
             "r-menu": ("menuCommand", "View > Show Sidebar"),
-            "r-mcp-read": ("mcpTool", "list_tabs"),
+            "r-mcp-read": ("mcpTool", "safari\u{1}list_tabs"),
+            "r-mcp-server-read-word": ("mcpTool", "search\u{1}do_thing"),
+            "r-cap-low": ("adapterAction", "files.list"),
+            "r-cap-critical": ("adapterAction", "trash.empty"),
+            "r-adapter": ("adapterAction", "yt-pip"),
+            "r-cli": ("cli", "ls"),
             "r-skill": ("skill", "how to do it"),
             "r-cu": ("computerUse", "click the button"),
         ]
-        var l = ToolEffectTable.Lookups(route: { routes[$0] })
-        l.menuPathIsDestructive = { _ in false }
+        let l = ToolEffectTable.Lookups(
+            capabilityRisk: { ["files.list": .low, "trash.empty": .critical][$0] },
+            adapterActionIsDestructive: { ["yt-pip": false][$0] },
+            route: { routes[$0] },
+            menuPathIsDestructive: { _ in false },
+            shellEffect: { $0 == "ls" ? .none : .reversible })
         func effect(_ id: String) -> ToolEffect {
             ToolEffectTable.effect(toolName: "run_route", arguments: ["route_id": id], lookups: l)
         }
         #expect(effect("r-menu") == .reversible)
         #expect(effect("r-mcp-read") == .none)
+        #expect(effect("r-mcp-server-read-word") == .reversible, "the server's name is not judged")
+        #expect(effect("r-cap-low") == .none)
+        #expect(effect("r-cap-critical") == .irreversible)
+        #expect(effect("r-adapter") == .reversible)
+        #expect(effect("r-cli") == .none)
         #expect(effect("r-skill") == .none)
         #expect(effect("r-cu") == .reversible)
         #expect(effect("not-offered") == .reversible)

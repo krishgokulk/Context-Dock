@@ -2339,7 +2339,9 @@ final class AgentToolRegistry {
             // would stop the model re-checking state it is right to re-check.
             let capability = CapabilityRegistry.shared.capability(id: capabilityID)
             // #505: the same answer `changesSomething` gives; an unknown id is a change.
-            let isWrite = Self.capabilityEffect(id: capabilityID).changesSomething
+            // Registered ids only: an unknown id should reach the unknown-capability error,
+            // not a "changes state" refusal that misleads the model about a typo.
+            let isWrite = capability != nil && Self.capabilityEffect(id: capabilityID).changesSomething
 
             // A question is not a licence to write. Authority and risk were both checked
             // here and intent never was, so "what's in my trash bin" reached the Empty Trash

@@ -149,6 +149,8 @@ enum ToolEffectTable {
         return .reversible
     }
 
+    /// Looks across every adapter. `run_capability`'s fallthrough considers only the scoped
+    /// app's adapter, so if two apps share an action id this can read the other one's flag.
     static func adapterEffect(id: String, lookups: Lookups) -> ToolEffect {
         lookups.adapterActionIsDestructive(id) == true ? .irreversible : .reversible
     }
@@ -167,6 +169,8 @@ enum ToolEffectTable {
         return lookups.menuPathIsDestructive(parts) ? .irreversible : .reversible
     }
 
+    /// Server annotations (`readOnlyHint`, `destructiveHint`) are not read yet; when they
+    /// are, they may only make this stricter (spec §4.2).
     static func mcpToolEffect(name: String) -> ToolEffect {
         MCPToolSafety.classify(name: name) == .read ? .none : .reversible
     }
@@ -176,8 +180,13 @@ enum ToolEffectTable {
         switch route.kind {
         case "cli": return lookups.shellEffect(route.payload)
         case "menuCommand": return menuEffect(path: route.payload, lookups: lookups)
-        case "adapterAction": return adapterEffect(id: route.payload, lookups: lookups)
-        case "mcpTool": return mcpToolEffect(name: route.payload)
+        // An adapterAction route can carry a capability id (ChatRouteResolver); the
+        // capability path already falls through to the adapter action.
+        case "adapterAction": return capabilityEffect(id: route.payload, lookups: lookups)
+        // Payload is "server\u{1}tool"; judge the tool name only, as ChatRouteResolver does.
+        case "mcpTool":
+            return mcpToolEffect(
+                name: route.payload.components(separatedBy: "\u{1}").last ?? route.payload)
         // A skill steers the model and the model route answers; neither runs anything itself.
         case "skill", "model": return .none
         default: return .reversible  // computerUse, and any kind added later
