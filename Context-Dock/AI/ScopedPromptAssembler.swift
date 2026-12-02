@@ -59,6 +59,12 @@ enum ScopedPromptSection: Int, CaseIterable, Comparable {
     /// What DoraX has durably learned.
     case memory
 
+    /// What the user is looking at or what their apps hold — withheld from a cloud model
+    /// unless `PrivateContextPolicy` allows it. Menu structure is not in this set.
+    static let privateSections: [ScopedPromptSection] = [
+        .selection, .browserPage, .folder, .liveAppData,
+    ]
+
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
     /// Whether this section is stable across turns for an app scope.
@@ -208,6 +214,15 @@ struct ScopedPromptAssembler {
         preserving sourceSections: Set<ScopedPromptSection>
     ) -> [ScopedPromptSection: String] {
         var kept = blocks
+        // Private slots stay on this Mac for a cloud model unless the user allowed it. The
+        // sections dropped here are all volatile, so prefix caching is unaffected.
+        if !PrivateContextPolicy.mayShare(with: provider) {
+            for section in ScopedPromptSection.privateSections where kept.removeValue(forKey: section) != nil {
+                PrivateContextPolicy.markWithheld()
+            }
+        } else if ScopedPromptSection.privateSections.contains(where: { kept[$0] != nil }) {
+            PrivateContextPolicy.markCarried()
+        }
         if let budget = Self.budget(for: provider) {
             var used = kept.values.reduce(0) { $0 + $1.count + 2 }
             for section in ScopedPromptSection.dropOrder where used > budget {

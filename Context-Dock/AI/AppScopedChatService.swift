@@ -34,7 +34,7 @@ enum AppScopedChatService {
         /// nothing ran in it.
         var isWaitingOnRouteChoice: Bool { !routeChoices.isEmpty }
 
-        let text: String
+        var text: String
         /// What actually ran, for the receipt chips — derived from execution, never from
         /// words in the question.
         let toolChips: [String]
@@ -76,6 +76,9 @@ enum AppScopedChatService {
         var savedSkill: SolvedSkill? = nil
         /// Set when this turn has write calls and qualifies for a save offer. Surfaces show "Save as a skill?".
         var pendingWriteSkillOffer: SolvedSkill? = nil
+        /// Private context (selection, page, files, app data, a private tool read) reached the
+        /// model in this turn, so a later turn on a model that may not see it must not replay it.
+        var usedPrivateContext = false
     }
 
     struct ObservedMenuEvidence: Equatable {
@@ -400,6 +403,16 @@ enum AppScopedChatService {
                 ? "Done — \(route.title)."
                 : "Ran \(route.title), but I couldn't confirm it took effect."
                     + (verificationEvidence.map { " \($0)" } ?? "")
+        } else if PrivateContextPolicy.isPrivateApp(bundleId: route.bundleId),
+            !PrivateContextPolicy.mayShare(with: provider)
+        {
+            // What this route read or changed belongs to the user (Calendar, Notes, Mail, a
+            // web page, ...): a model that may not see it is not handed the output. The
+            // user gets it as it is.
+            PrivateContextPolicy.markWithheld()
+            phrased = route.isReadOnly
+                ? result.output
+                : "Done — \(route.title)."
         } else if !route.isReadOnly {
             // An action is reported, not answered. The user asked for something to happen;
             // the answer says whether it did, and the state block stays in the Console
@@ -1060,8 +1073,14 @@ enum AppScopedChatService {
                     : "\(ranLabel) did not run")
             loopHistory.append(ChatMessage(role: .user, content: loopQuery))
             loopHistory.append(ChatMessage(role: .assistant, content: raw))
+            // A private read (Calendar, Mail, notes, clipboard, a page) is not handed back to a
+            // model that may not see it.
+            let followUpOutput = announced.map {
+                PrivateContextPolicy.gatedInvocationOutput(
+                    call.output, kind: $0.kind, capabilityID: $0.capabilityID, provider: provider)
+            } ?? call.output
             loopQuery = Self.toolResultFollowUp(
-                originalQuery: query, label: call.label, output: call.output,
+                originalQuery: query, label: call.label, output: followUpOutput,
                 success: call.success)
         }
 
@@ -1496,16 +1515,22 @@ enum AppScopedChatService {
         // The chat and what its user typed are bound for the turn, so the Claude Code CLI knows
         // whether it may hold its own network and shell (E1c), and the outbound gate knows which
         // addresses the user typed rather than the follow-up prompts DoraX composes.
-        let answer = try await TurnRecorder.run(provider: AppSettings.shared.selectedAIProvider.rawValue) {
-            try await ClaudeCodeChat.$scope.withValue(scope) {
-                try await TurnUserText.bind(history: history, query: query) {
-                    try await sendUntraced(
-                        scope: scope, appName: appName, query: query, history: history,
-                        attachments: attachments, extraAppNames: extraAppNames,
-                        finderSelection: finderSelection, skillOverride: skillOverride,
-                        onStream: onStream, onStatus: onStatus)
+        var (answer, withheld, carried) = try await PrivateContextPolicy.trackTurn {
+            try await TurnRecorder.run(provider: AppSettings.shared.selectedAIProvider.rawValue) {
+                try await ClaudeCodeChat.$scope.withValue(scope) {
+                    try await TurnUserText.bind(history: history, query: query) {
+                        try await sendUntraced(
+                            scope: scope, appName: appName, query: query, history: history,
+                            attachments: attachments, extraAppNames: extraAppNames,
+                            finderSelection: finderSelection, skillOverride: skillOverride,
+                            onStream: onStream, onStatus: onStatus)
+                    }
                 }
             }
+        }
+        // Private context was left out of this turn: say so under the answer, once.
+        if withheld, !answer.text.contains(PrivateContextPolicy.withheldNote) {
+            answer.text += "\n\n" + PrivateContextPolicy.withheldNote
         }
         // #205: a verified read the model just solved is kept, so the next one like it skips the
         // model. Taken here, after the answer is assembled, so every provider pass is included.
@@ -1513,6 +1538,7 @@ enum AppScopedChatService {
             query: query, scope: scope, answer: answer,
             toolCalls: SolvedSkillToolCallCollector.shared.take(scope: scope))
         var tagged = answer
+        tagged.usedPrivateContext = carried
         tagged.savedSkill = captureOutcome.savedSkill
         tagged.pendingWriteSkillOffer = captureOutcome.pendingWriteSkillOffer
         return tagged
@@ -2024,7 +2050,13 @@ enum AppScopedChatService {
             // something now says which slot was empty instead of inventing a value.
             let resolved = ContextResolver.resolve(scope: scope, appName: appName, query: query)
             contextBefore = resolved
-            let block = resolved.promptBlock()
+            let mayShareResolved = PrivateContextPolicy.mayShare(with: provider)
+            if mayShareResolved,
+                resolved.slots.contains(where: { ResolvedContext.privateSlotNames.contains($0.name) })
+            {
+                PrivateContextPolicy.markCarried()
+            }
+            let block = (mayShareResolved ? resolved : resolved.withoutPrivateSlots()).promptBlock()
             prompt.set(.resolvedContext, block)
             log.notice("context \(resolved.summary, privacy: .public)")
             // Say what was read, not just that something was. "what's playing" was
@@ -2086,7 +2118,9 @@ enum AppScopedChatService {
             if let menuFacts = observedMenuFacts(
                 bundleID: bundleId, appName: appName, query: query)
             {
-                prompt.append(.liveAppData, menuFacts)
+                // Menu structure is not private: it must survive when `.liveAppData`
+                // (Calendar, Contacts, ...) is withheld from a cloud model.
+                prompt.append(.workspace, menuFacts)
             }
             if bundleId == "com.apple.Safari" {
                 let safariRouting = safariEscalationGuidance(for: query)
@@ -2269,10 +2303,13 @@ enum AppScopedChatService {
             // General Chat file & folder grounding (#384):
             // When asking about files or standard folders, ground to live filesystem facts
             // even if the provider does not support native tools.
-            if FinderContextGrounder.wantsFileGrounding(query) {
+            if FinderContextGrounder.wantsFileGrounding(query),
+                PrivateContextPolicy.mayShare(with: provider)
+            {
                 let outcome = FinderContextGrounder.resolveFinderContext(query: query)
                 let block = FinderContextGrounder.promptBlock(for: outcome)
                 if !block.isEmpty {
+                    PrivateContextPolicy.markCarried()
                     prompt.set(.resolvedContext, block)
                     sourceTrace.append("Grounded live filesystem context: \(outcome.targetPath)")
                     if !outcome.matchingFiles.isEmpty {
@@ -2315,10 +2352,11 @@ enum AppScopedChatService {
         // explain how to look rather than answer.
         log.notice("stage: live apple data")
         let scopedMailBundleId: String? = { if case .app(let id) = scope { return id }; return nil }()
-        var liveAppleData = await withTimeout(seconds: 8, fallback: "") {
+        let appleOnlyData = await withTimeout(seconds: 8, fallback: "") {
             await AppleLiveDataContext.appleAppsAndWeatherContext(
                 for: query, scopeBundleId: scopedMailBundleId)
         }
+        var liveAppleData = appleOnlyData
         // A provider with no tools cannot ask for the dictionary read that holds a value the
         // live facts lack (volume, repeat), and answered from the window title instead.
         if !provider.supportsNativeTools, let routingBundleId, !routingBundleId.isEmpty {
@@ -2326,9 +2364,11 @@ enum AppScopedChatService {
                 bundleID: routingBundleId, appName: appName, query: query)
             if !dictionaryRead.isEmpty {
                 liveAppleData += (liveAppleData.isEmpty ? "" : "\n\n") + dictionaryRead
+                // The app's own state (volume, repeat), not the user's Calendar/Contacts.
+                prompt.append(.workspace, dictionaryRead)
             }
         }
-        prompt.append(.liveAppData, liveAppleData)
+        prompt.append(.liveAppData, appleOnlyData)
 
         // Registered capabilities, MCP tools and skills — the same block General Chat uses.
         // A CLI thread is one executable. The cross-app catalogue is noise there — and

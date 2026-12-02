@@ -183,7 +183,8 @@ final class AppChatConversation: ObservableObject {
         activeSideThread = SideThreadState(
             parentMessageID: parentMsg?.id,
             parentTurnSnippet: derivedSnippet,
-            parentScopeKey: scopeKey
+            parentScopeKey: scopeKey,
+            parentUsedPrivateContext: parentMsg?.usedPrivateContext ?? false
         )
     }
 
@@ -219,11 +220,16 @@ final class AppChatConversation: ObservableObject {
 
         let parentSnippet = side.parentTurnSnippet
         let history: [ChatMessage] = [
-            ChatMessage(role: .assistant, content: "Context from main thread: \(parentSnippet)")
+            ChatMessage(
+                role: .assistant, content: "Context from main thread: \(parentSnippet)",
+                usedPrivateContext: side.parentUsedPrivateContext ? true : nil)
         ] + side.messages.dropLast().compactMap { msg in
             switch msg.role {
             case .user: return ChatMessage(role: .user, content: msg.content)
-            case .assistant: return ChatMessage(role: .assistant, content: msg.content)
+            case .assistant:
+                return ChatMessage(
+                    role: .assistant, content: msg.content,
+                    usedPrivateContext: msg.usedPrivateContext ? true : nil)
             case .tool, .approval: return nil
             }
         }
@@ -245,7 +251,8 @@ final class AppChatConversation: ObservableObject {
                 )
 
                 if var currentSide = self.activeSideThread, currentSide.id == side.id {
-                    let assistantMsg = AIChatMessage(role: .assistant, content: answer.text)
+                    var assistantMsg = AIChatMessage(role: .assistant, content: answer.text)
+                    assistantMsg.usedPrivateContext = answer.usedPrivateContext
                     currentSide.messages.append(assistantMsg)
                     currentSide.isSending = false
                     currentSide.liveSteps = []

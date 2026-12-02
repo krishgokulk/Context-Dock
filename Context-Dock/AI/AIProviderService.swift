@@ -28,6 +28,7 @@ struct MessageContext: Codable {
     static func from(_ context: UserContext) -> MessageContext {
         switch context {
         case .filesSelected(let urls):
+            PrivateContextPolicy.markCarried()
             let ext = urls.first?.pathExtension.uppercased() ?? "file"
             let summary = urls.count == 1 ? urls.first!.lastPathComponent : "\(urls.count) \(ext) files"
             return MessageContext(
@@ -38,6 +39,7 @@ struct MessageContext: Codable {
                 contextSummary: summary
             )
         case .textSelected(let text):
+            PrivateContextPolicy.markCarried()
             let wordCount = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.count
             return MessageContext(
                 appName: nil,
@@ -89,8 +91,14 @@ struct ChatMessage: Codable, Identifiable {
     let content: String
     let timestamp: Date
     let context: MessageContext?
+    /// The turn's prompt carried private context to the model. Optional so saved history still decodes.
+    var usedPrivateContext: Bool?
 
-    init(role: MessageRole, content: String, timestamp: Date = Date(), context: MessageContext? = nil) {
+    init(
+        role: MessageRole, content: String, timestamp: Date = Date(),
+        context: MessageContext? = nil, usedPrivateContext: Bool? = nil
+    ) {
+        self.usedPrivateContext = usedPrivateContext
         self.id = UUID()
         self.role = role
         self.content = content
@@ -276,7 +284,8 @@ class AIProviderService: ObservableObject {
             originalQuery: message,
             includePrivateSafariData: shouldIncludePrivateSafariData(for: provider),
             additionalContextPrompt: additionalContextPrompt,
-            surfaceScoped: surfaceScoped
+            surfaceScoped: surfaceScoped,
+            includePrivateContext: PrivateContextPolicy.mayShare(with: provider)
         )
 
         #if DEBUG
@@ -358,7 +367,7 @@ class AIProviderService: ObservableObject {
         return exists && isDirectory.boolValue
     }
 
-    private func buildContextPrompt(
+    func buildContextPrompt(
         for context: UserContext,
         matchedPackage: TerminalPackage? = nil,
         currentFolder: String? = nil,
@@ -367,7 +376,8 @@ class AIProviderService: ObservableObject {
         forOnDevice: Bool = false,
         includePrivateSafariData: Bool = false,
         additionalContextPrompt: String = "",
-        surfaceScoped: Bool = false
+        surfaceScoped: Bool = false,
+        includePrivateContext: Bool = true
     ) async -> String {
         // A scoped surface supplies its own identity in additionalContextPrompt. Layering
         // the launcher-wide preamble on top makes the model believe it can run files, apps
@@ -404,12 +414,12 @@ class AIProviderService: ObservableObject {
         if let pkg = matchedPackage {
             // Collect selected file names from context if available
             var selectedFiles: [String] = []
-            if case .filesSelected(let urls) = context {
+            if includePrivateContext, case .filesSelected(let urls) = context {
                 selectedFiles = urls.map { $0.lastPathComponent }
             }
             let folder = currentFolder ?? {
                 // Also try to get folder from filesSelected context
-                if case .filesSelected(let urls) = context {
+                if includePrivateContext, case .filesSelected(let urls) = context {
                     return urls.first?.deletingLastPathComponent().path
                 }
                 return nil
@@ -427,6 +437,10 @@ class AIProviderService: ObservableObject {
         }
 
         switch context {
+        case .filesSelected where !includePrivateContext:
+            // Names and contents of what the user selected stay on this Mac.
+            PrivateContextPolicy.markWithheld()
+
         case .filesSelected(let urls):
             if urls.count == 1, urls[0].hasDirectoryPath || isDirectory(urls[0]) {
                 // A folder described with the file template reads as a file nobody can
@@ -483,13 +497,23 @@ class AIProviderService: ObservableObject {
                 }
             }
 
+        case .textSelected where !includePrivateContext:
+            PrivateContextPolicy.markWithheld()
+
         case .textSelected(let text):
             prompt += "\n\n## SELECTED TEXT\n"
             prompt += "```\n\(text)\n```\n"
             prompt += "\nYou can summarize, translate, rewrite, explain, or answer questions about this text. "
             prompt += "If asked to translate, output ONLY the translation in the requested language.\n"
 
+        case .url(let urlString) where !includePrivateContext:
+            // The address is the user's own; the page text is what is private.
+            PrivateContextPolicy.markWithheld()
+            prompt += "\n\n## CURRENT WEB PAGE\nURL: \(urlString)\n"
+            prompt += "(Page text was not shared with this model.)\n"
+
         case .url(let urlString):
+            PrivateContextPolicy.markCarried()
             // Multi-page research session takes priority over single page
             let research = WebResearchSession.shared
             if !research.isEmpty {
@@ -545,6 +569,8 @@ class AIProviderService: ObservableObject {
                 let researchHasContent = research.pages.contains { !$0.text.isEmpty }
                 if withheld != nil {
                     // A page SensitivePageGuard refuses: nothing of it goes in the prompt.
+                } else if !includePrivateContext {
+                    PrivateContextPolicy.markWithheld()
                 } else if !research.isEmpty && researchHasContent {
                     prompt += research.count > 1 ? research.contextBlock : research.singlePageBlock
                 } else if let snap = AXWebReader.shared.cachedSnapshot(for: pid), !snap.text.isEmpty {
@@ -1480,7 +1506,9 @@ class AIProviderService: ObservableObject {
         if let override = systemPromptOverride {
             contextPrompt = override
         } else {
-            contextPrompt = await buildContextPrompt(for: context, originalQuery: effectiveMessage, forToolUse: true)
+            contextPrompt = await buildContextPrompt(
+                for: context, originalQuery: effectiveMessage, forToolUse: true,
+                includePrivateContext: PrivateContextPolicy.mayShare(with: provider))
         }
         if let additional = additionalSystemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
             !additional.isEmpty

@@ -17,6 +17,8 @@ struct SideThreadState: Identifiable, Equatable {
     let parentMessageID: UUID?
     let parentTurnSnippet: String
     let parentScopeKey: String
+    /// The parent turn carried private context, so its snippet is private too (#37).
+    let parentUsedPrivateContext: Bool
     var messages: [AIChatMessage]
     var isSending: Bool
     var liveSteps: [String]
@@ -27,6 +29,7 @@ struct SideThreadState: Identifiable, Equatable {
         parentMessageID: UUID? = nil,
         parentTurnSnippet: String = "",
         parentScopeKey: String = "general",
+        parentUsedPrivateContext: Bool = false,
         messages: [AIChatMessage] = [],
         isSending: Bool = false,
         liveSteps: [String] = [],
@@ -36,6 +39,7 @@ struct SideThreadState: Identifiable, Equatable {
         self.parentMessageID = parentMessageID
         self.parentTurnSnippet = parentTurnSnippet
         self.parentScopeKey = parentScopeKey
+        self.parentUsedPrivateContext = parentUsedPrivateContext
         self.messages = messages
         self.isSending = isSending
         self.liveSteps = liveSteps

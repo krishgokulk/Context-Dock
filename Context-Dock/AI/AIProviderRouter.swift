@@ -518,6 +518,15 @@ final class AIProviderRouter {
         self.safetyPolicy = safetyPolicy ?? .shared
     }
 
+    /// The request as this provider may see it: private live context removed for a cloud
+    /// model while sharing is off. Applied before any prompt renders the context.
+    static func redacting(_ request: AIRequest, for provider: AIProvider) -> AIRequest {
+        var out = request
+        out.liveContext = request.liveContext.map { PrivateContextPolicy.redact($0, for: provider) }
+        out.context = PrivateContextPolicy.redact(request.context, for: provider)
+        return out
+    }
+
     func send(_ request: AIRequest, provider providerOverride: AIProvider? = nil) async throws -> String {
         let profile = AIProfileStore.shared.profile(for: request)
         // The provider visible in the UI is authoritative. Profiles decorate prompts and
@@ -526,6 +535,7 @@ final class AIProviderRouter {
             ?? request.providerSelection
             ?? AIProviderSelectionResolver.current(settings: settings)
         let provider = selection.effectiveProvider
+        let request = Self.redacting(request, for: provider)
         var contextPrompt = contextBuilder.build(request: request)
         contextPrompt = AIProfileRouter.decoratedContextPrompt(contextPrompt, profile: profile, request: request)
         return try await sendPrepared(
@@ -574,35 +584,10 @@ final class AIProviderRouter {
         return "\(contextPrompt)\n\n\(block)"
     }
 
-    func sendPrepared(request: AIRequest, provider: AIProvider, contextPrompt rawContextPrompt: String) async throws -> String {
+    func sendPrepared(request rawRequest: AIRequest, provider: AIProvider, contextPrompt rawContextPrompt: String) async throws -> String {
+        let request = Self.redacting(rawRequest, for: provider)
         let contextPrompt = await withSurfaceSkills(
             withGlobalContext(rawContextPrompt), request: request)
-        if !safetyPolicy.isLocal(provider),
-            request.liveContext?.selectedTextCharacterCount ?? 0 > 0,
-            !settings.allowSelectedTextCloudSharing
-        {
-            throw AIServiceError.unsupportedProvider(
-                "Selected text cloud sharing is disabled in AI settings."
-            )
-        }
-        if !safetyPolicy.isLocal(provider),
-           request.liveContext?.browserCleanMarkdown?.isEmpty == false,
-           !settings.allowSelectedTextCloudSharing
-        {
-            throw AIServiceError.unsupportedProvider(
-                "Web page context cloud sharing is disabled in AI settings."
-            )
-        }
-        if !safetyPolicy.isLocal(provider),
-           request.liveContext?.connectedBrowserContexts.contains(where: {
-            $0.cleanMarkdown?.isEmpty == false
-           }) == true,
-           !settings.allowSelectedTextCloudSharing
-        {
-            throw AIServiceError.unsupportedProvider(
-                "Connected browser context cloud sharing is disabled in AI settings."
-            )
-        }
         try safetyPolicy.validate(message: request.text, context: request.context, provider: provider)
         let assessment = safetyPolicy.assess(
             message: request.text,

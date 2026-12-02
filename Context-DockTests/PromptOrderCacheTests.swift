@@ -48,7 +48,7 @@ struct PromptOrderCacheTests {
         prompt.set(.identity, "STABLE_IDENTITY")
         prompt.set(.sourceRule, "STABLE_RULE")
 
-        let assembled = prompt.assemble(for: .openAI)
+        let assembled = prompt.assemble(for: .ollama)
         let ruleIndex = assembled.range(of: "STABLE_RULE")!.lowerBound
         let identityIndex = assembled.range(of: "STABLE_IDENTITY")!.lowerBound
         let skillsIndex = assembled.range(of: "STABLE_SKILLS")!.lowerBound
@@ -68,7 +68,7 @@ struct PromptOrderCacheTests {
 
     // MARK: - 3. Byte-Identical Stable Prefix Across Selection Changes
 
-    @Test("Changing volatile selection leaves the stable prefix 100% byte-identical")
+    @Test("Changing volatile memory leaves the stable prefix 100% byte-identical")
     func selectionChangeLeavesStablePrefixByteIdentical() throws {
         var promptA = ScopedPromptAssembler()
         promptA.set(.sourceRule, "RULE_HEADER")
@@ -78,10 +78,10 @@ struct PromptOrderCacheTests {
         promptA.set(.skills, "SKILLS_INSTRUCTIONS")
         promptA.set(.reference, "OFFICIAL_VENDOR_DOCS")
         promptA.set(.cli, "CLI_TOOL_HELP_DATA")
-        promptA.set(.selection, "SELECTION: FileA.swift line 1-20")
+        promptA.set(.memory, "MEMORY: FileA.swift line 1-20")
 
         var promptB = promptA
-        promptB.set(.selection, "SELECTION: DifferentFile.swift line 99-120")
+        promptB.set(.memory, "MEMORY: DifferentFile.swift line 99-120")
 
         let (stableA, volatileA) = promptA.assembleSections(for: .anthropic)
         let (stableB, volatileB) = promptB.assembleSections(for: .anthropic)
