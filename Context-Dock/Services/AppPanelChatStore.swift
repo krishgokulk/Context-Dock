@@ -33,6 +33,8 @@ struct StoredChatMessage: Codable {
     let activeMode: String?
     let modeProvenance: String?
     let runOutput: String?
+    /// Private context reached the model for this answer (#37). Optional so old files decode.
+    let usedPrivateContext: Bool?
 
     init(from msg: AIChatMessage) {
         switch msg.role {
@@ -60,6 +62,7 @@ struct StoredChatMessage: Codable {
         activeMode       = msg.activeMode
         modeProvenance   = msg.modeProvenance
         runOutput        = msg.runOutput
+        usedPrivateContext = msg.usedPrivateContext ? true : nil
     }
 
     func toAIChatMessage() -> AIChatMessage {
@@ -70,7 +73,7 @@ struct StoredChatMessage: Codable {
             default:        return .assistant
             }
         }()
-        return AIChatMessage(
+        var message = AIChatMessage(
             role: chatRole,
             content: content,
             isError: isError,
@@ -92,6 +95,8 @@ struct StoredChatMessage: Codable {
             runOutput: runOutput,
             timestamp: timestamp
         )
+        message.usedPrivateContext = usedPrivateContext ?? false
+        return message
     }
 }
 

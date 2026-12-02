@@ -428,6 +428,11 @@ enum AppleNotesMCPCapabilities {
                     }
                 }
                 let note = try await AppleNotesExecutionService.shared.readNote(id: noteID)
+                // The note body is private: a cloud model gets it only when sharing is on.
+                guard PrivateContextPolicy.mayShare(with: AppSettings.shared.selectedAIProvider) else {
+                    PrivateContextPolicy.markWithheld()
+                return .init(success: false, output: PrivateContextPolicy.withheldNote)
+                }
                 let bodyText = AppleNotesExecutionService.shared.stripHTML(note.body)
                 let aiRequest = AIRequest(
                     text: "Extract all actionable tasks and TODOs from this note. Return as a numbered list only. Do not add commentary.",
@@ -577,6 +582,10 @@ enum AppleNotesMCPCapabilities {
                     }
                 }
                 let note = try await AppleNotesExecutionService.shared.readNote(id: noteID)
+                guard PrivateContextPolicy.mayShare(with: effectiveProvider) else {
+                    PrivateContextPolicy.markWithheld()
+                return .init(success: false, output: PrivateContextPolicy.withheldNote)
+                }
                 let bodyText = AppleNotesExecutionService.shared.stripHTML(note.body)
                 let summaryRequest = AIRequest(
                     text: "Summarize this note concisely in 3–5 sentences.",
