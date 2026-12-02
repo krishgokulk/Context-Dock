@@ -15,7 +15,6 @@ struct MCPServersSettingsPage: View {
     @State private var editingConfig: MCPServerConfig?
     @State private var showsEditSheet = false
     @State private var linkingConfig: MCPServerConfig?
-    @State private var showsLinkSheet = false
     @State private var linkSelections: Set<String> = []
 
     var body: some View {
@@ -59,10 +58,8 @@ struct MCPServersSettingsPage: View {
                 )
             }
         }
-        .sheet(isPresented: $showsLinkSheet) {
-            if let config = linkingConfig {
-                linkAppsSheet(for: config)
-            }
+        .sheet(item: $linkingConfig) { config in
+            linkAppsSheet(for: config)
         }
     }
 
@@ -213,9 +210,8 @@ struct MCPServersSettingsPage: View {
                 }
             }
             Button("Link to Apps…") {
-                linkingConfig = config
                 linkSelections = Set(config.bundleIds)
-                showsLinkSheet = true
+                linkingConfig = config
             }
             Divider()
             Button("Remove", role: .destructive) {
@@ -240,7 +236,6 @@ struct MCPServersSettingsPage: View {
                 Spacer()
                 Button("Done") {
                     applyLinkSelections(for: config)
-                    showsLinkSheet = false
                     linkingConfig = nil
                 }
                 .keyboardShortcut(.defaultAction)

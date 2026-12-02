@@ -32,6 +32,7 @@ enum SettingsSearch {
         case .updates: return ["update", "version", "upgrade"]
         case .advanced: return ["debug", "diagnostics", "developer", "logs"]
         case .about: return ["version", "build", "info"]
+        case .mcpServers: return ["mcp", "server", "servers", "rex", "http", "sse", "stdio", "tools", "protocol", "integration"]
         default: return []
         }
     }
