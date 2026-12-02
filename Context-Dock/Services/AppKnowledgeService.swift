@@ -87,7 +87,7 @@ enum AppKnowledgeService {
             MCPServerManager.shared.servers.filter { $0.bundleIds.contains(bundleId) }
         }
         if !servers.isEmpty {
-            let lines = servers.map { "- \($0.name) (\($0.transport): \($0.command) \($0.argsDisplay))" }
+            let lines = servers.map { "- \($0.name) (\($0.transportKind.rawValue): \($0.command) \($0.argsDisplay))" }
             parts.append("MCP servers linked to this app:\n" + lines.joined(separator: "\n"))
         }
 

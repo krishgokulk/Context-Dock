@@ -402,7 +402,7 @@ enum StorePackInstaller {
                     name: server.name,
                     command: executable,
                     args: args,
-                    transport: server.transport)
+                    transportKind: MCPTransport(rawValue: server.transport ?? "stdio") ?? .stdio)
                 MCPServerManager.shared.add(
                     config,
                     linkedTo: resolvedBundleID,

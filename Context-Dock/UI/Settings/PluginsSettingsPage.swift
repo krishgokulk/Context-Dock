@@ -17,6 +17,7 @@ struct PluginsSettingsPage: View {
     @ObservedObject private var commandsObserver = SystemCommandsRegistryObserver.shared
     @ObservedObject private var skillStore = SkillStore.shared
     @ObservedObject private var mcpManager = MCPServerManager.shared
+    @ObservedObject private var v3Registry = DoraxPackV3Registry.shared
     @State private var showsMigrated = false
     @State private var installMessage: String?
     @State private var removeMessage: String?
@@ -34,12 +35,17 @@ struct PluginsSettingsPage: View {
         VStack(spacing: 0) {
             headerBar
             Divider()
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if let banner = boundBanner {
                         bindingConfirmationBanner(banner)
                     }
+                    if showsOnboardingCard {
+                        onboardingCard(scrollProxy: proxy)
+                    }
                     storeCatalogSection
+                        .id("storeCatalog")
                     Divider()
                     appAndSystemPacksSection
                     Divider()
@@ -51,7 +57,73 @@ struct PluginsSettingsPage: View {
                 .frame(maxWidth: 780, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
+    }
+
+    // MARK: Onboarding card
+
+    private var showsOnboardingCard: Bool {
+        registry.plugins.isEmpty && v3Registry.packs.isEmpty
+    }
+
+    private func onboardingCard(scrollProxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Get started with extensions")
+                .font(.headline)
+            HStack(spacing: 12) {
+                onboardingTile(
+                    icon: "server.rack",
+                    label: "Add an MCP Server",
+                    color: .orange
+                ) {
+                    NotificationCenter.default.post(
+                        name: .openSettingsPage,
+                        object: nil,
+                        userInfo: ["page": SettingsPage.mcpServers.rawValue])
+                }
+                onboardingTile(
+                    icon: "bag.fill",
+                    label: "Browse Store Packs",
+                    color: .indigo
+                ) {
+                    withAnimation { scrollProxy.scrollTo("storeCatalog", anchor: .top) }
+                }
+                onboardingTile(
+                    icon: "sparkles",
+                    label: "Build with AI",
+                    color: .purple
+                ) {
+                    GeneralChatWindowController.shared.showCreator()
+                }
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.2))
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.secondary.opacity(0.04))
+                )
+        )
+    }
+
+    private func onboardingTile(icon: String, label: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 22))
+                    .foregroundStyle(color)
+                Text(label)
+                    .font(.system(size: 12, weight: .medium))
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
     }
 
     // MARK: Header

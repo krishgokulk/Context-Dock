@@ -253,7 +253,7 @@ enum IntegrationInventoryBuilder {
             text += [tool.name, tool.command, tool.description]
         }
         for server in app.mcpServers {
-            text += [server.name, server.command, server.transport]
+            text += [server.name, server.command, server.transportKind.rawValue]
         }
         for connection in app.apiConnections {
             text += [connection.name, connection.baseURL, connection.permissions, connection.status.rawValue]

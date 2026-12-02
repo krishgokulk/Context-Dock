@@ -3526,7 +3526,7 @@ struct AutomationAdapterDetailView: View {
         }
         items += linkedShortcuts.map { "\($0.name) · Shortcut" }
         items += apiStore.connections(for: currentAdapter.bundleId).map { "\($0.name) · API" }
-        items += linkedMCPServers.map { "\($0.name) · MCP (\($0.transport))" }
+        items += linkedMCPServers.map { "\($0.name) · MCP (\($0.transportKind.rawValue))" }
         if hasBuiltInIntegration {
             items.append("Context Dock native data tools · built in\(hasEnabledBuiltInIntegration ? " · enabled" : " · available")")
         }
@@ -5068,7 +5068,7 @@ struct AutomationAdapterDetailView: View {
                                     HStack(spacing: 6) {
                                         Text(server.name)
                                             .font(.system(size: 12, weight: .medium))
-                                        Text(server.transport)
+                                        Text(server.transportKind.rawValue)
                                             .font(.system(size: 9, weight: .medium))
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)

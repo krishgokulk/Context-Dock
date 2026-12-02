@@ -322,7 +322,7 @@ enum DoraxPackV3Builder {
             discoveredMCPs = linkedMCPs.map {
                 DoraxMCPServer(
                     name: $0.name,
-                    transport: $0.transport,
+                    transport: $0.transportKind.rawValue,
                     command: ([$0.command] + $0.args).joined(separator: " "),
                     description: "Linked MCP server for \(appName)")
             }

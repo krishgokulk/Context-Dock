@@ -218,7 +218,7 @@ struct AppIntegrationCapabilitiesView: View {
                     icon: "server.rack",
                     tint: .orange,
                     title: server.name,
-                    intent: "Connected tool server (\(server.transport))",
+                    intent: "Connected tool server (\(server.transportKind.rawValue))",
                     triggerText: "Trigger: \(server.command)",
                     safety: .read,
                     editableAction: nil,

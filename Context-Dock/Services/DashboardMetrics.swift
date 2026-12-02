@@ -625,7 +625,7 @@ final class DashboardMetrics: ObservableObject {
                 id: "mcp:" + server.id.uuidString,
                 kind: .mcp,
                 name: server.name,
-                detail: server.transport
+                detail: server.transportKind.rawValue
                     + (linked.isEmpty ? "" : " · " + linked.joined(separator: ", ")),
                 // Configured, not dialled — the manager stores servers, it does not health-check them.
                 state: .configured))

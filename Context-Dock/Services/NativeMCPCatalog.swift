@@ -87,7 +87,6 @@ enum NativeMCPCatalog {
             name: server.id,
             command: server.command,
             args: server.args,
-            transport: "stdio",
             bundleIds: [server.bundleID])
     }
 }

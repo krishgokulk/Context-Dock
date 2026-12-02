@@ -33,6 +33,8 @@ struct SettingsDetailView: View {
             IntegrationsSettingsPage(destination: integrationDestination)
         case .plugins, .extensionImport:
             PluginsSettingsPage()
+        case .mcpServers:
+            MCPServersSettingsPage()
         case .appPacks,
              .extensionsGlobalWithSelection,
              .extensionsGlobalWithoutSelection,

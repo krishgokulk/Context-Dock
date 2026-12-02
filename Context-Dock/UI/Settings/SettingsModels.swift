@@ -5,6 +5,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case aiProviders
     case integrations
     case plugins
+    case mcpServers
     case appPacks
     case extensionsGlobalWithSelection
     case extensionsGlobalWithoutSelection
@@ -30,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "AI Providers"
         case .integrations: return "Apps"
         case .plugins: return "Store / Packs"
+        case .mcpServers: return "MCP Servers"
         case .appPacks: return "App Packs"
         case .extensionsGlobalWithSelection: return "With Selection"
         case .extensionsGlobalWithoutSelection: return "Commands"
@@ -55,6 +57,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "Choose provider and verify model access."
         case .integrations: return "Installed macOS applications & per-app capabilities."
         case .plugins: return "Browse, discover, and install community packs & plugins."
+        case .mcpServers: return "External MCP servers linked to apps or Global Context."
         case .appPacks: return "Every app's actions, skills and tools, and the System packs — each on or off."
         case .extensionsGlobalWithSelection: return "Actions shown for selected text, files, URLs, and media."
         case .extensionsGlobalWithoutSelection: return "Always-available global commands."
@@ -80,6 +83,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "brain.head.profile"
         case .integrations: return "app.connected.to.app.below.fill"
         case .plugins: return "puzzlepiece.extension.fill"
+        case .mcpServers: return "server.rack"
         case .appPacks: return "shippingbox.fill"
         case .extensionsGlobalWithSelection: return "selection.pin.in.out"
         case .extensionsGlobalWithoutSelection: return "globe"
@@ -105,6 +109,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return .purple
         case .integrations: return .orange
         case .plugins: return .indigo
+        case .mcpServers: return .orange
         case .appPacks: return .orange
         case .extensionsGlobalWithSelection: return .teal
         case .extensionsGlobalWithoutSelection: return .indigo
@@ -177,7 +182,8 @@ extension SettingsSidebarSection {
                 // header action. Legacy page cases keep their enum rawValues for deep-link
                 // compatibility.
                 SettingsSidebarRow(SettingsPage.integrations.title, page: .integrations),
-                SettingsSidebarRow(SettingsPage.plugins.title, page: .plugins)
+                SettingsSidebarRow(SettingsPage.plugins.title, page: .plugins),
+                SettingsSidebarRow(SettingsPage.mcpServers.title, page: .mcpServers)
             ]
         ),
         SettingsSidebarSection(
