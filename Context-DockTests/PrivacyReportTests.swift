@@ -13,7 +13,10 @@ struct PrivacyReportTests {
 
     @Test func cloudAndSubscriptionCLIsAreCloud() {
         let cloud = Set(PrivacyReport.providers.filter { !$0.isLocal }.map(\.provider))
-        for provider in [AIProvider.openAI, .anthropic, .googleGemini, .claudeCode, .chatGPTSubscription] {
+        for provider in [
+            AIProvider.openAI, .anthropic, .googleGemini, .claudeCode, .chatGPTSubscription,
+            .antigravitySubscription,
+        ] {
             #expect(cloud.contains(provider), "\(provider)")
         }
     }

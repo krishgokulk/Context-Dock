@@ -46,7 +46,9 @@ struct ProviderActionNoticeTests {
     }
 
     /// All answer-only providers trigger the notice on act/workflow intents.
-    @Test(arguments: [AIProvider.claudeCode, .chatGPTSubscription, .onDevice, .shortcuts])
+    @Test(arguments: [
+        AIProvider.claudeCode, .chatGPTSubscription, .antigravitySubscription, .onDevice, .shortcuts,
+    ])
     func answerOnlyProvidersShowNoticeForActIntent(provider: AIProvider) {
         #expect(ProviderActionNotice.note(provider: provider, intent: .act) != nil)
     }

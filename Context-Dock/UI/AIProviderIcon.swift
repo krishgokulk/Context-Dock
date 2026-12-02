@@ -39,6 +39,7 @@ struct AIProviderIcon: View {
         case .anthropic, .claudeBridge, .claudeCode:
             return "com.anthropic.claudefordesktop"
         case .googleGemini: return "com.google.Gemini"
+        case .antigravitySubscription: return "com.google.antigravity"
         case .onDevice, .ollama, .openAICompatible, .kimi, .shortcuts: return nil
         }
     }

@@ -21,6 +21,7 @@ enum ToolLoopBudget {
         .openAICompatible: 8192,
         .kimi: 8192,
         .chatGPTSubscription: 8192,
+        .antigravitySubscription: 16000,
         .chatGPTBridge: 8192,
         .onDevice: 2048,
         .shortcuts: 8192,

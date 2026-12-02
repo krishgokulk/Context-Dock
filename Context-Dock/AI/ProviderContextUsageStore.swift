@@ -218,6 +218,9 @@ final class ProviderContextUsageStore: ObservableObject {
         case .chatGPTSubscription:
             let m = AppSettings.shared.chatGPTSubscriptionModel
             return m.isEmpty ? "GPT-4o" : m
+        case .antigravitySubscription:
+            let m = AppSettings.shared.antigravitySubscriptionModel
+            return m.isEmpty ? "Antigravity" : m
         case .claudeBridge:
             return "Claude Pro"
         case .chatGPTBridge:

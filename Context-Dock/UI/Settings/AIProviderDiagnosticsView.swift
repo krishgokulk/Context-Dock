@@ -158,7 +158,8 @@ struct AIProviderDiagnosticsView: View {
         case .chatGPTBridge: return settings.chatGPTBridgeModelID
         // Claude Code bills nothing per token — the subscription already paid. A rate
         // card for it would invite a number that is not a cost.
-        case .onDevice, .shortcuts, .claudeCode, .chatGPTSubscription: return ""
+        case .onDevice, .shortcuts, .claudeCode, .chatGPTSubscription, .antigravitySubscription:
+            return ""
         }
     }
 

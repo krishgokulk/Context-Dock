@@ -341,7 +341,8 @@ class AIProviderService: ObservableObject {
                   let host = components.host?.lowercased()
             else { return false }
             return host == "localhost" || host == "127.0.0.1" || host == "::1"
-        case .openAI, .anthropic, .googleGemini, .kimi, .shortcuts, .claudeCode, .chatGPTSubscription:
+        case .openAI, .anthropic, .googleGemini, .kimi, .shortcuts, .claudeCode,
+            .chatGPTSubscription, .antigravitySubscription:
             return false
         }
     }
