@@ -17,19 +17,77 @@ enum MCPToolSafety {
         var requiresApproval: Bool { self != .read }
     }
 
+    /// Read, write or unknown, from the tool's name alone (#505, spec §4.3).
+    ///
+    /// Whole words, not substrings: the name is split on `_`, `-`, spaces and camelCase
+    /// ("getIssue" → get, issue).
+    /// - **write** when the first word is a change verb, or any word is an unambiguous one
+    ///   ("get_or_create_item", "deleted_items_purge").
+    /// - **read** only when the first word is a read verb and no word is an unambiguous change
+    ///   verb ("get_settings", "list_closed_issues", "get_sync_status").
+    /// - **unknown** otherwise ("forget_history", "safari_list_tabs", "autorun_status"),
+    ///   which every caller treats as needing approval.
+    ///
+    /// Past participles after a read verb are filters, not actions ("list_shared_drives"), so
+    /// only base and third-person forms count; no inflection is generated.
     nonisolated static func classify(name: String) -> Risk {
-        let value = name.lowercased()
-        let mutations = [
-            "create", "add", "append", "update", "edit", "write", "set", "send",
-            "post", "publish", "delete", "remove", "move", "rename", "upload",
-            "execute", "run", "install", "uninstall", "enable", "disable", "archive",
-        ]
-        if mutations.contains(where: value.contains) { return .write }
-        let reads = [
-            "read", "get", "list", "search", "find", "query", "lookup", "fetch",
-            "count", "status", "history", "recent", "inspect", "describe", "show",
-        ]
-        return reads.contains(where: value.contains) ? .read : .unknown
+        let words = nameWords(name)
+        guard let first = words.first else { return .unknown }
+        if isChangeVerb(first) || words.contains(where: isUnambiguousChange) { return .write }
+        return readVerbs.contains(first) ? .read : .unknown
+    }
+
+    /// Verbs that only ever mean a change, wherever they sit in the name.
+    nonisolated private static let unambiguousChangeVerbs: Set<String> = [
+        "create", "delete", "remove", "update", "edit", "write", "send", "publish", "rename",
+        "move", "upload", "execute", "run", "install", "uninstall", "enable", "disable",
+        "archive", "insert", "append", "purge", "forget", "kill", "terminate", "submit",
+        "approve", "merge", "push", "apply", "revoke", "cancel", "deploy", "restart",
+        "shutdown", "replace", "modify", "commit", "reset", "overwrite", "trash",
+    ]
+
+    /// Words that are a change only as the leading verb; after a read verb they are nouns or
+    /// adjectives ("get_sync_status", "get_empty_folders", "list_set_members").
+    nonisolated private static let leadingOnlyChangeVerbs: Set<String> = [
+        "add", "set", "post", "put", "patch", "save", "sync", "share", "mark", "toggle",
+        "clear", "close", "empty", "drop", "assign", "invite", "reply", "forward", "stop",
+    ]
+
+    nonisolated private static let readVerbs: Set<String> = [
+        "read", "get", "list", "search", "find", "fetch", "show", "describe", "query",
+        "lookup", "count", "view", "browse", "inspect",
+    ]
+
+    /// The base form or its third-person form ("creates", "pushes").
+    nonisolated private static func matches(_ word: String, in verbs: Set<String>) -> Bool {
+        if verbs.contains(word) { return true }
+        if word.hasSuffix("es"), verbs.contains(String(word.dropLast(2))) { return true }
+        if word.hasSuffix("s"), verbs.contains(String(word.dropLast())) { return true }
+        return false
+    }
+
+    nonisolated private static func isUnambiguousChange(_ word: String) -> Bool {
+        matches(word, in: unambiguousChangeVerbs)
+    }
+
+    nonisolated private static func isChangeVerb(_ word: String) -> Bool {
+        matches(word, in: unambiguousChangeVerbs) || matches(word, in: leadingOnlyChangeVerbs)
+    }
+
+    /// "getIssue_by-ID" → ["get", "issue", "by", "id"].
+    nonisolated static func nameWords(_ name: String) -> [String] {
+        var spaced = ""
+        var previous: Character?
+        for character in name {
+            if let previous, character.isUppercase, previous.isLowercase || previous.isNumber {
+                spaced.append(" ")
+            }
+            spaced.append(character)
+            previous = character
+        }
+        return spaced.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
     }
 
     nonisolated static func isClearlyReadOnly(name: String) -> Bool {

@@ -547,11 +547,7 @@ final class AgentToolRegistry {
     /// adapter's action for those, and an action is a thing that does something.
     @MainActor
     static func changesSomething(capabilityID: String) -> Bool {
-        guard let capability = CapabilityRegistry.shared.capability(id: capabilityID) else {
-            return true
-        }
-        return capability.riskLevel.requiresApproval
-            || capability.riskLevel == .critical
+        capabilityEffect(id: capabilityID).changesSomething  // #505: one effect table
     }
 
     /// Hands a successful call to the solved-skill collector (#205). Lookups and read-backs are
@@ -2357,7 +2353,10 @@ final class AgentToolRegistry {
             // not run again. Reads are exempt: repeating one is harmless, and refusing it
             // would stop the model re-checking state it is right to re-check.
             let capability = CapabilityRegistry.shared.capability(id: capabilityID)
-            let isWrite = capability.map { $0.riskLevel != .low } ?? false
+            // #505: the same answer `changesSomething` gives; an unknown id is a change.
+            // Registered ids only: an unknown id should reach the unknown-capability error,
+            // not a "changes state" refusal that misleads the model about a typo.
+            let isWrite = capability != nil && Self.capabilityEffect(id: capabilityID).changesSomething
 
             // A question is not a licence to write. Authority and risk were both checked
             // here and intent never was, so "what's in my trash bin" reached the Empty Trash
