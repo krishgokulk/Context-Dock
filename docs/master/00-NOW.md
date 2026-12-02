@@ -10,17 +10,38 @@
 
 ## In progress
 
-- **#508** Harness: replay turn driver + regression cases (PR #512). **#37** B4 · Privacy part 1 is in PR #513 (another session). B2 Settings #35 done in PRs #503/#510; B3 Developer ID deferred to next month.
+- None — ready for **#504** Harness: one read-only gate (followed by **#506** whole-word classifiers; both labelled `ready`). #508, #505, #519, #37 B4 Privacy, and Antigravity Subscription (PR #521) are complete.
 
 ## Queued (next)
 
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
-- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, approved 2026-12-01): #508 turn driver + replay regression cases → #505 one effect table → #504 read-only decided per turn and refused in `dispatch` → #506 whole-word classifiers → #507 enforce the existing budget's wall-clock + a token cap → #509 Pet memory list (after B2 #35 merges). Order (owner-delegated 2026-12-01): #508 → #505 → #504 now; then #506 → #507 → #509, before the remaining B-items (B4 #37 part 1 finishes first, it is already in review).
-- **Next for 1.0:** see *Next, in order* below — **#37** B4 Privacy next (#34 B1 done, PR #502; #35 B2 done, PRs #503/#510; #36 B3 Developer ID deferred to next month; #160 and #134 done).
-- Open draft PR **#416** (`claude/app-knowledge-update-skills`, CI pass): automatic update and in-window UI perception guidance for every installed app skill — waiting on review.
+- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → **#504** (`ready`, read-only decided per turn and refused in `dispatch`) → **#506** (`ready`, whole-word classifiers) → #507 (enforce existing budget wall-clock + 200k-token cap) → #509 (Pet memory Settings list). Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) done; #36 B3 Developer ID deferred to next month; remaining B-items: **#40 B7 Accessibility** → **#38 B5 Receipts & history** → **#39 B6 Feedback** → **#41 B8 Crash reporting**.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
+
+**feat(ai,settings): Antigravity Subscription provider via `agy` CLI (PR #521, 2026-12-02):**
+- Added `AIProvider.antigravitySubscription` (`AntigravityCLIService.swift`) running Google Antigravity's `agy` CLI directly on the user's Antigravity subscription (no API key or proxy), using an isolated `0o700` temp directory, stripped API/host env, `--sandbox --disable-slash-commands --output-format stream-json --print=<prompt>`, and live `agy models` discovery.
+- Added `AntigravitySubscriptionConfigView.swift` in Settings ▸ Ask & Providers (with real `com.google.antigravity` app icon, live status/path, dynamic model picker, privacy notice, Sign in via Terminal, and live test probe), wired across `SubscriptionCLIProvider`, `AIProviderRouter`, `AISafetyPolicy` (Cloud in Settings ▸ Privacy), `Onboarding/Steps/ProviderStep`, and `SettingsSearch` (`antigravity`/`agy`/`subscription` aliases + deferred async open fixing an `NSUndoReplaceCharacters` crash when opening Settings from Global Context).
+
+**Task #505 (PR #514, `96a3c09f`): Harness — one effect table for every tool (2026-12-02):**
+- Added `Context-Dock/AI/ToolEffect.swift` (`ToolEffectTable`) unifying side-effect classification across native tools, capabilities, menus, shell (`TerminalCommandClassifier` + `ArgvCommandGate`), MCP tools (`MCPToolSafety` whole-word classification), routes, and adapter actions, with full tool/alias coverage tests (`ToolEffectTests.swift`).
+
+**Task #508 (PR #512, `bdd7ee7c`): Harness — replay turn driver + regression cases (2026-12-02):**
+- Added offline replay turn driver (`Context-DockTests/TurnDriver.swift`) and 10 regression cases (`TurnDriverReplayTests.swift`) covering `#357`, `#235`, and `#188`, plus `scripts/require-suite.sh` enforced in `.github/workflows/build.yml`.
+
+**fix(#519) (PR #520, `ae0c4c75`): Handle Apple Event `-1701` as unsupported action (2026-12-02):**
+- Mapped OSStatus `-1701` (`errAEDescNotFound`) in `Context-Dock/Services/AppDictionaryEvents.swift` to `"\(appName) doesn't support this action."`.
+
+**Docs (PR #511, `0a6a5709`): Agent harness hardening spec `#504–#509` (2026-12-02):**
+- Landed `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md` (rev 7, 5 Goldfish rounds + Codex review) and owner-delegated `#504–#509` sequence & `#507` limits.
+
+**Task #37 (PRs #513, #515, #516, #517): B4 · Privacy — what leaves the Mac + local-only private context (2026-12-01):**
+- Added Settings ▸ Privacy overview (`PrivacyOverviewSection.swift`, `PrivacyReport`) listing Local vs Cloud per provider and other network calls (`#513`), and enforced local-only private context gates across prompts, tool results, and chat history (`#515`, `#516`, `#517`).
+
+**PR #416 (`ad9f30ee`): Automatic update and in-window UI perception guidance in `AppKnowledgeSkill` (2026-11-29):**
+- Merged `claude/app-knowledge-update-skills` adding automatic update and in-window UI perception guidance for installed app skills.
 
 **Task #35 (PRs #503, #510): B2 Settings (2026-12-01):**
 - #503: every Settings page findable from Global Context (`UI/Settings/SettingsSearch.swift`): "settings hotkeys" → Settings › Hotkeys, ↩ opens it.
@@ -875,8 +896,8 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
-3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate, making **#34 B1 Onboarding** next): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates · #37 B4 Privacy · #38 B5 Receipts & history · #39 B6 Feedback · #40 B7 Accessibility · #41 B8 Crash reporting + usage counts (opt-in).
-4. **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md` §6): #508 → #505 → #504 → #506 → #507 → #509. Before the remaining B-items (owner-delegated 2026-12-01).
+3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · #40 B7 Accessibility · #38 B5 Receipts & history · #39 B6 Feedback · #41 B8 Crash reporting + usage counts (opt-in).
+4. **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md` §6, PR #511): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → **#504** (`ready`) → **#506** (`ready`) → #507 → #509. Before the remaining B-items (owner-delegated 2026-12-01).
 5. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
@@ -1054,6 +1075,7 @@ A failed check becomes a `Fix:` issue at the top of the queue and its sentence g
 | 2026-11-29 | **Developer ID certificate deferred to next month (owner):** owner plans to purchase the paid Apple Developer Program / Developer ID Application certificate next month. Leave **#36 B3** (signed/notarized install + signed updates) on hold as-is until then; **#34 B1 · Onboarding** is next for 1.0. |
 | 2026-12-01 | **Agent harness hardening planned (owner: "make doc perfect, understand our app clearly and plan, like your app"):** an external agent playbook was checked against the code. Keep one engine and code-based routing; ruled out specialist agents, a graph engine, a vector memory store and a pre-1.0 model judge. Real gaps: the read-only promise is enforced by trimming the tool list, not where tools run (#357's cause); there is no single effect field; substring classifiers (#235); no per-turn time/spend limit; no replay case for the fixed routing bugs; no Pet memory view/delete UI. Spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`; issues **#504–#509**, none `ready` until labelled. |
 | 2026-12-01 | **Agent harness hardening approved; owner delegated the open calls ("make it ready, and start to implement like this is your app"):** (1) spec `2026-12-01-agent-harness-hardening.md` rev 6 approved, PR #511. (2) Order: the safety core #508 → #505 → #504 goes first, because a read-only question that can press a menu (#357) matters more for 1.0 than the remaining settings pages; then #506 → #507 → #509, all before the remaining B-items (B2 #35 finished in PRs #503/#510 the same day; B4 #37 part 1 is already in review in PR #513). (3) #507 defaults: 120 s wall-clock per turn (the value `TaskRunStore.Budget` already declares) and a 200k-token cap per API turn, shown in the trace and changeable in Settings ▸ AI. |
+| 2026-12-02 | **Antigravity Subscription added to Subscription Bridge (owner):** added `AIProvider.antigravitySubscription` (`AntigravityCLIService` via `agy` CLI) alongside Claude Subscription and ChatGPT Subscription across Settings ▸ Ask & Providers, Settings ▸ Privacy (Cloud), Onboarding, and Global Context Settings search (`settings antigravity` / `agy`). Hand-checked and shipped in PR #521. |
 
 ## Open decisions (owner)
 

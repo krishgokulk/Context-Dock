@@ -125,6 +125,7 @@ struct ToolLoopProgressStopTests {
         #expect(ToolLoopBudget.maxTokens(for: .openAICompatible) == 8192)
         #expect(ToolLoopBudget.maxTokens(for: .kimi) == 8192)
         #expect(ToolLoopBudget.maxTokens(for: .chatGPTSubscription) == 8192)
+        #expect(ToolLoopBudget.maxTokens(for: .antigravitySubscription) == 16000)
         #expect(ToolLoopBudget.maxTokens(for: .chatGPTBridge) == 8192)
         #expect(ToolLoopBudget.maxTokens(for: .onDevice) == 2048)
         #expect(ToolLoopBudget.maxTokens(for: .shortcuts) == 8192)

@@ -1,7 +1,9 @@
 import Foundation
 
 extension AIProvider {
-    var isSubscriptionCLI: Bool { self == .claudeCode || self == .chatGPTSubscription }
+    var isSubscriptionCLI: Bool {
+        self == .claudeCode || self == .chatGPTSubscription || self == .antigravitySubscription
+    }
 }
 
 /// One interception shared by the facade, router, prepared requests and tools fallback.
@@ -23,6 +25,11 @@ enum SubscriptionCLIProvider {
             return try await CodexCLIService.sendSubscription(
                 message: message, systemPrompt: systemPrompt, history: history,
                 model: settings.chatGPTSubscriptionModel.isEmpty ? nil : settings.chatGPTSubscriptionModel,
+                onProgress: onProgress)
+        case .antigravitySubscription:
+            return try await AntigravityCLIService.sendSubscription(
+                message: message, systemPrompt: systemPrompt, history: history,
+                model: settings.antigravitySubscriptionModel.isEmpty ? nil : settings.antigravitySubscriptionModel,
                 onProgress: onProgress)
         default:
             throw AIServiceError.unsupportedProvider("Provider does not use a subscription CLI")

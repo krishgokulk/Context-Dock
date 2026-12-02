@@ -56,6 +56,8 @@ struct ProviderContextBudget: Equatable, Sendable {
             return ProviderContextBudget(maxContextTokens: 160000, reservedOutputTokens: 4096)
         case .chatGPTSubscription:
             return ProviderContextBudget(maxContextTokens: 100000, reservedOutputTokens: 4096)
+        case .antigravitySubscription:
+            return ProviderContextBudget(maxContextTokens: 200000, reservedOutputTokens: 4096)
         case .kimi:
             return ProviderContextBudget(maxContextTokens: 128000, reservedOutputTokens: 4096)
         case .claudeBridge, .chatGPTBridge:

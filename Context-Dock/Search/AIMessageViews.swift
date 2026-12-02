@@ -785,6 +785,7 @@ struct AIChatMessageView: View {
         case .onDevice: return .purple
         case .googleGemini: return .blue
         case .openAI, .chatGPTSubscription: return .green
+        case .antigravitySubscription: return .indigo
         case .anthropic: return .orange
         case .claudeCode: return .orange
         case .claudeBridge: return .purple
@@ -2298,6 +2299,7 @@ struct AILoadingView: View {
         case .onDevice: return .purple
         case .googleGemini: return .blue
         case .openAI, .chatGPTSubscription: return .green
+        case .antigravitySubscription: return .indigo
         case .anthropic: return .orange
         case .claudeCode: return .orange
         case .claudeBridge: return .purple

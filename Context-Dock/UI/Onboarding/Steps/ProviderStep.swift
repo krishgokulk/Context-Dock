@@ -4,7 +4,10 @@ struct ProviderStep: View {
     let flow: OnboardingFlow
     @State private var selected: AIProvider = AppSettings.shared.selectedAIProvider
 
-    private let featured: [AIProvider] = [.onDevice, .claudeCode, .chatGPTSubscription, .anthropic]
+    private let featured: [AIProvider] = [
+        .onDevice, .claudeCode, .chatGPTSubscription, .antigravitySubscription,
+        .anthropic, .googleGemini,
+    ]
 
     var body: some View {
         VStack(spacing: 20) {
@@ -84,7 +87,9 @@ private struct ProviderCard: View {
         case .onDevice: return "cpu"
         case .claudeCode: return "c.circle"
         case .chatGPTSubscription: return "bubble.left.and.text.bubble.right"
+        case .antigravitySubscription: return "sparkles.rectangle.stack"
         case .anthropic: return "key"
+        case .googleGemini: return "sparkles"
         default: return "sparkle"
         }
     }
@@ -94,7 +99,8 @@ private struct ProviderCard: View {
         case .onDevice: return "Free · Private · No key"
         case .claudeCode: return "Requires Claude.app"
         case .chatGPTSubscription: return "Requires ChatGPT.app"
-        case .anthropic: return "API key required"
+        case .antigravitySubscription: return "Requires Antigravity CLI"
+        case .anthropic, .googleGemini: return "API key required"
         default: return ""
         }
     }

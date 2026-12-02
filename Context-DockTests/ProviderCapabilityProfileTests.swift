@@ -19,7 +19,9 @@ struct ProviderCapabilityProfileDefinitionTests {
     }
 
     // Subscription / local providers run without DoraX's tool schemas.
-    @Test(arguments: [AIProvider.claudeCode, .chatGPTSubscription, .onDevice, .shortcuts])
+    @Test(arguments: [
+        AIProvider.claudeCode, .chatGPTSubscription, .antigravitySubscription, .onDevice, .shortcuts,
+    ])
     func localProvidersAreAnswerOnly(provider: AIProvider) {
         let profile = provider.capabilityProfile
         #expect(!profile.canExecuteActions, "\(provider) should NOT canExecuteActions")
@@ -92,7 +94,9 @@ struct ProviderCapabilityProfileTierDisplayTests {
 @Suite("ProviderActionNotice mutation handoff")
 struct ProviderActionNoticeMutationHandoffTests {
 
-    @Test(arguments: [AIProvider.claudeCode, .chatGPTSubscription, .onDevice, .shortcuts])
+    @Test(arguments: [
+        AIProvider.claudeCode, .chatGPTSubscription, .antigravitySubscription, .onDevice, .shortcuts,
+    ])
     func handoffNoteOnMutationForAnswerOnlyProvider(provider: AIProvider) throws {
         let note = try #require(
             ProviderActionNotice.mutationHandoffNote(provider: provider, intent: .act))

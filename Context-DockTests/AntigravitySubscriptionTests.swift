@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import Context_Dock
+
+@MainActor
+struct AntigravitySubscriptionTests {
+    @Test func subscriptionDispatchNeverRequiresAnHTTPConfiguration() throws {
+        let provider = try #require(AIProvider(rawValue: "antigravitySubscription"))
+        #expect(AIProviderRouter.localProviders.contains(provider))
+        #expect(provider.isSubscriptionCLI)
+        #expect(!provider.requiresAPIKey)
+        #expect(!provider.requiresEndpoint)
+        #expect(!provider.supportsNativeTools)
+        #expect(provider.capabilityProfile == .answerOnly)
+        #expect(provider.supportTier == .bridge)
+        #expect(provider.isSelectable)
+        #expect(!AISafetyPolicy.shared.isLocal(provider))
+        #expect(!AIProviderRouter.shared.capabilities(for: provider).runsLocally)
+    }
+
+    @Test func subscriptionCannotInheritAPIOrHostRouting() {
+        let env = AntigravityCLIService.subscriptionEnvironment(from: [
+            "GEMINI_API_KEY": "secret",
+            "GOOGLE_API_KEY": "secret",
+            "GOOGLE_GENAI_USE_VERTEXAI": "1",
+            "AGY_API_KEY": "secret",
+            "OPENAI_API_KEY": "secret",
+            "OPENAI_BASE_URL": "https://proxy.invalid",
+            "ANTHROPIC_API_KEY": "secret",
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_ENTRYPOINT": "cli",
+            "PATH": "/usr/bin",
+        ])
+        #expect(env["GEMINI_API_KEY"] == nil)
+        #expect(env["GOOGLE_API_KEY"] == nil)
+        #expect(env["GOOGLE_GENAI_USE_VERTEXAI"] == nil)
+        #expect(env["AGY_API_KEY"] == nil)
+        #expect(env["OPENAI_API_KEY"] == nil)
+        #expect(env["OPENAI_BASE_URL"] == nil)
+        #expect(env["ANTHROPIC_API_KEY"] == nil)
+        #expect(env["CLAUDECODE"] == nil)
+        #expect(env["CLAUDE_CODE_ENTRYPOINT"] == nil)
+        #expect(env["PATH"] == "/usr/bin")
+    }
+
+    @Test func subscriptionArgumentsSandboxAndAttachPromptSafely() {
+        let args = AntigravityCLIService.subscriptionArguments(
+            prompt: "--not-a-flag hello", model: "gemini-4-neon-high", timeoutSeconds: 45)
+        #expect(args.contains("--output-format"))
+        #expect(args.contains("stream-json"))
+        #expect(args.contains("--disable-slash-commands"))
+        #expect(args.contains("--sandbox"))
+        #expect(!args.contains("--dangerously-skip-permissions"))
+        #expect(args.contains("--print-timeout"))
+        #expect(args.contains("45s"))
+        #expect(args.contains("--model"))
+        #expect(args.contains("gemini-4-neon-high"))
+        #expect(args.last == "--print=--not-a-flag hello")
+
+        let noModelArgs = AntigravityCLIService.subscriptionArguments(prompt: "hi", model: nil)
+        #expect(!noModelArgs.contains("--model"))
+        #expect(noModelArgs.last == "--print=hi")
+    }
+
+    @Test func modelsCatalogParsesTabSeparatedModelsAndRejectsSignedOut() throws {
+        let output = """
+            Fetching available models...
+            gemini-4-neon-high\tGemini 4 Neon (High)
+            claude-opus-5-5-high\tClaude Opus 5.5 (High)
+            gemini-4-neon-high\tDuplicate Ignored
+            """
+        let models = try AntigravityCLIService.parseModels(output: output, status: 0)
+        #expect(models.count == 2)
+        #expect(models[0] == .init(id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", isDefault: true))
+        #expect(models[1] == .init(id: "claude-opus-5-5-high", name: "Claude Opus 5.5 (High)", isDefault: false))
+
+        #expect(throws: AntigravityCLIService.Failure.signInRequired) {
+            try AntigravityCLIService.parseModels(output: "Error: not logged in. Please sign in.", status: 1)
+        }
+        #expect(throws: AntigravityCLIService.Failure.catalogUnavailable) {
+            try AntigravityCLIService.parseModels(output: "Fetching available models...\n", status: 0)
+        }
+    }
+
+    @Test func streamParserExtractsDeltasCompletionAndErrors() throws {
+        let deltaLine = #"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hello"}}"#
+        let resultLine = #"{"event":"result","result":{"status":"SUCCESS","response":"Hello world\n"}}"#
+        let errorLine = #"{"event":"result","result":{"status":"ERROR","error":"Usage limit reached"}}"#
+        let authLine = #"{"event":"result","result":{"status":"ERROR","error":"Unauthenticated: please sign in"}}"#
+
+        #expect(AntigravityCLIService.parse(streamLine: deltaLine) == .delta("Hello"))
+        #expect(AntigravityCLIService.parse(streamLine: resultLine) == .completed("Hello world"))
+        #expect(AntigravityCLIService.parse(streamLine: errorLine) == .failure("Usage limit reached"))
+
+        // Incomplete stream without result event must throw.
+        #expect(throws: (any Error).self) {
+            try AntigravityCLIService.subscriptionAnswer(transcript: deltaLine, status: 0)
+        }
+        // Complete turn returns trimmed response.
+        #expect(try AntigravityCLIService.subscriptionAnswer(
+            transcript: deltaLine + "\n" + resultLine, status: 0) == "Hello world")
+        // Non-zero exit must throw even with a result line.
+        #expect(throws: (any Error).self) {
+            try AntigravityCLIService.subscriptionAnswer(
+                transcript: deltaLine + "\n" + resultLine, status: 1)
+        }
+        // Error result throws failure.
+        #expect(throws: AntigravityCLIService.Failure.failed("Usage limit reached")) {
+            try AntigravityCLIService.subscriptionAnswer(transcript: errorLine, status: 1)
+        }
+        // Auth error maps to signInRequired.
+        #expect(throws: AntigravityCLIService.Failure.signInRequired) {
+            try AntigravityCLIService.subscriptionAnswer(transcript: authLine, status: 1)
+        }
+    }
+
+    @Test func settingsSearchFindsAntigravityUnderAskAndProviders() {
+        #expect(SettingsSearch.matches("settings antigravity").contains(.aiProviders))
+        #expect(SettingsSearch.matches("agy").contains(.aiProviders))
+    }
+}

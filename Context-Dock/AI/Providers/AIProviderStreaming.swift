@@ -38,10 +38,10 @@ enum AIProviderStreaming {
         case .anthropic, .openAI, .kimi, .openAICompatible, .claudeBridge, .chatGPTBridge,
             .googleGemini, .ollama:
             return true
-        case .onDevice, .shortcuts, .claudeCode, .chatGPTSubscription:
+        case .onDevice, .shortcuts, .claudeCode, .chatGPTSubscription, .antigravitySubscription:
             // On-device streams through FoundationModels' own API, not SSE. Shortcuts runs a
-            // shortcut and returns its result; there is nothing to stream. Claude Code is a
-            // process that prints one JSON object when it is done.
+            // shortcut and returns its result; there is nothing to stream. Subscription CLIs run
+            // as subprocesses rather than SSE endpoints.
             return false
         }
     }

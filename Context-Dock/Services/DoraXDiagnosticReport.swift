@@ -95,6 +95,9 @@ struct DoraXDiagnosticReport: Identifiable {
         case .chatGPTSubscription:
             lines.append("CLI: \(CodexCLIService.binaryPath() ?? "NOT FOUND")")
             lines.append("Model: \(settings.chatGPTSubscriptionModel.isEmpty ? "(plan default)" : settings.chatGPTSubscriptionModel)")
+        case .antigravitySubscription:
+            lines.append("CLI: \(AntigravityCLIService.binaryPath() ?? "NOT FOUND")")
+            lines.append("Model: \(settings.antigravitySubscriptionModel.isEmpty ? "(plan default)" : settings.antigravitySubscriptionModel)")
         case .claudeCode:
             lines.append("CLI: \(ClaudeCodeCLIService.binaryPath() ?? "NOT FOUND")")
             lines.append(

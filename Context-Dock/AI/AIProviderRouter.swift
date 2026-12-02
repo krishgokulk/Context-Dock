@@ -725,7 +725,9 @@ final class AIProviderRouter {
     /// subscription answered from AIProviderService and failed with "Provider does not use an
     /// HTTP adapter" from the router — the same question working or not depending on which
     /// surface asked it.
-    static let localProviders: Set<AIProvider> = [.onDevice, .claudeCode, .chatGPTSubscription]
+    static let localProviders: Set<AIProvider> = [
+        .onDevice, .claudeCode, .chatGPTSubscription, .antigravitySubscription,
+    ]
 
     /// Internal rather than private so a test can assert every other provider actually has an
     /// endpoint to call. A provider added without one is otherwise only discovered by a person
@@ -795,7 +797,7 @@ final class AIProviderRouter {
             return .init(apiKey: "", endpoint: settings.chatGPTBridgeEndpoint, modelID: settings.chatGPTBridgeModelID)
         case .shortcuts:
             return .init(apiKey: "", endpoint: "", modelID: settings.shortcutsProviderShortcut)
-        case .onDevice, .claudeCode, .chatGPTSubscription:
+        case .onDevice, .claudeCode, .chatGPTSubscription, .antigravitySubscription:
             throw AIServiceError.unsupportedProvider("Provider does not use an HTTP adapter")
         }
     }
@@ -809,7 +811,8 @@ final class AIProviderRouter {
         case .openAICompatible, .kimi: return OpenAICompatibleProviderAdapter()
         case .claudeBridge, .chatGPTBridge: return OpenAICompatibleProviderAdapter()
         case .shortcuts: return ShortcutsProviderAdapter()
-        case .claudeCode, .chatGPTSubscription: return ShortcutsProviderAdapter()
+        case .claudeCode, .chatGPTSubscription, .antigravitySubscription:
+            return ShortcutsProviderAdapter()
         case .onDevice:
             assertionFailure("Provider does not use an adapter")
             return OpenAICompatibleProviderAdapter()

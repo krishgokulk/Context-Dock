@@ -22,7 +22,7 @@ enum SettingsSearch {
     static func aliases(_ page: SettingsPage) -> [String] {
         switch page {
         case .general: return ["launch", "login", "startup", "clipboard"]
-        case .aiProviders: return ["ask", "ai", "model", "models", "provider", "api", "key", "openai", "claude", "anthropic", "gemini", "ollama", "codex"]
+        case .aiProviders: return ["ask", "ai", "model", "models", "provider", "api", "key", "openai", "claude", "anthropic", "gemini", "ollama", "codex", "antigravity", "agy", "subscription"]
         case .integrations: return ["apps", "app", "pets", "pet", "integrations"]
         case .plugins: return ["store", "packs", "plugins", "extensions", "install"]
         case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security"]
@@ -67,11 +67,16 @@ enum SettingsSearch {
 
     /// Opens Settings on the page.
     static func open(_ page: SettingsPage) {
-        AppDelegate.shared?.showSettings()
-        // The settings window has to exist before it can be navigated.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            NotificationCenter.default.post(
-                name: .openSettingsPage, object: nil, userInfo: ["page": page.rawValue])
+        // Defer one turn so the Corner prompt finishes dismissing and resigning its field
+        // editor before Settings calls makeKeyAndOrderFront (avoids NSUndoReplaceCharacters
+        // range crash when clearing the field synchronously on Return).
+        DispatchQueue.main.async {
+            AppDelegate.shared?.showSettings()
+            // The settings window has to exist before it can be navigated.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                NotificationCenter.default.post(
+                    name: .openSettingsPage, object: nil, userInfo: ["page": page.rawValue])
+            }
         }
     }
 }

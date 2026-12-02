@@ -1129,6 +1129,8 @@ struct AIProviderSettingsView: View {
             }
         case .chatGPTSubscription:
             ChatGPTSubscriptionConfigView()
+        case .antigravitySubscription:
+            AntigravitySubscriptionConfigView()
         case .claudeBridge:
             bridgeConfigView(
                 title: "Claude via Local Bridge",
@@ -4139,6 +4141,7 @@ struct AIProviderRow: View {
         case .onDevice:     return .blue
         case .googleGemini: return .indigo
         case .openAI, .chatGPTSubscription: return .teal
+        case .antigravitySubscription: return .indigo
         case .anthropic:    return .orange
         case .claudeCode:   return .orange
         case .claudeBridge: return .purple
