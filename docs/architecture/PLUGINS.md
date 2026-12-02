@@ -116,3 +116,99 @@ UI/Plugins/           ExtensionHeaderBarState, DoraxPackMediaHelpers, DoraxPackV
 UI/                   DockAuraEngine, NotchQuickActionsView, DynamicNotchLiveActivityView, ExtensionStudioBoardCard, ExtensionStudioPackFlows
 AI/PluginAuthoring/   DoraxPackV3Authoring, RaycastImporter, AgenticAIPackBuilder, AIPackSynthesizer, PluginAuthoringEngine, PluginAuthoringPrompt
 ```
+
+## Connecting a third-party app headless — worked example: Rex (proposed, 2026-12-02)
+
+Status: **design, not built.** Rex (Superlogical, `com.superlogical.rex`, beta `0.1.0-preview.38`) is a
+terminal multiplexer: session › window (tab) › block (pane). It is the reference case for "an app
+DoraX drives without clicking its UI". Sources: `/Applications/Rex.app/Contents/Resources/Rex.sdef`,
+public docs `https://www.superlogical.com/rex/docs` (`automate/cli.md`, `automate/server-api.md`,
+`reference/cli.md`, `reference/api.md`, `customize/custom-ui.md`).
+
+### What Rex exposes (ranked by our lane rule: data lane first, menu clicks last)
+
+| Surface | What it gives DoraX | Lane |
+|---|---|---|
+| `rex` CLI (`$REX_BIN_DIR`, added to PATH inside Rex terminals) | `rex ls --json`, `rex new LABEL -- CMD`, `rex run --split right --wait -- CMD`, `rex send -s S 'text'`, `rex capture -b B` (read a pane's screen), `rex hosts --json`. Exit codes 0/1/2/3 (target not found)/4 (server down). | data (headless) |
+| `rex api call <method> '<json>'` | Raw server API: `session.list`, `session.create`, `session.new_split`, `com.superlogical.terminal.format` (screen text), `.pwd`, `.title`. `rex api list --json` enumerates methods. | data (headless) |
+| AppleScript (`Rex.sdef`) | `sessions`, `hosts`, `actions` (id/name/category/summary); `run command "make test" at "/path"`, `new session named … running …`, `show`, `perform "pane.split.right"`. | data (app must be running) |
+| Lua `init.lua` actions | User-defined `rex.action{…}` → callable as `rex do <name> k=v`. | data |
+| Menu bar | Last resort only. | UI |
+
+Headless: the personal Rex server (`Rex Server.rex` helper) listens on a **local Unix socket only**
+and autostarts on any `rex` command — no GUI, no TCP port, no token. Remote hosts go over SSH or
+Rex's Tailscale integration; DoraX never exposes the server. App-changing CLI calls need Rex's
+**Remote Control** setting on — the pack's first-run check reports this instead of failing silently.
+
+### The pack: `Packs/Rex.doraxpack` (proposed)
+
+```text
+Rex.doraxpack/
+├── pack.json     target_app com.superlogical.rex; cli_tools: rex (PATH or Rex.app bundle), argv only
+├── AGENT.md      prefer `rex … --json`; never `rex send` into a block the user did not name;
+│                 never expose the server (no --allow-anonymous); remote host = user-saved only
+├── modes.json    /mods: "Ops" (read sessions/output), "Runner" (start commands, approval)
+└── skills/rex/SKILL.md   target syntax (id > label > position > short id), exit codes, examples
+```
+
+Capabilities and their effect class (`ToolEffect`, #505):
+
+| Capability | Command (argv) | Effect |
+|---|---|---|
+| `rex.sessions` | `rex ls --json` | read |
+| `rex.read_pane` | `rex capture -b <block>` | read (output may hold secrets → private-context rules, Task #37) |
+| `rex.hosts` | `rex hosts list --json` | read |
+| `rex.run` | `rex run --split right -- <cmd…>` | write, approval |
+| `rex.send` | `rex send -b <block> <text>` | write, approval |
+| `rex.new_session` | `rex new <label> -c <dir>` | write, approval |
+
+Binding uses the existing Atomic Binding Contract above: `cli_tools` → `TerminalPackageManager`,
+capabilities → `AppAdapterManager`, skill → `SkillStore`, `modes.json` → `AppPetManifestRegistry`.
+No Rex-specific Swift. Rex has **no control MCP** (its community MCP is read-only docs, Discord
+OAuth) and **no App Intents** we can rely on yet, so `mcp_servers` stays empty.
+
+The same recipe fits any app: find its CLI/API/scripting dictionary (`sdef`), map each verb to a
+capability with an effect, put the rules in `AGENT.md`, ship a skill; menus only when nothing else.
+
+## User-made side panes ("mods" panes) — spec for approval (proposed, 2026-12-02)
+
+Status: **not built; needs owner approval.** Today `modes.json` only changes *how the Pet behaves*
+(`/mods` presets). The ask: a user-created pane that stays beside the chat and updates, like
+Claude's mods panes or Rex's custom UI.
+
+- **Declared, not coded.** A pack adds `views.pane` = `{ "title", "source": <capability id>,
+  "refresh": "manual" | "<seconds>" | "on_turn", "layout": list|grid|markdown|metrics }`. It reuses
+  `PluginRenderer` with a new `HostTraits` presentation `.sidePane` — no new renderer, per
+  "One renderer, many hosts".
+- **Source is a read capability only.** A pane can never call a write capability; actions on rows
+  go through the normal approval path (`AICapabilityApprovalCenter`). Example: Rex pane =
+  `rex.sessions` list, row action "Show output" → `rex.read_pane`.
+- **Lives inside the one shell.** Shown as a trailing column of the Corner chat (App Pet / Combined
+  Chat), toggled from `/mods`; it is not a separate floating window (Unified Dock Surface rule).
+  Height follows the chat's height ceiling; width class `narrow`.
+- **Made by the Creator.** "Add a pane that shows …" in the Upgrade flow emits a
+  `DoraxPackV3Patch` adding `views.pane` + its read capability; preview renders `.sidePane` live.
+- Open questions: max refresh rate (battery), one pane per Pet or several, pane state persisted
+  per Pet or per conversation.
+
+## How the AI extension creator works (today)
+
+`Settings ▸ Extensions ▸ Store / Packs ▸ ✨ Build Pack with AI` and Extension Studio
+(`UI/ExtensionStudioBoardCard.swift`, `UI/ExtensionStudioPackFlows.swift`):
+
+1. **Build** — `AgenticAIPackBuilder` runs 4 stages: (1) local introspection of the app — bundle,
+   URL schemes, scripting dictionary — offline, 0 tokens; (2) authorized online research, cached per
+   bundle id + app version; (3) deterministic channel ranking (CLI/API before URL scheme before
+   menus); (4) `AIPackSynthesizer` writes the pack, dry-runs read-only, shows the `OwnerReviewCard`.
+   Scripts arrive `0644`. **Gap:** it does not yet ask the user follow-up questions or take
+   user-given links/pages as research input — proposed next step below.
+2. **Upgrade** — `UpgradePackStudioLeftView`: type an instruction ("add a Rex sessions pane"); the
+  AI produces a `DoraxPackV3Patch`, shown in `UpgradePatchReviewCardView`; on accept
+  `DoraxPackV3EditorService` copies-on-write to `plugins/v3/<id>.doraxpack`, snapshots to
+  `.backups/`, validates, rolls back on error.
+3. **Import** — `RaycastImporter` converts Raycast script commands/extensions into packs or merges
+  them into a matching pack.
+
+For a new app like Rex the Creator should, in order: read the app's `sdef` and `--help`/docs
+links the user gives, propose the capability table above with effects, ask only what it can't
+infer (which commands may write, remote hosts allowed?), then emit the pack for review.
