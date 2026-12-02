@@ -473,8 +473,13 @@ struct ExtensionPanelAIComposer: View {
             // Gathered at send time, not attach time: "what tabs are open" must mean
             // now, not whenever the chip was added.
             var knowledge: [String] = []
+            var withheld = false
+            let provider = settings.selectedAIProvider
             for app in apps {
-                let block = await AppKnowledgeService.context(forAppNamed: app)
+                // Live readings of another app are private context.
+                let raw = await AppKnowledgeService.context(forAppNamed: app)
+                let block = PrivateContextPolicy.mayShare(with: provider) ? raw : ""
+                if !raw.isEmpty, block.isEmpty { withheld = true }
                 if !block.isEmpty { knowledge.append(block) }
             }
             if !files.isEmpty {
@@ -501,7 +506,12 @@ struct ExtensionPanelAIComposer: View {
                     attachmentNote: attachmentNote,
                     history: priorHistory,
                     provider: settings.selectedAIProvider)
-                history.append(ChatMessage(role: .assistant, content: reply))
+                history.append(
+                    ChatMessage(
+                        role: .assistant,
+                        content: withheld ? reply + "\n\n" + PrivateContextPolicy.withheldNote : reply,
+                        usedPrivateContext: knowledge.contains { !$0.hasPrefix("## Attached files") }
+                            ? true : nil))
             } catch {
                 errorText = error.localizedDescription
             }

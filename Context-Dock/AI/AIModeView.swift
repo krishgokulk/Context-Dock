@@ -391,17 +391,23 @@ struct AIModeView: View {
                     }
                 }
 
-                let response = try await aiService.sendMessage(
-                    message,
-                    context: currentContext,
-                    provider: settings.selectedAIProvider,
-                    apiKey: settings.getAPIKey(for: settings.selectedAIProvider),
-                    conversationHistory: chatHistoryAsChatMessages(),
-                    attachments: chatAttachments
-                )
+                let history = chatHistoryAsChatMessages()
+                let turn = try await PrivateContextPolicy.trackTurn {
+                    try await aiService.sendMessage(
+                        message,
+                        context: currentContext,
+                        provider: settings.selectedAIProvider,
+                        apiKey: settings.getAPIKey(for: settings.selectedAIProvider),
+                        conversationHistory: history,
+                        attachments: chatAttachments
+                    )
+                }
+                let response = turn.value
 
                 await MainActor.run {
-                    chatMessages.append(AIChatMessage(role: .assistant, content: response))
+                    var reply = AIChatMessage(role: .assistant, content: response)
+                    reply.usedPrivateContext = turn.carried
+                    chatMessages.append(reply)
                     isAIResponding = false
                 }
 
@@ -427,7 +433,10 @@ struct AIModeView: View {
         chatMessages.compactMap { msg in
             switch msg.role {
             case .user:      return ChatMessage(role: .user, content: msg.content)
-            case .assistant: return ChatMessage(role: .assistant, content: msg.content)
+            case .assistant:
+                return ChatMessage(
+                    role: .assistant, content: msg.content,
+                    usedPrivateContext: msg.usedPrivateContext ? true : nil)
             default:         return nil
             }
         }

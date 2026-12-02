@@ -209,10 +209,14 @@ struct PreviewAIComposer: View {
         let apiKey: String? = rawKey.isEmpty ? nil : rawKey
         let priorHistory = Array(history.dropLast())
         let scope = PreviewAIContext.scope(for: item)
+        // The item being previewed is what the user asked about; the other files in the
+        // session are only names the user did not pick for this question.
+        let shareSiblings = PrivateContextPolicy.mayShare(with: provider)
+        if !shareSiblings, session.items.count > 1 { PrivateContextPolicy.markWithheld() }
         let contextPrompt = PreviewAIContext.prompt(
             for: item,
-            siblings: session.items,
-            currentIndex: session.index,
+            siblings: shareSiblings ? session.items : [item],
+            currentIndex: shareSiblings ? session.index : 0,
             extractedText: extractedText
         )
         // Vision only for the image being shown: attaching a whole folder of pictures

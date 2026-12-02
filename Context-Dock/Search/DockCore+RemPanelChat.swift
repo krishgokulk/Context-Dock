@@ -147,6 +147,10 @@ extension DockCore {
         }()
 
         let systemPrompt: String
+        // Set when the page, the selection or the selected files were left out of the prompt
+        // because the model may not see them.
+        var withheldPrivate = false
+        let mayShareContext = PrivateContextPolicy.mayShare(with: provider)
         // Generic context for non-app results (files, folders, contacts, etc.)
         let isGenericContext =
             ctx != nil && ctx?.resultType != .application && activeKey != "reminders"
@@ -696,12 +700,19 @@ extension DockCore {
                 pageText = MarkItDownService.compact(pageText, for: query, limit: 5_000)
             }
             // These read via Safari's JavaScript bridge — skip for other browsers.
-            let pageLinks = isBrowserScope ? [] : fetchSafariPageLinks()
-            let pageImages = isBrowserScope ? [] : fetchSafariPageImages()
+            var pageLinks = isBrowserScope ? [] : fetchSafariPageLinks()
+            var pageImages = isBrowserScope ? [] : fetchSafariPageImages()
             let lowerQuery = query.lowercased()
-            let selectedText =
+            var selectedText =
                 AXContextReader.shared.current.selectedText?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !mayShareContext {
+                withheldPrivate = !pageText.isEmpty || !selectedText.isEmpty
+                pageText = ""
+                selectedText = ""
+                pageLinks = []
+                pageImages = []
+            }
             let shouldIncludeLinks =
                 lowerQuery.contains("link")
                 || lowerQuery.contains("url")
@@ -713,7 +724,9 @@ extension DockCore {
                 || lowerQuery.contains("logo")
             let pageTextSection =
                 pageText.isEmpty
-                ? "\nPAGE TEXT: (unavailable — Safari page content could not be read)"
+                ? (mayShareContext
+                    ? "\nPAGE TEXT: (unavailable — Safari page content could not be read)"
+                    : "\nPAGE TEXT: (withheld — page text stays on this Mac; say so if asked)")
                 : "\nPAGE TEXT EXCERPT:\n\(pageText)"
             let selectedTextSection =
                 selectedText.isEmpty
@@ -748,7 +761,11 @@ extension DockCore {
                 """
         } else if activeKey == "finder" {
             let finderDir = ContextDetector.shared.getCurrentFinderDirectory() ?? NSHomeDirectory()
-            let selectedFiles = ContextDetector.shared.getFinderSelectedFiles()
+            var selectedFiles = ContextDetector.shared.getFinderSelectedFiles()
+            if !mayShareContext, !selectedFiles.isEmpty {
+                withheldPrivate = true
+                selectedFiles = []
+            }
             let selectedNote =
                 selectedFiles.isEmpty
                 ? ""
@@ -1001,6 +1018,7 @@ extension DockCore {
             return
         }
 
+        let withheldNoteNeeded = withheldPrivate
         remPanelAITask = Task {
             do {
                 let (response, executedCommands) = try await AIProviderService.shared.sendWithTools(
@@ -1081,7 +1099,10 @@ extension DockCore {
                 )
                 await MainActor.run {
                     // Strip any leaked raw tool-call syntax the AI accidentally included in its text reply
-                    let cleanResponse = Self.stripLeakedToolCalls(response)
+                    var cleanResponse = Self.stripLeakedToolCalls(response)
+                    if withheldNoteNeeded, !cleanResponse.isEmpty {
+                        cleanResponse += "\n\n" + PrivateContextPolicy.withheldNote
+                    }
                     if !cleanResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         remPanelChatMessages.append(
                             AIChatMessage(role: .assistant, content: cleanResponse))
