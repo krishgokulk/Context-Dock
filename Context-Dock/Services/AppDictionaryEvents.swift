@@ -683,6 +683,8 @@ struct AppDictionaryEvents: Sendable {
                 + "Settings → Privacy & Security → Automation."
         case -600:
             return "\(appName) is not running."
+        case -1701:
+            return "\(appName) doesn't support this action."
         case -1712:
             return "\(appName) did not answer within \(Int(Self.timeout)) s."
         default:

@@ -94,7 +94,9 @@ struct ToolLoopProgressTracker: Sendable {
 ///   first round:  pure question → answer (zero tools); action request → inspect
 ///   after inspect with calls → act
 ///   after act with calls → verify
-private struct RoundFocusTracker {
+/// Internal, not private, so the replay turn driver (#508, `Context-DockTests/TurnDriver.swift`)
+/// runs the same per-round focus the provider loop does.
+struct RoundFocusTracker {
     private let isPureQuestion: Bool
     private var hasInspectedWithCalls = false
     private var hasActedWithCalls = false
