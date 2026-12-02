@@ -126,9 +126,17 @@ final class ExtensionAIAdapter {
     }
 
     func execute(_ manifest: ExtensionManifest, context: ExtensionContext) async throws -> String {
-        try await router.send(
+        // The selection and selected files go into the prompt text itself, so they are left
+        // out here for a model that may not see them.
+        var shareable = context
+        if context.hasSelection, !PrivateContextPolicy.mayShare(with: AppSettings.shared.selectedAIProvider) {
+            shareable.selectedText = ""
+            shareable.selectedFiles = []
+            PrivateContextPolicy.markWithheld()
+        }
+        return try await router.send(
             AIRequest(
-                text: planner.prompt(for: manifest, context: context),
+                text: planner.prompt(for: manifest, context: shareable),
                 context: context.userContext,
                 source: .extensionSystem
             )

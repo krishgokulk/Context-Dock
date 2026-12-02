@@ -12,6 +12,15 @@ final class AIResultExplanationService {
         context: UserContext,
         provider: AIProvider
     ) async -> String {
+        // A private capability's result (calendar, mail, notes, ...) is not handed to a model
+        // that may not see it; the user already has the raw output.
+        if PrivateContextPolicy.isPrivateRead(
+            toolName: "run_capability", arguments: ["capability_id": plan.capability]),
+            !PrivateContextPolicy.mayShare(with: provider)
+        {
+            PrivateContextPolicy.markWithheld()
+            return result.output
+        }
         let explanationContext: UserContext = result.output.isEmpty
             ? context
             : .textSelected(result.output)

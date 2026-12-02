@@ -1759,6 +1759,13 @@ extension DockCore {
     private func summarizeGroundedData(
         userQuery: String, dataLabel: String, dataBlock: String
     ) async -> String {
+        // The data was read from the user's Mac (calendar, reminders, notes, contacts, files):
+        // a model that may not see it gets the list itself instead of a summary.
+        guard PrivateContextPolicy.mayShare(with: settings.selectedAIProvider) else {
+            PrivateContextPolicy.markWithheld()
+            return dataBlock + "\n\n" + PrivateContextPolicy.withheldNote
+        }
+        PrivateContextPolicy.markCarried()
         let systemPrompt =
             "You are DoraX. The user's REAL \(dataLabel) were just read locally by DoraX and are "
             + "listed below. Answer the user's question concisely using ONLY this data. NEVER say "

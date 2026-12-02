@@ -66,7 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .mediaActions: return "Actions for a selected image, video, audio file, or PDF."
         case .workflows: return "Context rules and automation flows."
         case .shortcutSheetWorkflows: return "Actions for the Selection Scope — share and act on selected text or files."
-        case .permissions: return "Permissions, what DoraX can reach, and AI risk."
+        case .permissions: return "What leaves your Mac, and what DoraX can reach."
         case .appearance: return "Visual preferences for dock and panels."
         case .hotkeys: return "Global keyboard shortcuts and launcher bindings."
         case .dataStorage: return "Search folders, local indexes, backups, cache, and storage."
