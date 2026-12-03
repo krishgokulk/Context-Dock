@@ -16,6 +16,7 @@ import Vision
 /// sheet and the window instead of the two drifting apart.
 enum GeneralAIChatConversationStore {
     private static let key = "dorax.generalAI.currentConversation.v1"
+    private static var defaults: UserDefaults { TestHostIsolation.userDefaults }
 
     private struct StoredAppLaunch: Codable {
         let label: String
@@ -79,7 +80,7 @@ enum GeneralAIChatConversationStore {
     private static func loadMessages(
         forKey key: String, undatedFallback: Date? = nil
     ) -> [AIChatMessage] {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults.data(forKey: key),
             let stored = try? JSONDecoder().decode([StoredMessage].self, from: data)
         else { return [] }
 
@@ -153,12 +154,12 @@ enum GeneralAIChatConversationStore {
             )
         }
         if let data = try? JSONEncoder().encode(stored) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 
     static func clear() {
-        UserDefaults.standard.removeObject(forKey: key)
+        defaults.removeObject(forKey: key)
     }
 
     private static func roleString(_ role: AIChatMessage.ChatRole) -> String {

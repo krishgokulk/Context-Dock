@@ -60,6 +60,23 @@ enum ChatAnswerSanitizer {
         "(?m)^\\s*\\{\\s*\"[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z0-9_.-]+\"\\s*:[\\s\\S]*?\\}\\s*$",
     ]
 
+    /// Diagnostics injected by third-party hooks/plugins (e.g. `claude-mem` warnings when
+    /// an external CLI session runs) that must never pollute assistant answers or surface
+    /// internal `.env` paths in chat.
+    nonisolated private static let pluginNoisePatterns = [
+        "(?s)<claude-mem-context>.*?</claude-mem-context>",
+        "(?mi)(?:^|\\n)\\s*(?:>\\s*)?(?:\\*{0,2})Heads up\\s*\\(claude-mem\\):[\\s\\S]*?(?=\\n\\s*\\n|\\z)",
+    ]
+
+    nonisolated static func stripPluginNoise(_ text: String) -> String {
+        var out = text
+        for pattern in pluginNoisePatterns {
+            out = out.replacingOccurrences(of: pattern, with: "", options: [.regularExpression])
+        }
+        out = out.replacingOccurrences(of: "(?m)\\n{3,}", with: "\n\n", options: [.regularExpression])
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Whether this text is protocol rather than an answer.
     ///
     /// The patterns above chase known shapes, and each new provider invents another. This
@@ -183,7 +200,7 @@ enum ChatAnswerSanitizer {
     }
 
     static func clean(_ text: String) -> String {
-        var out = text
+        var out = stripPluginNoise(text)
         for pattern in patterns {
             out = out.replacingOccurrences(of: pattern, with: "", options: [.regularExpression])
         }

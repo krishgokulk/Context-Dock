@@ -127,10 +127,11 @@ struct GeneralChatSession: Identifiable, Codable, Equatable {
 
 enum GeneralChatSessionStore {
     private static let indexKey = "dorax.generalAI.sessionIndex.v1"
+    private static var defaults: UserDefaults { TestHostIsolation.userDefaults }
 
     /// Sessions in the order they were opened — a stable list, like tabs.
     static func index() -> [GeneralChatSession] {
-        guard let data = UserDefaults.standard.data(forKey: indexKey),
+        guard let data = defaults.data(forKey: indexKey),
             let sessions = try? JSONDecoder().decode([GeneralChatSession].self, from: data)
         else { return [] }
         return sessions.sorted { $0.sortDate < $1.sortDate }
@@ -138,7 +139,7 @@ enum GeneralChatSessionStore {
 
     private static func writeIndex(_ sessions: [GeneralChatSession]) {
         guard let data = try? JSONEncoder().encode(sessions) else { return }
-        UserDefaults.standard.set(data, forKey: indexKey)
+        defaults.set(data, forKey: indexKey)
     }
 
     /// Registers a session, or refreshes what the sidebar shows for it.
@@ -159,8 +160,8 @@ enum GeneralChatSessionStore {
     /// erase what was said.
     static func remove(scope: GeneralChatScope) {
         writeIndex(index().filter { $0.scope != scope })
-        UserDefaults.standard.removeObject(forKey: attachedAppsKey(scope))
-        UserDefaults.standard.removeObject(forKey: participantsKey(scope))
+        defaults.removeObject(forKey: attachedAppsKey(scope))
+        defaults.removeObject(forKey: participantsKey(scope))
     }
 
     /// Removes the session entry and deletes its stored transcript from both `AppPanelChatStore`
@@ -169,7 +170,7 @@ enum GeneralChatSessionStore {
         if let panelKey = dockPanelKey(scope) {
             AppPanelChatStore.shared.clear(for: panelKey)
         }
-        UserDefaults.standard.removeObject(forKey: conversationKey(scope))
+        defaults.removeObject(forKey: conversationKey(scope))
         remove(scope: scope)
     }
 
@@ -232,7 +233,7 @@ enum GeneralChatSessionStore {
         merged.sort { $0.timestamp < $1.timestamp }
         AppPanelChatStore.shared.save(merged, for: panelKey)
         // Consumed: leaving it would re-merge (and re-append) on every open.
-        UserDefaults.standard.removeObject(forKey: conversationKey(scope))
+        defaults.removeObject(forKey: conversationKey(scope))
         return merged
     }
 
@@ -308,14 +309,14 @@ enum GeneralChatSessionStore {
     /// relaunching; an app picked once and silently dropped on the next visit is worse
     /// than not offering the picker.
     static func loadAttachedApps(scope: GeneralChatScope) -> [String] {
-        UserDefaults.standard.stringArray(forKey: attachedAppsKey(scope)) ?? []
+        defaults.stringArray(forKey: attachedAppsKey(scope)) ?? []
     }
 
     static func saveAttachedApps(_ names: [String], scope: GeneralChatScope) {
         if names.isEmpty {
-            UserDefaults.standard.removeObject(forKey: attachedAppsKey(scope))
+            defaults.removeObject(forKey: attachedAppsKey(scope))
         } else {
-            UserDefaults.standard.set(names, forKey: attachedAppsKey(scope))
+            defaults.set(names, forKey: attachedAppsKey(scope))
         }
     }
 
@@ -327,9 +328,9 @@ enum GeneralChatSessionStore {
 
     static func saveParticipants(_ participants: ParticipantSet, scope: GeneralChatScope) {
         if participants.isEmpty {
-            UserDefaults.standard.removeObject(forKey: participantsKey(scope))
+            defaults.removeObject(forKey: participantsKey(scope))
         } else if let data = try? JSONEncoder().encode(participants) {
-            UserDefaults.standard.set(data, forKey: participantsKey(scope))
+            defaults.set(data, forKey: participantsKey(scope))
         }
     }
 
@@ -348,7 +349,7 @@ enum GeneralChatSessionStore {
         if scope.isGeneralChat, !scope.isWorkspace {
             return .empty
         }
-        if let data = UserDefaults.standard.data(forKey: participantsKey(scope)),
+        if let data = defaults.data(forKey: participantsKey(scope)),
             let decoded = try? JSONDecoder().decode(ParticipantSet.self, from: data),
             !decoded.isEmpty
         {
@@ -389,15 +390,15 @@ enum GeneralChatSessionStore {
 
     /// Loads active mode IDs mapped by participant canonicalKey for `scope`.
     static func loadActiveModes(scope: GeneralChatScope) -> [String: String] {
-        UserDefaults.standard.dictionary(forKey: activeModesKey(scope)) as? [String: String] ?? [:]
+        defaults.dictionary(forKey: activeModesKey(scope)) as? [String: String] ?? [:]
     }
 
     /// Saves active mode IDs mapped by participant canonicalKey for `scope`.
     static func saveActiveModes(_ modes: [String: String], scope: GeneralChatScope) {
         if modes.isEmpty {
-            UserDefaults.standard.removeObject(forKey: activeModesKey(scope))
+            defaults.removeObject(forKey: activeModesKey(scope))
         } else {
-            UserDefaults.standard.set(modes, forKey: activeModesKey(scope))
+            defaults.set(modes, forKey: activeModesKey(scope))
         }
     }
 
@@ -507,7 +508,7 @@ enum GeneralChatSessionStore {
             if let panelKey = dockPanelKey(sourceScope) {
                 AppPanelChatStore.shared.clear(for: panelKey)
             }
-            UserDefaults.standard.removeObject(forKey: conversationKey(sourceScope))
+            defaults.removeObject(forKey: conversationKey(sourceScope))
             remove(scope: sourceScope)
         }
 

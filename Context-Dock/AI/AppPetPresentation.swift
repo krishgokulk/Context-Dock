@@ -192,7 +192,7 @@ extension DetachedPetRecord {
 enum DetachedPetStore {
     static let storageKey = "dorax.apppet.detached_records.v1"
 
-    static func loadRecords(defaults: UserDefaults = .standard) -> [DetachedPetRecord] {
+    static func loadRecords(defaults: UserDefaults = TestHostIsolation.userDefaults) -> [DetachedPetRecord] {
         guard let data = defaults.data(forKey: storageKey),
             let records = try? JSONDecoder().decode([DetachedPetRecord].self, from: data)
         else {
@@ -201,18 +201,18 @@ enum DetachedPetStore {
         return records.map(\.withoutTurnState)
     }
 
-    static func saveRecords(_ records: [DetachedPetRecord], defaults: UserDefaults = .standard) {
+    static func saveRecords(_ records: [DetachedPetRecord], defaults: UserDefaults = TestHostIsolation.userDefaults) {
         guard let data = try? JSONEncoder().encode(records.map(\.withoutTurnState)) else { return }
         defaults.set(data, forKey: storageKey)
     }
 
-    static func record(for petID: AppPetID, defaults: UserDefaults = .standard) -> DetachedPetRecord? {
+    static func record(for petID: AppPetID, defaults: UserDefaults = TestHostIsolation.userDefaults) -> DetachedPetRecord? {
         let key = petID.canonicalKey
         return loadRecords(defaults: defaults).first { $0.petID.canonicalKey == key }
     }
 
     @discardableResult
-    static func upsertRecord(_ record: DetachedPetRecord, defaults: UserDefaults = .standard) -> [DetachedPetRecord] {
+    static func upsertRecord(_ record: DetachedPetRecord, defaults: UserDefaults = TestHostIsolation.userDefaults) -> [DetachedPetRecord] {
         var records = loadRecords(defaults: defaults)
         let key = record.petID.canonicalKey
         if let idx = records.firstIndex(where: { $0.petID.canonicalKey == key }) {
@@ -225,7 +225,7 @@ enum DetachedPetStore {
     }
 
     @discardableResult
-    static func removeRecord(for petID: AppPetID, defaults: UserDefaults = .standard) -> [DetachedPetRecord] {
+    static func removeRecord(for petID: AppPetID, defaults: UserDefaults = TestHostIsolation.userDefaults) -> [DetachedPetRecord] {
         var records = loadRecords(defaults: defaults)
         let key = petID.canonicalKey
         records.removeAll { $0.petID.canonicalKey == key }
