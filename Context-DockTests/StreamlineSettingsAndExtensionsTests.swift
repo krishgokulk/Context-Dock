@@ -18,13 +18,11 @@ struct StreamlineSettingsAndExtensionsTests {
 
     // MARK: - 1. Sidebar Consolidation
 
-    @Test("Act sidebar section holds Act on this, Apps & Integrations and Store / Packs (B2)")
-    func extensionsSidebarSectionHasAppsAndStorePacks() throws {
-        let section = try #require(
-            SettingsSidebarSection.all.first(where: { $0.id == "act" }))
-        #expect(section.rows.compactMap(\.page) == [.mediaActions, .integrations, .plugins])
+    @Test("Apps & Integrations keeps Packs alongside the app list")
+    func extensionsSidebarSectionHasAppsAndStorePacks() {
+        #expect(SettingsNavigation.group(for: .integrations) == [.integrations, .plugins])
         #expect(SettingsPage.integrations.title == "Apps & Integrations")
-        #expect(SettingsPage.plugins.title == "Store / Packs")
+        #expect(SettingsPage.plugins.title == "Packs")
 
         // Legacy `.appPacks` routes cleanly to Apps destination
         #expect(
@@ -34,10 +32,10 @@ struct StreamlineSettingsAndExtensionsTests {
 
     // MARK: - 2. 3-Tab App Detail Model
 
-    @Test("App Detail View exposes 3 unified user-facing tabs and maps legacy IntegrationDetailTab cases")
-    func appDetailTabHasThreeCleanTabs() {
-        #expect(AppDetailTab.allCases == [.capabilities, .agent, .access])
-        #expect(AppDetailTab.capabilities.title == "Capabilities & Skills")
+    @Test("App Detail View exposes four user-facing tabs and maps legacy IntegrationDetailTab cases")
+    func appDetailTabIncludesConnections() {
+        #expect(AppDetailTab.allCases == [.capabilities, .connections, .agent, .access])
+        #expect(AppDetailTab.capabilities.title == "Tools & Skills")
         #expect(AppDetailTab.agent.title == "Agent (AGENT.md)")
         #expect(AppDetailTab.access.title == "Access & Permissions")
 
@@ -45,6 +43,8 @@ struct StreamlineSettingsAndExtensionsTests {
         #expect(IntegrationDetailTab.overview.appTab == .capabilities)
         #expect(IntegrationDetailTab.actions.appTab == .capabilities)
         #expect(IntegrationDetailTab.resources.appTab == .capabilities)
+        #expect(IntegrationDetailTab.connections.appTab == .connections)
+        #expect(IntegrationAddAction.available(scope: .apps, tab: .connections) == [.addMCPServer, .connectAPI])
         #expect(IntegrationDetailTab.agent.appTab == .agent)
         #expect(IntegrationDetailTab.access.appTab == .access)
     }

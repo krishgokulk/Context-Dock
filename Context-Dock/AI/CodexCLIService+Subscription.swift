@@ -3,6 +3,7 @@ import os
 
 extension CodexCLIService {
     enum SubscriptionFailure: LocalizedError {
+        case cliUnavailable
         case signInRequired
         case apiKeyLogin
         case catalogUnavailable
@@ -10,13 +11,15 @@ extension CodexCLIService {
 
         var errorDescription: String? {
             switch self {
+            case .cliUnavailable:
+                return "Codex is installed but cannot start. Repair or update the CLI, then check again."
             case .signInRequired:
                 return "Sign in with ChatGPT: run `codex login` in Terminal, then check again."
             case .apiKeyLogin:
                 return "Codex is signed in with an API key. ChatGPT Subscription requires ChatGPT sign-in. "
                     + "Use `codex login` in Terminal to switch, or choose OpenAI API in DoraX."
             case .catalogUnavailable:
-                return "Codex could not load subscription models. Update Codex, run `codex login`, then check again."
+                return "Codex started but could not load subscription models. Check the connection or update Codex, then retry."
             case .invalidConfiguration(let detail):
                 return "Codex configuration error: \(detail). Fix ~/.codex/config.toml and retry."
             }
@@ -90,6 +93,10 @@ extension CodexCLIService {
         guard let binary = binaryPath() else { throw Failure.notInstalled }
         let directory = try neutralDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
+        let executableCheck = try await CLIProcess.run(
+            binary: binary, arguments: ["--version"], directory: directory,
+            environment: subscriptionEnvironment(), timeout: 10)
+        guard executableCheck.status == 0 else { throw SubscriptionFailure.cliUnavailable }
         var models: [SubscriptionModel] = []
         var cursor: String?
         var seen: Set<String> = []

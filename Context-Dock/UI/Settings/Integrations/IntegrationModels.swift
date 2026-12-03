@@ -8,6 +8,7 @@ enum IntegrationScope: String, CaseIterable, Identifiable, Codable {
 
 enum AppDetailTab: String, CaseIterable, Identifiable, Codable, Equatable {
     case capabilities
+    case connections
     case agent
     case access
 
@@ -15,7 +16,8 @@ enum AppDetailTab: String, CaseIterable, Identifiable, Codable, Equatable {
 
     var title: String {
         switch self {
-        case .capabilities: return "Capabilities & Skills"
+        case .capabilities: return "Tools & Skills"
+        case .connections: return "Connections"
         case .agent: return "Agent (AGENT.md)"
         case .access: return "Access & Permissions"
         }
@@ -26,7 +28,7 @@ enum IntegrationDetailTab: String, CaseIterable, Identifiable, Codable {
     /// `agent` is the app's AGENT.md — how it behaves, written as a file it owns. It sits
     /// between what the app *can* do (actions, resources) and what it is *allowed* to do
     /// (access), because that is where it belongs in the reading.
-    case overview, actions, resources, agent, access
+    case overview, actions, resources, connections, agent, access
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -35,6 +37,8 @@ enum IntegrationDetailTab: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .overview, .actions, .resources:
             return .capabilities
+        case .connections:
+            return .connections
         case .agent:
             return .agent
         case .access:
@@ -46,6 +50,8 @@ enum IntegrationDetailTab: String, CaseIterable, Identifiable, Codable {
         switch appTab {
         case .capabilities:
             self = .actions
+        case .connections:
+            self = .connections
         case .agent:
             self = .agent
         case .access:

@@ -10,10 +10,16 @@ struct SettingsDetailView: View {
             // sit flush beneath it; a shared header here would stack two. Pages it
             // superseded render it too, for the same reason.
             if !rendersOwnHeader {
-                SettingsPageHeader(page: page)
+                SettingsPageHeader(page: page, contentWidth: 812)
                 Divider()
             }
-            pageContent
+            if rendersOwnHeader {
+                pageContent
+            } else {
+                pageContent
+                    .frame(maxWidth: 812)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
         }
         .background(Color(NSColor.windowBackgroundColor))
     }
@@ -52,6 +58,14 @@ struct SettingsDetailView: View {
             AppearanceSettingsPage()
         case .hotkeys:
             HotkeysSettingsPage()
+        case .searchSources:
+            ScrollView {
+                CardSection(title: "Search Directories", systemImage: "folder.fill") {
+                    SearchDirectoriesListView().padding(.vertical, 12)
+                }
+                .frame(maxWidth: 720)
+                .padding(24)
+            }
         case .dataStorage:
             DataStorageSettingsPage()
         case .updates:
@@ -68,16 +82,17 @@ struct SettingsDetailView: View {
 
 struct SettingsPageHeader: View {
     let page: SettingsPage
+    var contentWidth: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(page.color.gradient)
+                    .fill(Color.accentColor.opacity(0.12))
                     .frame(width: 38, height: 38)
                 Image(systemName: page.icon)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.accentColor)
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -92,7 +107,9 @@ struct SettingsPageHeader: View {
             Spacer()
         }
         .padding(.horizontal, 28)
-        .padding(.vertical, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: contentWidth ?? .infinity)
+        .frame(maxWidth: .infinity)
         .background(Color(NSColor.controlBackgroundColor))
     }
 }
@@ -117,4 +134,9 @@ struct SettingsPlaceholderPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
+
+
+extension EnvironmentValues {
+    @Entry var usesSettingsCards = false
 }

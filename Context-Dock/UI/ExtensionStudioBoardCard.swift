@@ -665,7 +665,7 @@ final class ExtensionStudioModel: ObservableObject {
 // MARK: - Unified In-Sheet Studio View (`680 × 440`)
 
 struct ExtensionStudioBoardCard: View {
-    @ObservedObject var prompt: AppChatPromptModel
+    var prompt: AppChatPromptModel?
     @ObservedObject var studio = ExtensionStudioModel.shared
     @ObservedObject private var pluginCreator = ExtensionStudioModel.shared.pluginCreator
     @ObservedObject private var notchPins = NotchPinStore.shared
@@ -682,6 +682,16 @@ struct ExtensionStudioBoardCard: View {
     @State private var isImportingRaycast: Bool = false
 
     var onCloseOverride: (() -> Void)? = nil
+    @State private var windowQuery = ""
+
+    private var isWindowHosted: Bool { prompt == nil }
+
+    private func generateFromWindow() {
+        let request = windowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty, !studio.isGeneratingAI else { return }
+        windowQuery = ""
+        Task { await studio.generateWithAI(prompt: request) }
+    }
 
     private var activeAppBundleID: String {
         if !studio.targetBundleID.isEmpty { return studio.targetBundleID }
@@ -707,6 +717,21 @@ struct ExtensionStudioBoardCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if isWindowHosted {
+                HStack(spacing: 12) {
+                    Picker("Extension type", selection: $studio.target) {
+                        ForEach(ExtensionStudioTarget.allCases) { target in
+                            Text(target.title).tag(target)
+                        }
+                    }
+                    TextField("Describe what to build", text: $windowQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(generateFromWindow)
+                    Button("Generate", action: generateFromWindow)
+                        .disabled(studio.isGeneratingAI || windowQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(14)
+            }
             // Split Two-Column Body: Left = Authoring Form, Right = Live Preview / Notch Pins / Dry Run
             // (Mode switching lives in the unified top bar right-end dropdown & `→` on empty input.)
             HStack(alignment: .top, spacing: 0) {
@@ -720,7 +745,7 @@ struct ExtensionStudioBoardCard: View {
 
             studioFooter
         }
-        .frame(width: 680, height: 440, alignment: .topLeading)
+        .frame(width: isWindowHosted ? nil : 680, height: isWindowHosted ? nil : 440, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .background {
             if sharesOneCard {
@@ -739,6 +764,7 @@ struct ExtensionStudioBoardCard: View {
             }
         }
         .onAppear {
+            guard let prompt else { return }
             syncHeaderBar()
             ScopedListKeyBridge.shared.stepHeaderMode = { delta in
                 let all = ExtensionStudioTarget.allCases
@@ -774,6 +800,7 @@ struct ExtensionStudioBoardCard: View {
         .onChange(of: studio.target) { _, _ in syncHeaderBar() }
         .onChange(of: studio.isGeneratingAI) { _, _ in syncHeaderBar() }
         .onDisappear {
+            guard !isWindowHosted else { return }
             ScopedListKeyBridge.shared.run = nil
             ScopedListKeyBridge.shared.stepHeaderMode = nil
             ExtensionHeaderBarState.shared.reset(ifMatching: "studio")
@@ -781,6 +808,7 @@ struct ExtensionStudioBoardCard: View {
     }
 
     private func syncHeaderBar() {
+        guard let prompt else { return }
         ExtensionHeaderBarState.shared.update(
             id: "studio",
             title: "Create Extension",
@@ -1146,7 +1174,7 @@ struct ExtensionStudioBoardCard: View {
                             if let p = v3Registry.pack(id: packID),
                                let cmd = p.metadata.commands?.first(where: { $0.id == cmdID })
                             {
-                                prompt.scopeIntoV3Command(
+                                prompt?.scopeIntoV3Command(
                                     DoraxBoundCommand(pack: p, command: cmd, sectionTitle: p.name, isContextual: false))
                             }
                         })
@@ -1413,7 +1441,7 @@ struct ExtensionStudioBoardCard: View {
                         if let onCloseOverride {
                             onCloseOverride()
                         } else {
-                            _ = prompt.leaveScopeForGlobal()
+                            _ = prompt?.leaveScopeForGlobal()
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -1430,7 +1458,7 @@ struct ExtensionStudioBoardCard: View {
 
                 Spacer()
 
-                if !prompt.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let prompt, !prompt.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     BoardFooter.pill {
                         Button {
                             let req = prompt.query

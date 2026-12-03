@@ -48,7 +48,7 @@ actor MCPClient {
 
     // MARK: - Lifecycle
 
-    func connect() async throws {
+    func connect(discoverTools: Bool = true) async throws {
         guard !connected else { return }
         let proc = Process()
         // Resolve via login shell so PATH-based commands (npx, uvx, node) resolve.
@@ -95,13 +95,17 @@ actor MCPClient {
         connected = true
 
         // list tools
-        await refreshTools()
+        if discoverTools { await refreshTools() }
     }
 
     func refreshTools() async {
-        guard let result = try? await request(method: "tools/list", params: [:]) as? [String: Any],
+        _ = try? await discoverToolCount()
+    }
+
+    func discoverToolCount() async throws -> Int {
+        guard let result = try await request(method: "tools/list", params: [:]) as? [String: Any],
             let list = result["tools"] as? [[String: Any]]
-        else { return }
+        else { throw MCPClientError.rpcError("Invalid tools/list response") }
         tools = list.compactMap { entry in
             guard let name = entry["name"] as? String else { return nil }
             return MCPTool(
@@ -109,6 +113,7 @@ actor MCPClient {
                 description: (entry["description"] as? String) ?? "",
                 inputSchema: (entry["inputSchema"] as? [String: Any]) ?? [:])
         }
+        return tools.count
     }
 
     func callTool(name: String, arguments: [String: Any]) async throws -> String {

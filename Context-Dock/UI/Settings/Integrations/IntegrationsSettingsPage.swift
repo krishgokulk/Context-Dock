@@ -96,6 +96,11 @@ struct IntegrationsSettingsPage: View {
             guard let newValue else { return }
             apply(newValue)
         }
+        .onChange(of: selection.scope) { _, scope in
+            if scope == .global && selection.tab == .connections {
+                selection.tab = .overview
+            }
+        }
         .onChange(of: selection.selectedAppID) { _, _ in
             showBrowserInNarrowLayout = false
         }

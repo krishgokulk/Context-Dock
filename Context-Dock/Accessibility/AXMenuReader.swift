@@ -504,7 +504,10 @@ final class AXMenuReader {
 
     private func scriptedMenuWalkFinished(pid: pid_t, output: String?, error: String?) {
         scriptedWalks[pid] = nil
-        let items = output.map { scriptedMenuItems(fromOutput: $0, pid: pid) } ?? []
+        let bundleIdentifier = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        let items = output.map {
+            scriptedMenuItems(fromOutput: $0, pid: pid, bundleIdentifier: bundleIdentifier)
+        } ?? []
         scriptedMenus[pid] = ScriptedEntry(
             items: items, error: items.isEmpty ? (error ?? "empty result") : error, date: Date())
         guard !items.isEmpty else { return }
@@ -856,7 +859,11 @@ final class AXMenuReader {
         return runAppleScript(script) ?? runOsaScriptProcess(script)
     }
 
-    private func scriptedMenuItems(fromOutput raw: String, pid: pid_t) -> [AXMenuItem] {
+    private func scriptedMenuItems(
+        fromOutput raw: String,
+        pid: pid_t,
+        bundleIdentifier: String?
+    ) -> [AXMenuItem] {
         let appElement = AXUIElementCreateApplication(pid)
         return raw
             .components(separatedBy: .newlines)
@@ -871,6 +878,13 @@ final class AXMenuReader {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
                 guard let title = path.last, !title.isEmpty else { return nil }
+                if let topMenu = path.first,
+                   path.count > 1,
+                   Self.shouldSkipRecursion(menuTitle: topMenu, bundleIdentifier: bundleIdentifier),
+                   !BrowserStableMenuCommand.isStable(title: title)
+                {
+                    return nil
+                }
                 let enabled = (parts.count > 1 ? Int(parts[1]) : 1) != 0
                 return AXMenuItem(
                     title: title,

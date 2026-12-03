@@ -683,6 +683,7 @@ private struct GeneralSlider: View {
 }
 
 struct CardSection<Content: View>: View {
+    @Environment(\.usesSettingsCards) private var usesSettingsCards
     let title: String
     let systemImage: String
     @ViewBuilder let content: () -> Content
@@ -702,15 +703,25 @@ struct CardSection<Content: View>: View {
             }
             .padding(.leading, 4)
 
-            // Content card
-            VStack(alignment: .leading, spacing: 0) {
-                content()
+            if usesSettingsCards {
+                cardBody
+                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(.quaternary, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+            } else {
+                cardBody.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var cardBody: some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
     }
 }
 
@@ -887,6 +898,9 @@ struct SearchDirectoryRow: View {
 // MARK: - AI Provider Settings Tab
 struct AIProviderSettingsView: View {
     @ObservedObject var settings = AppSettings.shared
+    @State private var inspectedProvider: AIProvider?
+    private var providerInDetail: AIProvider { inspectedProvider ?? settings.selectedAIProvider }
+
     @State private var isFetchingModels = false
     @State private var fetchedOllamaModels: [OllamaModel] = []
     @State private var isDiscoveringCompatibleModels = false
@@ -958,11 +972,18 @@ struct AIProviderSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                globalContextPromptSection
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Default provider").font(.headline)
+                        Text(settings.selectedAIProvider.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
 
                 // Provider Selection
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Select Provider")
+                    Text("Browse Providers")
                         .font(.headline)
 
                     ForEach(AIProviderSupportTier.allCases) { tier in
@@ -979,13 +1000,13 @@ struct AIProviderSettingsView: View {
                                 ForEach(tierProviders) { provider in
                                 AIProviderRow(
                                     provider: provider,
-                                    isSelected: settings.selectedAIProvider == provider,
+                                    isSelected: providerInDetail == provider,
                                     isConfigured: settings.isProviderConfigured(provider)
                                 ) {
                                     // A short cross-fade, not a spring: the spring re-laid out
                                     // the whole configuration panel below and read as a flicker.
                                     withAnimation(.easeInOut(duration: 0.15)) {
-                                        settings.selectedAIProvider = provider
+                                        inspectedProvider = provider
                                     }
                                 }
                                 }
@@ -999,12 +1020,18 @@ struct AIProviderSettingsView: View {
                 // Configuration Section
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Text("Configuration")
+                        Text(providerInDetail.displayName)
                             .font(.headline)
 
                         Spacer()
 
-                        if settings.isProviderConfigured(settings.selectedAIProvider) {
+                        if providerInDetail != settings.selectedAIProvider {
+                            Button("Set as Default") {
+                                settings.selectedAIProvider = providerInDetail
+                            }
+                        }
+
+                        if settings.isProviderConfigured(providerInDetail) {
                             Label("Configured", systemImage: "checkmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.green)
@@ -1018,9 +1045,11 @@ struct AIProviderSettingsView: View {
 
                 // Directly under the provider it describes. Usage was only reachable from a
                 // dock scope, which is not where anyone decides which provider to use.
-                ProviderUsagePanel(provider: settings.selectedAIProvider)
+                ProviderUsagePanel(provider: providerInDetail)
 
                 Divider()
+
+                globalContextPromptSection
 
                 privacySection
             }
@@ -1047,7 +1076,7 @@ struct AIProviderSettingsView: View {
     
     @ViewBuilder
     private var providerConfigurationView: some View {
-        switch settings.selectedAIProvider {
+        switch providerInDetail {
         case .onDevice:
             onDeviceConfigView
         case .openAI:
@@ -7420,240 +7449,6 @@ struct AppShortcutEditSheet: View {
             ]
         }
     }
-}
-
-// MARK: - Permissions Settings Tab
-struct PermissionsSettingsView: View {
-    @State private var hasAccessibilityPermission = false
-    @State private var isTestingAutomation = false
-    @State private var automationTestMessage: String? = nil
-    
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // Settings ▸ Privacy (B4, #37): what leaves the Mac, before the permissions.
-                PrivacyOverviewSection()
-                permissionHero
-                permissionCapabilityGrid
-
-                Form {
-                    SystemPermissionsSection()
-                }
-                .formStyle(.grouped)
-                .frame(maxWidth: .infinity)
-            }
-            .padding(30)
-        }
-        .onAppear {
-            checkPermissions()
-        }
-    }
-
-    private var permissionHero: some View {
-        HStack(alignment: .top, spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill((hasAccessibilityPermission ? Color.green : Color.orange).opacity(0.16))
-                    .frame(width: 72, height: 72)
-                Image(systemName: hasAccessibilityPermission ? "checkmark.shield.fill" : "lock.shield.fill")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(hasAccessibilityPermission ? .green : .orange)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(hasAccessibilityPermission ? "Core permissions are ready" : "Core permission needed")
-                        .font(.title3.bold())
-                    statusPill(hasAccessibilityPermission ? "Authorized" : "Action required", color: hasAccessibilityPermission ? .green : .orange)
-                }
-                Text("Context-Dock is more than a launcher. It reads frontmost-app context, menu caches, selected text/files, app data, and safe automation routes so General Chat, App Chat, and Selection Scope can act with the correct boundary.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                HStack(spacing: 10) {
-                    Button("Open System Settings") { openAccessibilitySettings() }
-                        .buttonStyle(.borderedProminent)
-                    Button("Check Again") { checkPermissions() }
-                        .buttonStyle(.bordered)
-                    Text("Spotlight and Raycast mostly launch or search. Context-Dock needs explicit macOS grants because it can understand and act inside apps.")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-        }
-        .padding(18)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06))
-        )
-    }
-
-    private var permissionCapabilityGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
-            permissionCapabilityCard(
-                icon: "accessibility",
-                title: "Accessibility",
-                detail: "Hotkey launch, frontmost app identity, selected text/files, menu cache, and menu-click actions.",
-                color: hasAccessibilityPermission ? .green : .orange
-            )
-            permissionCapabilityCard(
-                icon: "rectangle.inset.filled.and.person.filled",
-                title: "Screen context",
-                detail: "Window previews and visual grounding when an app has no API, MCP, CLI, or adapter route.",
-                color: .blue
-            )
-            permissionCapabilityCard(
-                icon: "calendar.badge.clock",
-                title: "Apple data",
-                detail: "Calendar, Reminders, Contacts, Photos, Notes, Mail, and Messages answers through native stores where possible.",
-                color: .purple
-            )
-            permissionCapabilityCard(
-                icon: "applescript",
-                title: "Automation",
-                detail: "Approved AppleScript/menu actions for app-scoped workflows. Write/send/move actions still require approval.",
-                color: .teal
-            )
-        }
-    }
-
-    private func permissionCapabilityCard(icon: String, title: String, detail: String, color: Color) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(color)
-                .frame(width: 34, height: 34)
-                .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(detail)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.05))
-        )
-    }
-
-    private func statusPill(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.14), in: Capsule())
-    }
-    
-    func checkPermissions() {
-        hasAccessibilityPermission = AXIsProcessTrusted()
-    }
-    
-    func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-    
-    func triggerAutomationPrompt() {
-        isTestingAutomation = true
-        automationTestMessage = nil
-
-        func run(script: String) -> String? {
-            if let appleScript = NSAppleScript(source: script) {
-                var error: NSDictionary?
-                _ = appleScript.executeSerialized(error: &error)
-                if let error {
-                    return "AppleScript error: \(error)"
-                } else {
-                    return nil
-                }
-            } else {
-                return "Failed to create AppleScript"
-            }
-        }
-
-        func launch(appName: String) {
-            NSWorkspace.shared.launchApplication(appName)
-        }
-
-        func containsMinus600(_ message: String) -> Bool {
-            return message.contains("-600") || message.localizedCaseInsensitiveContains("Application isn’t running") || message.localizedCaseInsensitiveContains("Application isn't running")
-        }
-
-        Task.detached(priority: .utility) {
-            // 1) Try System Events first (commonly available)
-            let systemEventsScript = """
-            tell application \"System Events\"
-                count of processes
-            end tell
-            """
-
-            let result: String
-            if let sysErr = run(script: systemEventsScript) {
-                // 2) Try Shortcuts: launch, wait, then ask for list of shortcuts
-                launch(appName: "Shortcuts")
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                let shortcutsScript = """
-                tell application \"Shortcuts\"
-                    get name of every shortcut
-                end tell
-                """
-                if let scErr = run(script: shortcutsScript) {
-                    if containsMinus600(scErr) {
-                        try? await Task.sleep(nanoseconds: 700_000_000)
-                        if let scErrRetry = run(script: shortcutsScript) {
-                            // 3) Fallback: Terminal launch + no-op, with retry on -600
-                            launch(appName: "Terminal")
-                            try? await Task.sleep(nanoseconds: 700_000_000)
-                            let terminalScript = """
-                            tell application \"Terminal\"
-                                do script \"echo automation-test\"
-                            end tell
-                            """
-                            if let termErr = run(script: terminalScript) {
-                                if containsMinus600(termErr) {
-                                    try? await Task.sleep(nanoseconds: 700_000_000)
-                                    if let termErrRetry = run(script: terminalScript) {
-                                        result = termErrRetry
-                                    } else {
-                                        result = "Automation request sent to Terminal. If prompted, approve access and then check System Settings > Privacy & Security > Automation."
-                                    }
-                                } else {
-                                    result = termErr
-                                }
-                            } else {
-                                result = "Automation request sent to Terminal. If prompted, approve access and then check System Settings > Privacy & Security > Automation."
-                            }
-                        } else {
-                            result = "Automation request sent to Shortcuts. If prompted, approve access and then check System Settings > Privacy & Security > Automation."
-                        }
-                    } else {
-                        result = scErr
-                    }
-                } else {
-                    result = "Automation request sent to Shortcuts. If prompted, approve access and then check System Settings > Privacy & Security > Automation."
-                }
-            } else {
-                result = "Automation request sent to System Events. If prompted, approve access and then check System Settings > Privacy & Security > Automation."
-            }
-
-            let finalResult = result
-            await MainActor.run {
-                automationTestMessage = finalResult
-                isTestingAutomation = false
-            }
-        }
-    }
-    
 }
 
 // MARK: - Shortcut Picker View

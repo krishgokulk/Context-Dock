@@ -654,7 +654,7 @@ struct GeneralChatWindowView: View {
                         case .chat: chatPane
                         case .work: workPane
                         case .dashboard: DashboardPane()
-                        case .creator: PluginCreatorPane()
+                        case .creator: WindowExtensionCreator()
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1903,5 +1903,36 @@ private struct EmbeddedPreviewPanel: View {
                 session.items = items
                 session.index = max(0, items.count - 1)
             }
+    }
+}
+
+/// Full-window host for the same Studio used by Global Context. Explicit legacy
+/// edit requests still open the manifest editor.
+private struct WindowExtensionCreator: View {
+    @ObservedObject private var chrome = GeneralChatWindowChromeState.shared
+    @State private var showsManifest = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button(showsManifest ? "Show Extension Studio" : "Advanced Manifest Editor") {
+                    showsManifest.toggle()
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            if showsManifest {
+                PluginCreatorPane()
+            } else {
+                ExtensionStudioBoardCard(prompt: nil, onCloseOverride: { chrome.mode = .chat })
+            }
+        }
+        .onAppear {
+            if chrome.creatorOpens != nil { showsManifest = true }
+        }
+        .onChange(of: chrome.creatorOpens?.id) { _, id in
+            if id != nil { showsManifest = true }
+        }
     }
 }

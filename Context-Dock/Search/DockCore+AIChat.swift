@@ -4842,11 +4842,12 @@ extension DockCore {
             // Access, and reporting "no visits" for a missing permission is a lie the user
             // has no way to diagnose.
             let safariDB = NSHomeDirectory() + "/Library/Safari/History.db"
-            if !FileManager.default.isReadableFile(atPath: safariDB) {
+            let safariBookmarks = NSHomeDirectory() + "/Library/Safari/Bookmarks.plist"
+            if !FullDiskAccessCheck.isReadable(path: wantsBookmarks ? safariBookmarks : safariDB) {
                 var reply =
-                    "I can't read Safari's history database — that needs Full Disk Access "
-                    + "for Context-Dock in System Settings → Privacy & Security."
-                if let menuFallback = AppScopedChatService.browserHistoryFacts(
+                    "I can't read Safari's \(wantsBookmarks ? "bookmarks" : "history database") — that needs Full Disk Access "
+                    + "for Context-Dock in Settings → Privacy (or System Settings → Privacy & Security)."
+                if !wantsBookmarks, let menuFallback = AppScopedChatService.browserHistoryFacts(
                     bundleID: "com.apple.Safari", appName: "Safari")
                 {
                     reply += "\n\nFrom Safari's own History menu I can still see:\n\n"

@@ -56,6 +56,8 @@ enum IntegrationAddAction: String, CaseIterable, Equatable, Identifiable {
         switch (scope, tab) {
         case (.apps, .actions):
             return [.addAction, .importIntegration]
+        case (.apps, .connections):
+            return [.addMCPServer, .connectAPI]
         case (.apps, .resources):
             return [.addSkill, .addCLITool, .addMCPServer, .connectAPI, .linkShortcut]
         case (.apps, _):

@@ -85,6 +85,13 @@ final class SafariLinkResolver {
         return out
     }
 
+    nonisolated func forceWarm() {
+        lock.lock()
+        loadStartedAt = .distantPast
+        lock.unlock()
+        warmIfNeeded(maxAge: 0)
+    }
+
     nonisolated func warmIfNeeded(maxAge: TimeInterval = 300) {
         lock.lock()
         let shouldLoad = !isLoading && Date().timeIntervalSince(loadStartedAt) > maxAge

@@ -3,105 +3,117 @@ import SwiftUI
 
 struct HotkeysSettingsPage: View {
     @ObservedObject private var settings = AppSettings.shared
+    @State private var query = ""
+
+    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func matches(_ label: String) -> Bool {
+        searchTerm.isEmpty || label.localizedCaseInsensitiveContains(searchTerm)
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                CardSection(title: "Launch Shortcut", systemImage: "bolt.fill") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
-                            Text("⌘⌘")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.teal)
-                                .frame(width: 38, height: 30)
-                                .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Double-press Command (⌘⌘)")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text("Primary launch trigger. Summons Context-Dock at your chosen presentation (Centre of Display or Bottom Dock, configured in Appearance).")
+            VStack(spacing: 16) {
+                TextField("Find a shortcut by action", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                if matches("Launch Shortcut Double-press Command Option") {
+                    CardSection(title: "Launch Shortcut", systemImage: "bolt.fill") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 12) {
+                                Text("⌘⌘")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(.teal)
+                                    .frame(width: 38, height: 30)
+                                    .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Double-press Command (⌘⌘)")
+                                        .font(.system(size: 13, weight: .semibold))
+                                    Text("Primary launch trigger. Summons Context-Dock at your chosen presentation (Centre of Display or Bottom Dock, configured in Appearance).")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Toggle("Double-press Command", isOn: Binding(
+                                    get: { settings.useDoubleCommandGlobalContext },
+                                    set: {
+                                        settings.useDoubleCommandGlobalContext = $0
+                                        NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                                    }
+                                ))
+                                .labelsHidden()
+                            }
+                            .padding(.top, 8)
+
+                            HStack(spacing: 12) {
+                                Color.clear.frame(width: 38, height: 1)
+                                Text("or record a custom launch key")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Toggle("Double-press Command", isOn: Binding(
-                                get: { settings.useDoubleCommandGlobalContext },
-                                set: {
-                                    settings.useDoubleCommandGlobalContext = $0
+                                Spacer()
+                                HotkeyRecorderControl(
+                                    displayString: settings.globalContextHotkeyDisplayString,
+                                    onClear: {
+                                        settings.globalContextHotkeyKeyCode = 0
+                                        settings.globalContextHotkeyModifiers = 0
+                                        NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                                    }
+                                ) { keyCode, modifiers in
+                                    settings.globalContextHotkeyKeyCode = keyCode
+                                    settings.globalContextHotkeyModifiers = modifiers
                                     NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
                                 }
-                            ))
-                            .labelsHidden()
-                        }
-                        .padding(.top, 8)
-
-                        HStack(spacing: 12) {
-                            Color.clear.frame(width: 38, height: 1)
-                            Text("or record a custom launch key")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            HotkeyRecorderControl(
-                                displayString: settings.globalContextHotkeyDisplayString,
-                                onClear: {
-                                    settings.globalContextHotkeyKeyCode = 0
-                                    settings.globalContextHotkeyModifiers = 0
-                                    NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
-                                }
-                            ) { keyCode, modifiers in
-                                settings.globalContextHotkeyKeyCode = keyCode
-                                settings.globalContextHotkeyModifiers = modifiers
-                                NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
                             }
-                        }
-                        .padding(.bottom, 6)
+                            .padding(.bottom, 6)
 
-                        Divider()
+                            Divider()
 
-                        HStack(spacing: 12) {
-                            Text("⌥⌥")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 38, height: 30)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Alternative: Double-press Option (⌥⌥)")
-                                    .font(.system(size: 13, weight: .medium))
-                                Text("Optional secondary trigger to directly pop the centre screen spotlight search.")
-                                    .font(.caption)
+                            HStack(spacing: 12) {
+                                Text("⌥⌥")
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { settings.useDoubleOptionLaunch },
-                                set: {
-                                    settings.useDoubleOptionLaunch = $0
-                                    NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                                    .frame(width: 38, height: 30)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Alternative: Double-press Option (⌥⌥)")
+                                        .font(.system(size: 13, weight: .medium))
+                                    Text("Optional secondary trigger to directly pop the centre screen spotlight search.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                            ))
-                            .labelsHidden()
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { settings.useDoubleOptionLaunch },
+                                    set: {
+                                        settings.useDoubleOptionLaunch = $0
+                                        NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                                    }
+                                ))
+                                .labelsHidden()
+                            }
+                            .padding(.vertical, 6)
                         }
-                        .padding(.vertical, 6)
                     }
                 }
 
                 CardSection(title: "Custom Shortcuts", systemImage: "keyboard") {
                     VStack(spacing: 0) {
-                        ClipboardHotkeyRecorderRow(
-                            icon: "doc.on.clipboard", iconColor: .orange,
-                            title: "Clipboard Scope",
-                            subtitle: "Open clipboard history as a chat-ready scope from anywhere",
-                            displayString: settings.clipboardScopeHotkeyDisplayString,
-                            onClear: {
-                                settings.clipboardScopeHotkeyKeyCode = 0
-                                settings.clipboardScopeHotkeyModifiers = 0
+                        if matches("Clipboard Scope") {
+                            ClipboardHotkeyRecorderRow(
+                                icon: "doc.on.clipboard", iconColor: .orange,
+                                title: "Clipboard Scope",
+                                subtitle: "Open clipboard history as a chat-ready scope from anywhere",
+                                displayString: settings.clipboardScopeHotkeyDisplayString,
+                                onClear: {
+                                    settings.clipboardScopeHotkeyKeyCode = 0
+                                    settings.clipboardScopeHotkeyModifiers = 0
+                                    NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                                }
+                            ) { kc, mod in
+                                settings.clipboardScopeHotkeyKeyCode = kc
+                                settings.clipboardScopeHotkeyModifiers = mod
                                 NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
                             }
-                        ) { kc, mod in
-                            settings.clipboardScopeHotkeyKeyCode = kc
-                            settings.clipboardScopeHotkeyModifiers = mod
-                            NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
                         }
-                        Divider()
                         captureHotkeyRow(
                             icon: "bubble.left.and.bubble.right.fill", color: .pink,
                             title: "App Pet",
@@ -116,7 +128,6 @@ struct HotkeysSettingsPage: View {
                                 settings.appChatHotkeyKeyCode = $0
                                 settings.appChatHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "note.text", color: .indigo,
                             title: "Quick Note",
@@ -130,7 +141,6 @@ struct HotkeysSettingsPage: View {
                                 settings.quickNoteHotkeyKeyCode = $0
                                 settings.quickNoteHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "bubble.left.and.text.bubble.right", color: .teal,
                             title: "Chat Window",
@@ -145,7 +155,6 @@ struct HotkeysSettingsPage: View {
                                 settings.chatWindowHotkeyKeyCode = $0
                                 settings.chatWindowHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "text.cursor", color: .green,
                             title: "Selection Scope",
@@ -161,7 +170,6 @@ struct HotkeysSettingsPage: View {
                                 settings.selectionScopeHotkeyKeyCode = $0
                                 settings.selectionScopeHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "text.viewfinder", color: .blue,
                             title: "Capture Text",
@@ -175,7 +183,6 @@ struct HotkeysSettingsPage: View {
                                 settings.captureTextHotkeyKeyCode = $0
                                 settings.captureTextHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "crop", color: .purple,
                             title: "Capture Area",
@@ -189,7 +196,6 @@ struct HotkeysSettingsPage: View {
                                 settings.captureAreaHotkeyKeyCode = $0
                                 settings.captureAreaHotkeyModifiers = $1
                             })
-                        Divider()
                         captureHotkeyRow(
                             icon: "camera.viewfinder", color: .green,
                             title: "Screenshot",
@@ -207,13 +213,15 @@ struct HotkeysSettingsPage: View {
                     .padding(.vertical, 4)
                 }
 
-                CardSection(title: "Capture Save Folder", systemImage: "folder") {
-                    captureSaveFolderRow
+                if matches("Capture Save Folder Screenshot") {
+                    CardSection(title: "Capture Save Folder", systemImage: "folder") {
+                        captureSaveFolderRow
+                    }
                 }
 
                 CardSection(title: "Scope & Navigation", systemImage: "arrow.up.arrow.down") {
                     VStack(spacing: 0) {
-                        let navBindings = DockKeyMap.navigationBindings
+                        let navBindings = DockKeyMap.navigationBindings.filter { matches($0.title) }
                         ForEach(Array(navBindings.enumerated()), id: \.element.id) { index, binding in
                             if index > 0 { Divider() }
                             HotkeysInfoRow(
@@ -226,7 +234,7 @@ struct HotkeysSettingsPage: View {
 
                 CardSection(title: "Dock Key Map (⌘/ in Dock)", systemImage: "command") {
                     VStack(spacing: 0) {
-                        let dockBindings = DockKeyMap.dockBindings
+                        let dockBindings = DockKeyMap.dockBindings.filter { matches($0.title) }
                         ForEach(Array(dockBindings.enumerated()), id: \.element.id) { index, binding in
                             if index > 0 { Divider() }
                             HotkeysInfoRow(
@@ -237,12 +245,15 @@ struct HotkeysSettingsPage: View {
                     }
                 }
 
-                CardSection(title: "Navigation", systemImage: "arrow.up.arrow.down") {
-                    DockNavigationDiagram()
-                        .padding(.vertical, 12)
+                if matches("Navigation") {
+                    CardSection(title: "Navigation", systemImage: "arrow.up.arrow.down") {
+                        DockNavigationDiagram()
+                            .padding(.vertical, 12)
+                    }
                 }
             }
-            .padding(28)
+            .frame(maxWidth: 760)
+            .padding(24)
         }
     }
 
@@ -282,23 +293,26 @@ struct HotkeysSettingsPage: View {
         .padding(.vertical, 6).padding(.horizontal, 4)
     }
 
+    @ViewBuilder
     private func captureHotkeyRow(
         icon: String, color: Color, title: String, subtitle: String, display: String,
         clear: @escaping () -> Void,
         apply: @escaping (UInt32, UInt32) -> Void
     ) -> some View {
-        ClipboardHotkeyRecorderRow(
-            icon: icon, iconColor: color, title: title, subtitle: subtitle,
-            displayString: display,
-            onClear: {
-                clear()
+        if matches(title) {
+            ClipboardHotkeyRecorderRow(
+                icon: icon, iconColor: color, title: title, subtitle: subtitle,
+                displayString: display,
+                onClear: {
+                    clear()
+                    NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+                }
+            ) { keyCode, modifiers in
+                apply(keyCode, modifiers)
                 NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
             }
-        ) { keyCode, modifiers in
-            apply(keyCode, modifiers)
-            NotificationCenter.default.post(name: .hotkeyChanged, object: nil)
+            .padding(.vertical, 4)
         }
-        .padding(.vertical, 4)
     }
 }
 

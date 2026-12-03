@@ -13,15 +13,12 @@ struct AppIntegrationCapabilitiesView: View {
 
     @ObservedObject private var skillStore = SkillStore.shared
     @ObservedObject private var solvedSkillStore = SolvedSkillStore.shared
-    @ObservedObject private var apiStore = APIConnectionStore.shared
-    @ObservedObject private var mcpManager = MCPServerManager.shared
     @ObservedObject private var packageManager = TerminalPackageManager.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
 
     @State private var editingSkill: AdapterSkill?
     @State private var showLiveMenus = false
     @State private var showCLIPicker = false
-    @State private var showUTCPConnect = false
     @State private var isEnriching = false
     @State private var enrichmentStatus: String?
 
@@ -50,13 +47,6 @@ struct AppIntegrationCapabilitiesView: View {
                 appName: summary.appName,
                 bundleId: summary.bundleID,
                 alreadyLinked: Set(summary.cliTools.map(\.id)))
-        }
-        .sheet(isPresented: $showUTCPConnect) {
-            IntegrationAPIConnectSheet(
-                appName: summary.appName,
-                bundleID: summary.bundleID) {
-                showUTCPConnect = false
-            }
         }
     }
 
@@ -154,24 +144,6 @@ struct AppIntegrationCapabilitiesView: View {
                     onDelete: { onRemoveCapability(action) }))
         }
 
-        // 2. Direct UTCP / OpenAPI Connections
-        for connection in summary.apiConnections {
-            let toolLabel = connection.toolCount > 0
-                ? "\(connection.toolCount) direct UTCP endpoint\(connection.toolCount == 1 ? "" : "s")"
-                : "Direct HTTP endpoint"
-            rows.append(
-                UnifiedCapabilityRowItem(
-                    id: "utcp:\(connection.id)",
-                    icon: "link",
-                    tint: connection.status == .connected ? .green : .orange,
-                    title: connection.name,
-                    intent: "\(toolLabel) · \(connection.baseURL)",
-                    triggerText: "Trigger: UTCP / OpenAPI",
-                    safety: .read,
-                    editableAction: nil,
-                    onDelete: { apiStore.disconnect(id: connection.id) }))
-        }
-
         // 3. Linked Shortcuts
         for shortcut in summary.shortcuts {
             rows.append(
@@ -210,23 +182,6 @@ struct AppIntegrationCapabilitiesView: View {
                     }))
         }
 
-        // 5. Linked MCP Servers
-        for server in summary.mcpServers {
-            rows.append(
-                UnifiedCapabilityRowItem(
-                    id: "mcp:\(server.id.uuidString)",
-                    icon: "server.rack",
-                    tint: .orange,
-                    title: server.name,
-                    intent: "Connected tool server (\(server.transport))",
-                    triggerText: "Trigger: \(server.command)",
-                    safety: .read,
-                    editableAction: nil,
-                    onDelete: {
-                        mcpManager.unlink(id: server.id, from: summary.bundleID)
-                    }))
-        }
-
         // 6. Context Readers
         for reader in summary.contextReaders {
             rows.append(
@@ -261,7 +216,7 @@ struct AppIntegrationCapabilitiesView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Capabilities · \(items.count)")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("What DoraX can do in \(summary.appName) — native tools, direct UTCP endpoints, and actions.")
+                    Text("What DoraX can do in \(summary.appName) — native tools and actions.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -304,11 +259,6 @@ struct AppIntegrationCapabilitiesView: View {
                         showCLIPicker = true
                     } label: {
                         Label("💻 Link Installed CLI Tool…", systemImage: "terminal")
-                    }
-                    Button {
-                        showUTCPConnect = true
-                    } label: {
-                        Label("⚡️ Connect UTCP API…", systemImage: "bolt.horizontal")
                     }
                 } label: {
                     Label("Add Capability", systemImage: "plus")
@@ -441,9 +391,9 @@ struct AppIntegrationCapabilitiesView: View {
                             in: Capsule())
                 }
                 Text(item.intent)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(item.triggerText)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
