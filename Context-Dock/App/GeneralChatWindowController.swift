@@ -48,6 +48,7 @@ final class GeneralChatWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        guard !AppDelegate.isHostingTests else { return }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         // Pick up whatever the result sheet has said since this window was last shown —

@@ -65,19 +65,15 @@ struct AdjustableActionReachTests {
             bundleId: "com.microsoft.VSCode", appName: "Code")
         #expect(plan.allowedToolNames.contains("run_adapter_action"))
 
-        AgentToolRegistry.shared.prepareTurnBudget(
-            query: "minimise code app after 2min", provider: .anthropic,
+        let turn = AgentToolRegistry.shared.beginTurn(
+            userText: ["minimise code app after 2min"],
+            query: "minimise code app after 2min",
+            provider: .anthropic,
             allowedToolNames: plan.allowedToolNames)
-        let sent = AgentToolRegistry.shared.schemas(format: .anthropic)
+        defer { AgentToolRegistry.shared.endTurn(turn) }
+        let sent = AgentToolRegistry.shared.schemas(format: .anthropic, turn: turn)
             .map { AIToolBudget.toolName($0) }
         #expect(sent.contains("run_adapter_action"), "sent: \(sent.sorted())")
-
-        // The registry is a singleton and the budget outlives the turn that set it. Left
-        // in place, this test's plan trimmed the tool list every later test in the process
-        // read — ReadingToolEvalTests then failed for want of read_page, in a run where
-        // nothing about reading had changed.
-        AgentToolRegistry.shared.prepareTurnBudget(
-            query: "", provider: .anthropic, allowedToolNames: nil)
     }
 
     /// Asking to minimise is asking the app to DO something. The task plan decides UI

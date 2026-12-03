@@ -76,11 +76,13 @@ enum ScopedTurnRunner {
         try await TurnRecorder.run(provider: provider.rawValue) {
             TurnRecorder.current?.notePromptSections(promptSections)
             ProviderContextUsageStore.shared.startTurn(scope: scope.chatScope, provider: provider)
-            return try await ClaudeCodeChat.$scope.withValue(scope.chatScope) {
-                try await runUntraced(
-                    query: query, systemPrompt: systemPrompt, scope: scope, provider: provider,
-                    apiKey: apiKey, history: history, grantedApps: grantedApps,
-                    imageAttachments: imageAttachments, onStream: onStream, onStatus: onStatus)
+            return try await TurnEffect.$current.withValue(TurnEffect.decide(query)) {
+                try await ClaudeCodeChat.$scope.withValue(scope.chatScope) {
+                    try await runUntraced(
+                        query: query, systemPrompt: systemPrompt, scope: scope, provider: provider,
+                        apiKey: apiKey, history: history, grantedApps: grantedApps,
+                        imageAttachments: imageAttachments, onStream: onStream, onStatus: onStatus)
+                }
             }
         }
     }
@@ -176,27 +178,39 @@ enum ScopedTurnRunner {
         if !pageAnswerOnly, !Task.isCancelled,
             let call = ChatAnswerSanitizer.terminalCall(in: text)
         {
-            log.notice("recovering a terminal call written as text")
-            recorder?.noteVerifier("prose_terminal_call")
-            let (ok, output, _) = await executor(call.command, call.purpose, false)
-            executed.append(.init(command: call.command, output: output, success: ok))
-            if ok {
-                onStatus?("Reading the command output…")
-                let followUp = try await AIProviderService.shared.sendMessage(
-                    "Command output of `\(call.command)`:\n\n\(output.prefix(6_000))\n\n"
-                        + "Answer the original question from this output, in plain language: "
-                        + query,
-                    context: scope.userContext,
-                    provider: provider,
-                    apiKey: apiKey,
-                    conversationHistory: history,
-                    surfaceScoped: true)
-                // One recovery round: a second directive here is stripped, not chased.
-                text = ChatAnswerSanitizer.clean(followUp)
+            let blocksWrites = TurnEffect.decide(query) == .read
+                || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+            if blocksWrites,
+               AgentToolRegistry.shared.effect(
+                of: "run_command", arguments: ["command": call.command]
+               ).changesSomething
+            {
+                text = (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+                    ? AgentToolRegistry.surfaceReadsOnlyRefusal
+                    : AgentToolRegistry.questionTurnRefusal
             } else {
-                let said = ChatAnswerSanitizer.clean(text)
-                let reason = "`\(call.command)` didn't run — \(output.isEmpty ? "no reason given" : output)"
-                text = said.isEmpty ? reason : said + "\n\n" + reason
+                log.notice("recovering a terminal call written as text")
+                recorder?.noteVerifier("prose_terminal_call")
+                let (ok, output, _) = await executor(call.command, call.purpose, false)
+                executed.append(.init(command: call.command, output: output, success: ok))
+                if ok {
+                    onStatus?("Reading the command output…")
+                    let followUp = try await AIProviderService.shared.sendMessage(
+                        "Command output of `\(call.command)`:\n\n\(output.prefix(6_000))\n\n"
+                            + "Answer the original question from this output, in plain language: "
+                            + query,
+                        context: scope.userContext,
+                        provider: provider,
+                        apiKey: apiKey,
+                        conversationHistory: history,
+                        surfaceScoped: true)
+                    // One recovery round: a second directive here is stripped, not chased.
+                    text = ChatAnswerSanitizer.clean(followUp)
+                } else {
+                    let said = ChatAnswerSanitizer.clean(text)
+                    let reason = "`\(call.command)` didn't run — \(output.isEmpty ? "no reason given" : output)"
+                    text = said.isEmpty ? reason : said + "\n\n" + reason
+                }
             }
         }
 
@@ -216,30 +230,38 @@ enum ScopedTurnRunner {
                 return nil
             }()
             if let capCall, !capCall.id.isEmpty {
-                log.notice("recovering a capability call written as text: \(capCall.id, privacy: .public)")
-                recorder?.noteVerifier("prose_capability_call")
-                onStatus?("Running \(capCall.id)…")
-                var input: [String: String] = [:]
-                for (key, value) in capCall.arguments where key != "capability_id" {
-                    input[key] = String(describing: value)
-                }
-                let authorisation: AIConversationScope
-                if !scope.bundleId.isEmpty {
-                    authorisation = .contextDock(bundleID: scope.bundleId, appName: scope.appName)
+                let blocksWrites = TurnEffect.decide(query) == .read
+                    || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+                if blocksWrites, AgentToolRegistry.capabilityEffect(id: capCall.id).changesSomething {
+                    text = (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+                        ? AgentToolRegistry.surfaceReadsOnlyRefusal
+                        : AgentToolRegistry.questionTurnRefusal
                 } else {
-                    authorisation = .general
+                    log.notice("recovering a capability call written as text: \(capCall.id, privacy: .public)")
+                    recorder?.noteVerifier("prose_capability_call")
+                    onStatus?("Running \(capCall.id)…")
+                    var input: [String: String] = [:]
+                    for (key, value) in capCall.arguments where key != "capability_id" {
+                        input[key] = String(describing: value)
+                    }
+                    let authorisation: AIConversationScope
+                    if !scope.bundleId.isEmpty {
+                        authorisation = .contextDock(bundleID: scope.bundleId, appName: scope.appName)
+                    } else {
+                        authorisation = .general
+                    }
+                    let outcome = await ChatCapabilityCallRecovery.run(
+                        capabilityID: capCall.id, arguments: input, query: query,
+                        context: scope.userContext, scope: authorisation, chatScope: scope.chatScope)
+                    text = outcome.text
+                    if outcome.succeeded {
+                        executed.append(.init(command: capCall.id, output: outcome.output, success: true))
+                    }
+                    ChatConsoleLog.shared.append(
+                        .tool, title: capCall.id,
+                        output: outcome.output.isEmpty ? "(no output)" : outcome.output,
+                        success: outcome.succeeded, scope: scope.chatScope)
                 }
-                let outcome = await ChatCapabilityCallRecovery.run(
-                    capabilityID: capCall.id, arguments: input, query: query,
-                    context: scope.userContext, scope: authorisation, chatScope: scope.chatScope)
-                text = outcome.text
-                if outcome.succeeded {
-                    executed.append(.init(command: capCall.id, output: outcome.output, success: true))
-                }
-                ChatConsoleLog.shared.append(
-                    .tool, title: capCall.id,
-                    output: outcome.output.isEmpty ? "(no output)" : outcome.output,
-                    success: outcome.succeeded, scope: scope.chatScope)
             }
         }
 

@@ -433,6 +433,17 @@ final class AgentToolRegistry {
     /// Turns in the order they started, so finished ones are evicted without needing every
     /// loop exit path to remember to close its turn.
     private var turnOrder: [AgentTurnToken] = []
+    /// Per-turn planning, surface, and read/write effect state (#504). Keyed by turn so
+    /// concurrent conversations never overwrite one another's query, provider, or gate state.
+    struct TurnState: Sendable {
+        var query: String = ""
+        var provider: AIProvider? = nil
+        var allowedToolNames: Set<String>? = nil
+        var surfaceReadsOnly: Bool = false
+        var effect: TurnEffect = .write
+        var isLiveCLI: Bool = false
+    }
+    private var stateByTurn: [AgentTurnToken: TurnState] = [:]
     /// Readings taken this turn by a typed verifier, in the order they were taken.
     private var settledByTurn: [AgentTurnToken: [String]] = [:]
 
@@ -472,9 +483,34 @@ final class AgentToolRegistry {
     ///   - startsUntrusted: the prompt already carries text other people wrote (the same chats).
     func beginTurn(
         userText: [String] = [], promptBlocks: [String] = [], startsPrivate: Bool = false,
-        startsUntrusted: Bool = false
+        startsUntrusted: Bool = false,
+        query: String = "",
+        provider: AIProvider? = nil,
+        allowedToolNames: Set<String>? = nil,
+        surfaceReadsOnly: Bool = false,
+        effect: TurnEffect? = nil,
+        isLiveCLI: Bool = false
     ) -> AgentTurnToken {
         let token = AgentTurnToken()
+        let effectInput = userText.last(where: {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) ?? query
+        let resolvedEffect = effect ?? TurnEffect.current ?? TurnEffect.decide(effectInput)
+        stateByTurn[token] = TurnState(
+            query: query,
+            provider: provider,
+            allowedToolNames: allowedToolNames,
+            surfaceReadsOnly: surfaceReadsOnly,
+            effect: resolvedEffect,
+            isLiveCLI: isLiveCLI)
+        if provider != nil || allowedToolNames != nil || surfaceReadsOnly {
+            DoraXTurnLog.record(
+                "turn prepared — provider=\(provider?.rawValue ?? "default") "
+                + "nativeTools=\(provider?.supportsNativeTools ?? true) "
+                + "effect=\(resolvedEffect.rawValue) "
+                + "readsOnly=\(surfaceReadsOnly) "
+                + "allowed=\(allowedToolNames.map { $0.sorted().joined(separator: ",") } ?? "all")")
+        }
         callsByTurn[token] = [:]
         settledByTurn[token] = []
         taint.begin(
@@ -482,12 +518,29 @@ final class AgentToolRegistry {
             startsUntrusted: startsUntrusted)
         turnOrder.append(token)
         while turnOrder.count > maxLiveTurns {
-            let evicted = turnOrder.removeFirst()
+            // Live CLI turns are never evicted so a long CLI turn isn't refused partway
+            // through when follow-up passes or replays open new turns (#504).
+            guard let evictIndex = turnOrder.firstIndex(where: { stateByTurn[$0]?.isLiveCLI != true })
+            else { break }
+            let evicted = turnOrder.remove(at: evictIndex)
+            stateByTurn.removeValue(forKey: evicted)
             callsByTurn.removeValue(forKey: evicted)
             settledByTurn.removeValue(forKey: evicted)
             taint.end(evicted)
         }
         return token
+    }
+
+    /// Marks whether an already-open turn is actively running a CLI process so eviction skips it.
+    func markLiveCLITurn(_ token: AgentTurnToken, isLive: Bool) {
+        guard stateByTurn[token] != nil else { return }
+        stateByTurn[token]?.isLiveCLI = isLive
+    }
+
+    /// Stored per-turn state for a still-live token, or nil if the token has ended or been evicted.
+    func turnState(for token: AgentTurnToken?) -> TurnState? {
+        guard let token else { return nil }
+        return stateByTurn[token]
     }
 
     /// The live turn with this id, if it is still open. The MCP server uses it to attach a call
@@ -500,6 +553,7 @@ final class AgentToolRegistry {
     /// Closes a turn. Optional — an abandoned turn is evicted by age — but calling it keeps
     /// the live set to the turns that are actually running.
     func endTurn(_ token: AgentTurnToken) {
+        stateByTurn.removeValue(forKey: token)
         callsByTurn.removeValue(forKey: token)
         settledByTurn.removeValue(forKey: token)
         taint.end(token)
@@ -726,10 +780,30 @@ final class AgentToolRegistry {
         return capabilityID
     }
 
+    /// Consistent refusal copy shared across API dispatch and DoraX MCP `callTool` (#504).
+    static let surfaceReadsOnlyRefusal = "This surface can read but not change anything."
+    static let questionTurnRefusal =
+        "You asked a question; this would change something. Answer from what you can read, "
+        + "or tell the user what to ask for."
+
+    /// Returns a refusal message if running `toolName` with `arguments` would change state on
+    /// a read-only turn or read-only surface, or nil if allowed.
+    func readOnlyRefusal(
+        toolName: String,
+        arguments: [String: Any],
+        turnEffect: TurnEffect,
+        surfaceReadsOnly: Bool
+    ) -> String? {
+        guard turnEffect == .read || surfaceReadsOnly else { return nil }
+        guard effect(of: toolName, arguments: arguments).changesSomething else { return nil }
+        return surfaceReadsOnly ? Self.surfaceReadsOnlyRefusal : Self.questionTurnRefusal
+    }
+
     func dispatch(
         name: String,
         arguments: [String: Any],
-        context: AgentToolContext
+        context: AgentToolContext,
+        recordsSolvedSkill: Bool = true
     ) async -> AgentToolResult? {
         // #205: dorax_run_capability is the Anthropic native-tools form of run_capability.
         // Bridge it so the outer turn's chatScope is used — DoraXMCPServer.capabilityTurn is
@@ -746,7 +820,8 @@ final class AgentToolRegistry {
                     "capability_id": capabilityID,
                     "input": (arguments["input"] as? [String: Any]) ?? [:],
                 ],
-                context: context)
+                context: context,
+                recordsSolvedSkill: recordsSolvedSkill)
         }
         // #205: run_mcp_tool(server: "dorax", tool: "dorax_run_capability", ...) is the
         // Anthropic native-tools model wrapping a DoraX capability via MCP. "run" in
@@ -780,7 +855,8 @@ final class AgentToolRegistry {
                         "capability_id": capabilityID,
                         "input": (inner["input"] as? [String: Any]) ?? [:],
                     ],
-                    context: context)
+                    context: context,
+                    recordsSolvedSkill: recordsSolvedSkill)
             }
         }
         if let capabilityID = Self.bridgedBuiltInCapabilityID(
@@ -795,7 +871,24 @@ final class AgentToolRegistry {
                     "input": (arguments["arguments"] as? [String: Any]) ?? [:],
                     "explanation": "Requested through the built-in capability bridge",
                 ],
-                context: context)
+                context: context,
+                recordsSolvedSkill: recordsSolvedSkill)
+        }
+        // #504: One read-only gate enforced at execution time for every tool. A read turn or
+        // read-only surface refuses any tool call whose effect changes state.
+        let effectiveState = context.turn.flatMap { stateByTurn[$0] }
+        let turnEffect = effectiveState?.effect ?? TurnEffect.current ?? TurnEffect.decide(context.userRequest)
+        let surfaceReadsOnly = effectiveState?.surfaceReadsOnly ?? (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+        if let refusal = readOnlyRefusal(
+            toolName: name,
+            arguments: arguments,
+            turnEffect: turnEffect,
+            surfaceReadsOnly: surfaceReadsOnly
+        ) {
+            return AgentToolResult(
+                success: false,
+                output: refusal,
+                displayCommand: "\(name) (refused: read-only)")
         }
         // Private reads (selection, page, clipboard, Calendar, Mail, Contacts, MCP) are not
         // returned to a cloud model unless the user allowed it.
@@ -873,7 +966,7 @@ final class AgentToolRegistry {
         taint.record(
             toolName: name, arguments: arguments, output: result.output,
             succeeded: result.success, turn: context.turn)
-        if result.success {
+        if result.success, recordsSolvedSkill {
             Self.noteForSolvedSkill(
                 name: name, arguments: arguments,
                 verifiedReadBack: result.verifiedByReadBack != nil, scope: context.chatScope)
@@ -934,97 +1027,46 @@ final class AgentToolRegistry {
         case gemini
     }
 
-    /// What this turn is about, so the list can be cut to it.
-    ///
-    /// Set by the surface starting a turn. Without it every tool is offered, which is the
-    /// old behaviour and the right default: a caller that has not said what the question
-    /// is has given no grounds for leaving anything out.
-    private var turnQuery: String = ""
-    private var turnProvider: AIProvider?
-    private var turnAllowedToolNames: Set<String>?
-    private var turnRefusesChanges = false
-
-    /// This turn may read and must not change anything.
-    ///
-    /// A panel's assistant says so in its own prompt — "you cannot run commands, open apps
-    /// or touch files" — and a sentence is not an authority boundary. Narrowing the tool
-    /// list is most of the answer, but `run_capability` reaches every registered capability
-    /// by id, so the promise has to be enforced where the call lands.
-    var refusesChanges: Bool { turnRefusesChanges }
-
-    /// Told before the turn starts, separately from beginTurn, which the provider loops
-    /// own and call themselves.
-    ///
-    /// Called once, by sendWithTools, rather than by each surface: a budget a caller can
-    /// forget to set is a budget that silently stops applying, and the preview did briefly
-    /// set its own alongside this one.
-    func prepareTurnBudget(
-        query: String, provider: AIProvider, allowedToolNames: Set<String>? = nil,
-        refusesChanges: Bool = false
-    ) {
-        turnQuery = query
-        turnProvider = provider
-        turnAllowedToolNames = allowedToolNames
-        turnRefusesChanges = refusesChanges
-        DoraXTurnLog.record(
-            "turn prepared — provider=\(provider.rawValue) "
-            + "nativeTools=\(provider.supportsNativeTools) "
-            + "readsOnly=\(refusesChanges) "
-            + "allowed=\(allowedToolNames.map { $0.sorted().joined(separator: ",") } ?? "all")")
-    }
-
     /// The tool list as a provider expects to receive it. One source, three renderings —
     /// the differences between providers are pure formatting, and keeping them here stops
     /// the tool sets drifting apart per provider.
     ///
-    /// Trimmed to the turn's budget when the surface said what the turn is about. The cut
-    /// happens here rather than at each call site so no provider path can forget it.
-    func schemas(format: SchemaFormat) -> [[String: Any]] {
-        let available = toolsAvailable(for: turnQuery)
+    /// Trimmed to the turn's budget from per-turn state stored by `beginTurn`.
+    func schemas(format: SchemaFormat, turn: AgentTurnToken? = nil) -> [[String: Any]] {
+        let state = turn.flatMap { stateByTurn[$0] } ?? TurnState()
+        let available = toolsAvailable(for: state.query, state: state)
         DoraXTurnLog.record(
             "tools sent (\(available.count)): \(available.map(\.name).sorted().joined(separator: ","))")
         let rendered = renderedSchemas(format: format, tools: available)
-        guard let provider = turnProvider else { return rendered }
-        return AIToolBudget.trim(rendered, query: turnQuery, provider: provider)
+        guard let provider = state.provider else { return rendered }
+        return AIToolBudget.trim(rendered, query: state.query, provider: provider)
     }
 
     /// Questions get readers, not controls or command catalogues. Tool schemas are an
     /// authority boundary: a model shown a tool treats it as available no matter how many
     /// prompt sentences ask it not to use it.
-    func toolNamesAvailable(for query: String) -> Set<String> {
-        Set(toolsAvailable(for: query).map(\.name))
+    func toolNamesAvailable(for query: String = "", turn: AgentTurnToken? = nil) -> Set<String> {
+        if let turn, let state = stateByTurn[turn] {
+            let effectiveQuery = query.isEmpty ? state.query : query
+            return Set(toolsAvailable(for: effectiveQuery, state: state).map(\.name))
+        }
+        let state = TurnState(query: query, effect: TurnEffect.decide(query))
+        return Set(toolsAvailable(for: query, state: state).map(\.name))
     }
 
-    private func toolsAvailable(for query: String) -> [AgentTool] {
-        let policyFiltered = turnAllowedToolNames.map { allowed in
+    private func toolsAvailable(for query: String, state: TurnState) -> [AgentTool] {
+        let policyFiltered = state.allowedToolNames.map { allowed in
             allTools.filter { allowed.contains($0.name) }
         } ?? allTools
-        // Agreeing is not asking. "Do it" carries no verb of its own, so it reads as a
-        // question and had the action tools stripped from the very turn it approved.
-        //
-        // `isActionRequest` is consulted alongside `asksOnly` because the two vocabularies
-        // disagree, and the disagreement was costing the user their own saved actions.
-        // Window verbs — minimise, maximise, hide, zoom — are imperatives in
-        // ChatRouteResolver's list and absent from the change-verb list, so "now minimise
-        // code app after 2min" read as a question here and lost run_adapter_action: the
-        // model was handed an app inventory naming the action the user had just saved and
-        // no tool to run it with, and said so.
-        //
-        // Widening the change-verb list instead is the wrong repair — it decides approvals
-        // and write-intent guards everywhere, and it would turn "what does minimise do"
-        // into a write. `isActionRequest` already refuses question shapes ("what", "which",
-        // "how", a trailing "?"), so asking about a verb stays a question while commanding
-        // with one keeps its tools.
-        guard !query.isEmpty, !ChatRouteRecovery.isBareConfirmation(query),
-            GeneralAIActionResolver.shared.asksOnly(query),
-            !ChatRouteResolver.isActionRequest(query)
-        else {
+        let effectiveEffect: TurnEffect = state.query == query ? state.effect : TurnEffect.decide(query)
+        guard effectiveEffect == .read || state.surfaceReadsOnly else {
             return policyFiltered
         }
         let actionOnly: Set<String> = [
             "run_command", "spawn_worker", "send_keys", "window_control",
             "run_adapter_action", "run_menu_command", "operate_app",
-            "ax_act",
+            "ax_act", "run_shortcut", "run_synthesized_script",
+            "compose_message", "write_output_file",
         ]
         return policyFiltered.filter { !actionOnly.contains($0.name) }
     }
@@ -1836,6 +1878,12 @@ final class AgentToolRegistry {
                 fallbackMatches = picked.compactMap { byID[$0] }
             }
 
+            if !matches.isEmpty || !adapterLines.isEmpty {
+                TurnRecorder.current?.noteRouteSource(.rule)
+            } else if !fallbackMatches.isEmpty {
+                TurnRecorder.current?.noteRouteSource(.model)
+            }
+
             guard !matches.isEmpty || !adapterLines.isEmpty || !fallbackMatches.isEmpty else {
                 return AgentToolResult(
                     success: true,
@@ -2289,18 +2337,6 @@ final class AgentToolRegistry {
             }
             let explanation = arguments["explanation"] as? String ?? "Requested from AI chat"
 
-            // A surface that promised to read only. Refused here rather than left to the
-            // approval sheet: the sheet is the user's decision about a thing this surface
-            // said it would never ask for.
-            if await MainActor.run(body: { AgentToolRegistry.shared.refusesChanges }),
-                Self.changesSomething(capabilityID: capabilityID)
-            {
-                return AgentToolResult(
-                    success: false,
-                    output: Self.readsOnlyRefusal(capabilityID: capabilityID),
-                    displayCommand: "run_capability(\(capabilityID)) — reads only here")
-            }
-
             // The thread's boundary, enforced where it is crossed rather than only where it
             // is listed. find_capability no longer offers another app's capabilities, but a
             // model that saw one in an earlier turn — or guessed the id — must not be able
@@ -2341,12 +2377,14 @@ final class AgentToolRegistry {
                     context: AXContextReader.shared.current,
                     targetBundleId: adapter.bundleId,
                     query: explanation)
+                let userOutput = output.isEmpty
+                    ? (ok ? "Done — \(action.name)." : "Couldn't run \(action.name).")
+                    : output
                 return AgentToolResult(
                     success: ok,
-                    output: output.isEmpty
-                        ? (ok ? "Done — \(action.name)." : "Couldn't run \(action.name).")
-                        : output,
+                    output: userOutput,
                     displayCommand: "run_capability(\(capabilityID))")
+                    .withUserSummary(userOutput)
             }
 
             // A capability that changes something and already ran with these exact inputs is
@@ -2357,21 +2395,6 @@ final class AgentToolRegistry {
             // Registered ids only: an unknown id should reach the unknown-capability error,
             // not a "changes state" refusal that misleads the model about a typo.
             let isWrite = capability != nil && Self.capabilityEffect(id: capabilityID).changesSomething
-
-            // A question is not a licence to write. Authority and risk were both checked
-            // here and intent never was, so "what's in my trash bin" reached the Empty Trash
-            // capability: allowed, high risk, approved on a card, and the wrong action.
-            // Emptying the trash does answer "is it empty" — afterwards, and permanently.
-            if isWrite, !context.userRequest.isEmpty,
-                GeneralAIActionResolver.shared.asksOnly(context.userRequest)
-            {
-                return AgentToolResult(
-                    success: false,
-                    output: "Refused: the user asked a question and \(capabilityID) changes "
-                        + "state. Answer from what you can read, or say you have no way to "
-                        + "read it. Do not run this to find out.",
-                    displayCommand: "run_capability(\(capabilityID)) refused")
-            }
 
             if isWrite, RecentCapabilityWrites.alreadyRan(capabilityID, input: input) {
                 return AgentToolResult(
@@ -2453,11 +2476,15 @@ final class AgentToolRegistry {
                         }
                     }
                 }
+                let rawUserOutput = result.output.isEmpty
+                    ? (result.success ? "(completed, no output)" : "(failed, no output)")
+                    : result.output
                 var capabilityResult = AgentToolResult(
                     success: succeeded,
                     output: output,
                     displayCommand: "run_capability(\(capabilityID))")
                 capabilityResult.verifiedByReadBack = reading
+                capabilityResult.userSummary = reading ?? rawUserOutput
                 return capabilityResult
             } catch {
                 // Name the failure precisely: "unknown id" and "the capability ran and

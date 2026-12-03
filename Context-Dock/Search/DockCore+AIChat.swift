@@ -16,6 +16,7 @@ import Vision
 /// sheet and the window instead of the two drifting apart.
 enum GeneralAIChatConversationStore {
     private static let key = "dorax.generalAI.currentConversation.v1"
+    private static var defaults: UserDefaults { TestHostIsolation.userDefaults }
 
     private struct StoredAppLaunch: Codable {
         let label: String
@@ -79,7 +80,7 @@ enum GeneralAIChatConversationStore {
     private static func loadMessages(
         forKey key: String, undatedFallback: Date? = nil
     ) -> [AIChatMessage] {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults.data(forKey: key),
             let stored = try? JSONDecoder().decode([StoredMessage].self, from: data)
         else { return [] }
 
@@ -153,12 +154,12 @@ enum GeneralAIChatConversationStore {
             )
         }
         if let data = try? JSONEncoder().encode(stored) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 
     static func clear() {
-        UserDefaults.standard.removeObject(forKey: key)
+        defaults.removeObject(forKey: key)
     }
 
     private static func roleString(_ role: AIChatMessage.ChatRole) -> String {
@@ -3785,7 +3786,7 @@ extension DockCore {
                     if let (skill, filled) = SolvedSkillMatch.match(
                         query: query, bundleId: scopedBundleId, skills: skills),
                         let saved = await SolvedSkillMatch.run(
-                            skill, filled: filled, scope: skillScope)
+                            skill, filled: filled, scope: skillScope, query: query)
                     {
                         await MainActor.run {
                             self.dockTraceStep("Used saved skill (no model)")
@@ -3829,7 +3830,7 @@ extension DockCore {
                         query: query, bundleId: scopedBundleId,
                         skills: selSkills, context: selContext),
                         let saved = await SolvedSkillMatch.run(
-                            skill, filled: filled, scope: skillScope)
+                            skill, filled: filled, scope: skillScope, query: query)
                     {
                         await MainActor.run {
                             self.dockTraceStep("Used saved skill (no model)")
@@ -4449,48 +4450,49 @@ extension DockCore {
     /// resolver can consult it without a view instance — a read like "show all opened
     /// tabs" starts with the verb "show " and used to route to an app action.
     static func isBrowserLibraryReadPhrase(_ normalized: String) -> Bool {
+        let tokens = DataLane.words(in: normalized)
+        let tokenSet = Set(tokens)
         // "open <x> history page" is navigation, owned by SafariCapabilityRouter.
-        guard !normalized.hasPrefix("open ") else { return false }
+        guard tokens.first != "open" else { return false }
         // Acting ON the data, not reading it — checked before the fast-path so that
-        // "clear my browser history" is not caught by the "browser history" substring.
-        let actionWords = [
-            "clear ", "delete ", "remove ", "erase ", "close ", "new tab", "new window",
-            "bookmark this", "bookmark the", "add bookmark", "save bookmark",
+        // "clear my browser history" is not caught by the "browser history" phrase.
+        let actionWords: Set<String> = ["clear", "delete", "remove", "erase", "close"]
+        if !tokenSet.isDisjoint(with: actionWords) { return false }
+        let actionPhrases: [[String]] = [
+            ["new", "tab"], ["new", "window"],
+            ["bookmark", "this"], ["bookmark", "the"],
+            ["add", "bookmark"], ["save", "bookmark"],
         ]
-        if actionWords.contains(where: normalized.contains) { return false }
-        if normalized.contains("browser history") || normalized.contains("browsing history") {
+        if actionPhrases.contains(where: { DataLane.containsPhrase($0, in: tokens) }) {
+            return false
+        }
+        if DataLane.containsPhrase(["browser", "history"], in: tokens)
+            || DataLane.containsPhrase(["browsing", "history"], in: tokens)
+        {
             return true
         }
-        // Split the query into alphanumeric tokens so that single-word data words are
-        // matched at token boundaries, not as substrings. This prevents "browse" from
-        // matching inside compound identifiers like "browser_console_messages" — a tool
-        // name in a meta-question ("what does the browser_console_messages tool return?")
-        // that should route to the model, not the local history library.
-        // Multi-word phrases keep substring matching because whitespace already prevents
-        // false splits. "visit" uses prefix matching to cover visited/visiting/visits;
-        // other tokens use exact matching, with plurals listed explicitly.
-        let tokens = normalized.components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-        let dataWords = [
-            "history", "visit",
-            "bookmark", "bookmarks",
-            "opened tab", "open tab", "tabs",
-            "website", "websites", "web site",
-            "webpage", "webpages", "web page",
-            "browse", "browsing",
-            "url", "urls",
+        // Match single-word data words on whole-word tokens from DataLane's splitter so
+        // compound identifiers like "browser_console_messages" or "browsertabs" never match.
+        let dataWords: Set<String> = [
+            "history", "bookmark", "bookmarks", "tabs",
+            "website", "websites", "webpage", "webpages",
+            "browse", "browsing", "url", "urls",
         ]
-        let hasDataWord = dataWords.contains { word in
-            if word.contains(" ") { return normalized.contains(word) }
-            if word == "visit" { return tokens.contains { $0 == "visit" || $0.hasPrefix("visit") } }
-            return tokens.contains(word)
-        }
+        let dataPhrases: [[String]] = [
+            ["opened", "tab"], ["open", "tab"], ["web", "site"], ["web", "page"],
+        ]
+        let hasDataWord = !tokenSet.isDisjoint(with: dataWords)
+            || tokens.contains { $0 == "visit" || $0.hasPrefix("visit") }
+            || dataPhrases.contains(where: { DataLane.containsPhrase($0, in: tokens) })
         guard hasDataWord else { return false }
-        let readShapes = [
-            "what", "which", "show", "list", "find", "search", "how many", "give me",
-            "all ", "any ", "recent", "did i", "have i", "tell me",
+        let readShapeWords: Set<String> = [
+            "what", "which", "show", "list", "find", "search", "all", "any", "recent",
         ]
-        return readShapes.contains(where: normalized.contains)
+        let readShapePhrases: [[String]] = [
+            ["how", "many"], ["give", "me"], ["did", "i"], ["have", "i"], ["tell", "me"],
+        ]
+        return !tokenSet.isDisjoint(with: readShapeWords)
+            || readShapePhrases.contains(where: { DataLane.containsPhrase($0, in: tokens) })
     }
 
     @MainActor
@@ -5605,6 +5607,8 @@ extension DockCore {
                                 approvalOrigin: .dock)
                         }
                     await MainActor.run { setGeneralAIProgress("Understanding your request…") }
+                    let turnEffect = await MainActor.run { TurnEffect.decide(query) }
+                    var (finalResponse, executed) = try await TurnEffect.$current.withValue(turnEffect) {
                     var (finalResponse, executed) = try await AIProviderService.shared.sendWithTools(
                         query,
                         context: .none,
@@ -5695,6 +5699,8 @@ extension DockCore {
                             finalResponse = repair.answer
                             executed += repair.additions
                         }
+                    }
+                    return (finalResponse, executed)
                     }
 
                     await MainActor.run {

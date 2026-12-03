@@ -18,10 +18,7 @@ extension RequestLane {
     /// Data is the default; only a request about the interface goes to the UI lane.
     /// Decided once, at understanding. Whole words, so "tabulate" or "viewer" don't count.
     static func decide(_ request: String) -> RequestLane {
-        let words = Set(
-            request.lowercased()
-                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                .filter { !$0.isEmpty })
+        let words = DataLane.wordSet(in: request)
         let phrases = request.lowercased()
         if !words.isDisjoint(with: uiWords) { return .ui }
         return uiPhrases.contains(where: phrases.contains) ? .ui : .data
@@ -88,6 +85,34 @@ struct WorkspaceDataLaneLauncher: DataLaneLauncher {
 }
 
 enum DataLane {
+    /// Canonical whole-word splitter for intent checks (#506).
+    /// Lowercases and splits on non-alphanumerics while keeping short words (e.g. "to", "dm", "is").
+    nonisolated static func words(in text: String) -> [String] {
+        text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    /// Unique lowercased whole words in `text`, keeping short words.
+    nonisolated static func wordSet(in text: String) -> Set<String> {
+        Set(words(in: text))
+    }
+
+    /// True when `words` contains `phrase` as a contiguous whole-word sequence.
+    nonisolated static func containsPhrase(_ phrase: [String], in words: [String]) -> Bool {
+        guard !phrase.isEmpty, words.count >= phrase.count else { return false }
+        let limit = words.count - phrase.count
+        for start in 0...limit {
+            var matched = true
+            for offset in 0..<phrase.count where words[start + offset] != phrase[offset] {
+                matched = false
+                break
+            }
+            if matched { return true }
+        }
+        return false
+    }
+
     /// Make the app ready for Apple Events without disturbing the user.
     /// Returns true when the app had to be started (the caller may show that as a step).
     @discardableResult

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -29,6 +30,18 @@ struct TestHostAppleEventBlockerTests {
             transactionID: AETransactionID(kAnyTransactionID))
         #expect(throws: (any Error).self) {
             _ = try event.sendEvent(options: [.waitForReply], timeout: 1)
+        }
+    }
+
+    @Test func workspaceAppLaunchAndURLOpenAreBlockedInTestHost() async {
+        let calculatorURL = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        #expect(NSWorkspace.shared.open(calculatorURL) == false)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await NSWorkspace.shared.openApplication(
+                at: calculatorURL,
+                configuration: .init()
+            )
         }
     }
 }

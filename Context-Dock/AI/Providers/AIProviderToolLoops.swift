@@ -103,9 +103,7 @@ struct RoundFocusTracker {
     private var hasActedWithCalls = false
 
     init(message: String) {
-        isPureQuestion = !message.isEmpty
-            && GeneralAIActionResolver.shared.asksOnly(message)
-            && !ChatRouteResolver.isActionRequest(message)
+        isPureQuestion = TurnEffect.decide(message) == .read
     }
 
     mutating func nextFocus() -> TurnFocus {
@@ -167,13 +165,19 @@ extension AIProviderService {
         onStatus: ((String) -> Void)?
     ) async throws -> (finalResponse: String, executedCommands: [ExecutedCommand]) {
 
+        let turnBudget = TurnToolBudget.current
         let turn = await AgentToolRegistry.shared.beginTurn(
             userText: TurnUserText.resolve(history: history, message: message),
             promptBlocks: [contextPrompt, message],
             startsPrivate: OutboundGate.isPrivateDataApp(
                 bundleID: AgentToolRegistry.scopedBundleID(for: chatScope)),
             startsUntrusted: OutboundGate.isThirdPartyContentApp(
-                bundleID: AgentToolRegistry.scopedBundleID(for: chatScope)))
+                bundleID: AgentToolRegistry.scopedBundleID(for: chatScope)),
+            query: turnBudget?.query ?? message,
+            provider: adapter.provider,
+            allowedToolNames: turnBudget?.allowedToolNames,
+            surfaceReadsOnly: turnBudget?.surfaceReadsOnly ?? false,
+            effect: TurnEffect.current ?? TurnEffect.decide(TurnUserText.current?.last ?? message))
         defer { AgentToolRegistry.shared.endTurn(turn) }
         let recorder = TurnRecorder.current
         recorder?.notePass()
@@ -185,7 +189,7 @@ extension AIProviderService {
             contextPrompt: contextPrompt, message: message,
             history: history, imageAttachments: imageAttachments, recorder: recorder)
 
-        let allTools = await AgentToolRegistry.shared.schemas(format: adapter.toolFormat) + customTools
+        let allTools = await AgentToolRegistry.shared.schemas(format: adapter.toolFormat, turn: turn) + customTools
         onStatus?("Found \(allTools.count) available tools; choosing the best route…")
         recorder?.noteModel(adapter.model)
         // noteToolsSent is called per-round after focus filtering (E7a); prompt section size

@@ -229,7 +229,7 @@ enum ChatRouteResolver {
 
     /// Verbs that mean "do something", as opposed to "tell me something". Only these make
     /// a route worth confirming — a read is run and reported.
-    private static let mutatingVerbs = [
+    private nonisolated static let mutatingVerbs = [
         "delete", "remove", "uninstall", "clean", "clear", "quit", "close", "kill",
         "create", "add", "install", "update", "move", "rename", "empty", "reset", "run",
     ]
@@ -241,14 +241,11 @@ enum ChatRouteResolver {
         guard let package = TerminalPackageManager.shared.packages.first(where: {
             $0.command.caseInsensitiveCompare(command) == .orderedSame
         }) else { return [] }
-        let terms = Set(
-            query.lowercased().split { !$0.isLetter && !$0.isNumber }
-                .map(String.init).filter { $0.count > 2 })
+        let terms = wordTerms(query)
         guard !terms.isEmpty else { return [] }
 
         let matching = package.subcommands.filter { subcommand in
-            let words = Set(
-                subcommand.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+            let words = DataLane.wordSet(in: subcommand)
             return !words.isDisjoint(with: terms)
                 || terms.contains { subcommand.lowercased().hasPrefix($0) }
         }
@@ -272,19 +269,31 @@ enum ChatRouteResolver {
     /// main-actor isolated — has to ask the same question this answers.
     nonisolated static func isActionRequest(_ query: String) -> Bool {
         let lowered = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        let questionStarts = [
-            "what", "which", "who", "when", "where", "why", "how", "is ", "are ", "do ",
-            "does ", "did ", "can ", "am i", "tell me", "my ",
-            "to whom", "to what", "to which",
-            // "show me" / "list" / "find" are requests to *see* something, and were being
-            // read as commands because they begin with a verb that also names a GUI action.
-            // "show me recent files i viewed" ran Preview's "Show Inspector" — a menu item
-            // matched on the word "show", unattended, answering nothing.
-            "show me", "list ", "give me", "find me", "search for",
+        let words = DataLane.words(in: lowered)
+        guard let firstWord = words.first else { return false }
+        let questionStartWords: Set<String> = [
+            "what", "which", "who", "when", "where", "why", "how",
+            "is", "are", "do", "does", "did", "can", "my", "list",
         ]
-        if questionStarts.contains(where: lowered.hasPrefix) { return false }
+        // "show me" / "list" / "find me" are requests to *see* something, and were being
+        // read as commands because they begin with a verb that also names a GUI action.
+        // "show me recent files i viewed" ran Preview's "Show Inspector" — a menu item
+        // matched on the word "show", unattended, answering nothing.
+        let questionStartPhrases: [[String]] = [
+            ["am", "i"], ["tell", "me"], ["to", "whom"], ["to", "what"], ["to", "which"],
+            ["show", "me"], ["give", "me"], ["find", "me"], ["search", "for"],
+        ]
+        if questionStartWords.contains(firstWord)
+            || questionStartPhrases.contains(where: { words.starts(with: $0) })
+        {
+            return false
+        }
         if lowered.hasSuffix("?") { return false }
-        let actionVerbs = mutatingVerbs + [
+        let directMessageStarts: Set<String> = ["text", "message", "to", "tell", "msg", "dm"]
+        if words.count >= 2 && directMessageStarts.contains(firstWord) {
+            return true
+        }
+        let actionVerbWords = Set(mutatingVerbs).union([
             "open", "launch", "start", "stop", "show", "list", "export", "copy", "paste",
             "refresh", "reload", "search", "find", "jump", "switch", "toggle",
             "send", "compose", "draft", "reply",
@@ -297,22 +306,19 @@ enum ChatRouteResolver {
             "resize", "fullscreen", "collapse", "expand", "focus", "activate", "arrange",
             "tile", "split", "dock", "undock",
             // Settings and controls: imperatives that name an option in the app's UI.
-            "turn on", "turn off", "switch on", "switch off", "enable", "disable",
-            "uncheck", "untick", "click", "press",
+            "enable", "disable", "uncheck", "untick", "click", "press",
+        ])
+        let wordSet = Set(words)
+        if !wordSet.isDisjoint(with: actionVerbWords) { return true }
+        let actionPhrases: [[String]] = [
+            ["turn", "on"], ["turn", "off"], ["switch", "on"], ["switch", "off"],
         ]
-        if lowered.hasPrefix("text ") || lowered.hasPrefix("message ")
-            || lowered.hasPrefix("to ") || lowered.hasPrefix("to \"") || lowered.hasPrefix("to “")
-            || lowered.hasPrefix("tell ") || lowered.hasPrefix("msg ") || lowered.hasPrefix("dm ") {
-            return true
-        }
-        return actionVerbs.contains { lowered.hasPrefix($0) || lowered.contains(" \($0) ") }
+        return actionPhrases.contains { DataLane.containsPhrase($0, in: words) }
     }
 
-    /// Words longer than two letters, lowercased.
+    /// Words longer than two letters, lowercased. Used for ranking, not for intent checks.
     nonisolated static func wordTerms(_ text: String) -> Set<String> {
-        Set(
-            text.lowercased().split { !$0.isLetter && !$0.isNumber }
-                .map(String.init).filter { $0.count > 2 })
+        Set(DataLane.words(in: text).filter { $0.count > 2 })
     }
 
     /// Verbs that only point at an app. "open in Mail" names the app and a verb; it does not
@@ -339,8 +345,7 @@ enum ChatRouteResolver {
     /// full body (the latest one, or by id from mail.recent)" matched on "from" alone and was
     /// run: the newest message was read and reported as "not from UEL".
     nonisolated static func termsMatch(_ haystack: String, terms: Set<String>) -> Bool {
-        let words = Set(
-            haystack.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        let words = DataLane.wordSet(in: haystack)
         return !words.isDisjoint(with: terms.subtracting(glueWords))
     }
 
@@ -363,8 +368,7 @@ enum ChatRouteResolver {
         // "from" stays a counted word here: dropping it would let one shared word drive
         // "Remove from Sidebar" or "Import from File".
         let glue = glueWords.subtracting(["from"])
-        let words = command.lowercased().split { !$0.isLetter && !$0.isNumber }
-            .map(String.init)
+        let words = DataLane.words(in: command)
             .filter { !glue.contains($0) }
         guard !words.isEmpty else { return false }
         let matched = words.filter { terms.contains($0) }.count
