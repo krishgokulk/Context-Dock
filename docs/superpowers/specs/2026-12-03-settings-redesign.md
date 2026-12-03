@@ -15,7 +15,7 @@ One native, searchable Settings window. Optimize for changing shortcuts, switchi
 
 Keep existing page identifiers and the integration destination decoder. Settings search and legacy notifications should reach the existing owners of each preference. Preserve existing values and avoid a second preferences store.
 
-App detail exposes Tools & Skills, Agent, and Access & Permissions. Adding MCP uses the selected app’s bundle ID. A connection test initializes the configured server and discovers tools without calling them. Registration and connectivity are separate facts. App Pet routing is tracked separately.
+App detail exposes Tools & Skills, Connections, Agent, and Access & Permissions. Connections houses MCP servers and UTCP / OpenAPI endpoints, using the existing app-scoped stores. Adding MCP uses the selected app’s bundle ID. A connection test initializes the configured server and discovers tools without calling them. Registration and connectivity are separate facts. App Pet routing is tracked separately.
 
 Privacy shows system grants separately from app policy, Safari extension status, and browser import. Safari and Global search use browser data instead of bookmark and history menu entries. Provider status distinguishes install, launch, authentication, and catalog problems.
 

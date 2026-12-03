@@ -13,17 +13,12 @@ struct AppIntegrationCapabilitiesView: View {
 
     @ObservedObject private var skillStore = SkillStore.shared
     @ObservedObject private var solvedSkillStore = SolvedSkillStore.shared
-    @ObservedObject private var apiStore = APIConnectionStore.shared
-    @ObservedObject private var mcpManager = MCPServerManager.shared
     @ObservedObject private var packageManager = TerminalPackageManager.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
 
     @State private var editingSkill: AdapterSkill?
     @State private var showLiveMenus = false
     @State private var showCLIPicker = false
-    @State private var showUTCPConnect = false
-    @State private var testingServers: Set<UUID> = []
-    @State private var serverStatuses: [UUID: String] = [:]
     @State private var isEnriching = false
     @State private var enrichmentStatus: String?
 
@@ -52,13 +47,6 @@ struct AppIntegrationCapabilitiesView: View {
                 appName: summary.appName,
                 bundleId: summary.bundleID,
                 alreadyLinked: Set(summary.cliTools.map(\.id)))
-        }
-        .sheet(isPresented: $showUTCPConnect) {
-            IntegrationAPIConnectSheet(
-                appName: summary.appName,
-                bundleID: summary.bundleID) {
-                showUTCPConnect = false
-            }
         }
     }
 
@@ -122,7 +110,6 @@ struct AppIntegrationCapabilitiesView: View {
         enum Safety: String {
             case read = "Read"
             case write = "Write"
-            case registered = "Registered"
         }
 
         let id: String
@@ -155,24 +142,6 @@ struct AppIntegrationCapabilitiesView: View {
                     safety: isWrite ? .write : .read,
                     editableAction: action,
                     onDelete: { onRemoveCapability(action) }))
-        }
-
-        // 2. Direct UTCP / OpenAPI Connections
-        for connection in summary.apiConnections {
-            let toolLabel = connection.toolCount > 0
-                ? "\(connection.toolCount) direct UTCP endpoint\(connection.toolCount == 1 ? "" : "s")"
-                : "Direct HTTP endpoint"
-            rows.append(
-                UnifiedCapabilityRowItem(
-                    id: "utcp:\(connection.id)",
-                    icon: "link",
-                    tint: connection.status == .connected ? .green : .orange,
-                    title: connection.name,
-                    intent: "\(toolLabel) · \(connection.baseURL)",
-                    triggerText: "Trigger: UTCP / OpenAPI",
-                    safety: .read,
-                    editableAction: nil,
-                    onDelete: { apiStore.disconnect(id: connection.id) }))
         }
 
         // 3. Linked Shortcuts
@@ -213,23 +182,6 @@ struct AppIntegrationCapabilitiesView: View {
                     }))
         }
 
-        // 5. Linked MCP Servers
-        for server in summary.mcpServers {
-            rows.append(
-                UnifiedCapabilityRowItem(
-                    id: "mcp:\(server.id.uuidString)",
-                    icon: "server.rack",
-                    tint: .orange,
-                    title: server.name,
-                    intent: serverStatuses[server.id] ?? "Registered tool server (\(server.transport))",
-                    triggerText: server.command,
-                    safety: .registered,
-                    editableAction: nil,
-                    onDelete: {
-                        mcpManager.unlink(id: server.id, from: summary.bundleID)
-                    }))
-        }
-
         // 6. Context Readers
         for reader in summary.contextReaders {
             rows.append(
@@ -264,7 +216,7 @@ struct AppIntegrationCapabilitiesView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Capabilities · \(items.count)")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("What DoraX can do in \(summary.appName) — native tools, direct UTCP endpoints, and actions.")
+                    Text("What DoraX can do in \(summary.appName) — native tools and actions.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -307,11 +259,6 @@ struct AppIntegrationCapabilitiesView: View {
                         showCLIPicker = true
                     } label: {
                         Label("💻 Link Installed CLI Tool…", systemImage: "terminal")
-                    }
-                    Button {
-                        showUTCPConnect = true
-                    } label: {
-                        Label("⚡️ Connect UTCP API…", systemImage: "bolt.horizontal")
                     }
                 } label: {
                     Label("Add Capability", systemImage: "plus")
@@ -423,24 +370,6 @@ struct AppIntegrationCapabilitiesView: View {
         }
     }
 
-    private func testConnection(_ server: MCPServerConfig) {
-        guard testingServers.insert(server.id).inserted else { return }
-        Task { @MainActor in
-            let client = MCPClient(config: server)
-            let status: String
-            do {
-                try await client.connect(discoverTools: false)
-                let count = try await client.discoverToolCount()
-                status = "Connected · \(count) tools found"
-            } catch {
-                status = "Connection failed · \(error.localizedDescription)"
-            }
-            await client.shutdown()
-            serverStatuses[server.id] = status
-            testingServers.remove(server.id)
-        }
-    }
-
     private func capabilityRow(_ item: UnifiedCapabilityRowItem) -> some View {
         HStack(spacing: 10) {
             Image(systemName: item.icon)
@@ -472,14 +401,6 @@ struct AppIntegrationCapabilitiesView: View {
             }
 
             Spacer(minLength: 8)
-
-            if let server = summary.mcpServers.first(where: { item.id == "mcp:\($0.id.uuidString)" }) {
-                Button(testingServers.contains(server.id) ? "Testing…" : "Test Connection") {
-                    testConnection(server)
-                }
-                .controlSize(.small)
-                .disabled(testingServers.contains(server.id))
-            }
 
             if let editable = item.editableAction {
                 Button {

@@ -32,9 +32,9 @@ struct StreamlineSettingsAndExtensionsTests {
 
     // MARK: - 2. 3-Tab App Detail Model
 
-    @Test("App Detail View exposes 3 unified user-facing tabs and maps legacy IntegrationDetailTab cases")
-    func appDetailTabHasThreeCleanTabs() {
-        #expect(AppDetailTab.allCases == [.capabilities, .agent, .access])
+    @Test("App Detail View exposes four user-facing tabs and maps legacy IntegrationDetailTab cases")
+    func appDetailTabIncludesConnections() {
+        #expect(AppDetailTab.allCases == [.capabilities, .connections, .agent, .access])
         #expect(AppDetailTab.capabilities.title == "Tools & Skills")
         #expect(AppDetailTab.agent.title == "Agent (AGENT.md)")
         #expect(AppDetailTab.access.title == "Access & Permissions")
@@ -43,6 +43,8 @@ struct StreamlineSettingsAndExtensionsTests {
         #expect(IntegrationDetailTab.overview.appTab == .capabilities)
         #expect(IntegrationDetailTab.actions.appTab == .capabilities)
         #expect(IntegrationDetailTab.resources.appTab == .capabilities)
+        #expect(IntegrationDetailTab.connections.appTab == .connections)
+        #expect(IntegrationAddAction.available(scope: .apps, tab: .connections) == [.addMCPServer, .connectAPI])
         #expect(IntegrationDetailTab.agent.appTab == .agent)
         #expect(IntegrationDetailTab.access.appTab == .access)
     }

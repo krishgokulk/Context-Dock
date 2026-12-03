@@ -34,9 +34,7 @@ struct IntegrationAppIcon: View {
 
 /// One app integration: its identity, its enabled state, and the three user-facing sections
 /// everything it can do is filed under:
-/// 1. Capabilities & Skills
-/// 2. Agent (AGENT.md)
-/// 3. Access & Permissions
+/// Tools & Skills, Connections, Agent, and Access & Permissions.
 struct AppIntegrationDetailView: View {
     let summary: AppIntegrationSummary
     @Binding var selectedTab: IntegrationDetailTab
@@ -44,12 +42,6 @@ struct AppIntegrationDetailView: View {
     @ObservedObject private var adapterManager = AppAdapterManager.shared
     @State private var editingAction: AdapterAction?
     @State private var showActionEditor = false
-    @State private var mcpTarget: MCPSetupTarget?
-
-    private struct MCPSetupTarget: Identifiable {
-        let id: String
-        let appName: String
-    }
     @State private var pendingRemoval: AdapterAction?
 
     init(summary: AppIntegrationSummary, selectedTab: Binding<IntegrationDetailTab>) {
@@ -81,9 +73,6 @@ struct AppIntegrationDetailView: View {
 
             Divider()
             tabContent
-        }
-        .sheet(item: $mcpTarget) { target in
-            AddMCPServerSheet(appName: target.appName, bundleId: target.id)
         }
         .sheet(isPresented: $showActionEditor) {
             AdapterActionEditorSheet(bundleId: summary.bundleID, existing: editingAction) {
@@ -136,10 +125,9 @@ struct AppIntegrationDetailView: View {
             }
 
             Button {
-                selectedTab = .actions
-                mcpTarget = MCPSetupTarget(id: summary.bundleID, appName: summary.appName)
+                selectedTab = .connections
             } label: {
-                Label("Add MCP Server", systemImage: "server.rack")
+                Label("Connections", systemImage: "link")
             }
             .buttonStyle(.bordered)
         }
@@ -166,8 +154,135 @@ struct AppIntegrationDetailView: View {
                 })
         case .agent:
             AppIntegrationAgentView(summary: summary)
+        case .connections:
+            AppConnectionsView(summary: summary).id(summary.bundleID)
         case .access:
             AppIntegrationAccessView(summary: summary)
+        }
+    }
+}
+
+private struct AppConnectionsView: View {
+    let summary: AppIntegrationSummary
+    @ObservedObject private var mcp = MCPServerManager.shared
+    @ObservedObject private var api = APIConnectionStore.shared
+    @State private var addingMCP = false
+    @State private var addingAPI = false
+    @State private var testing: Set<UUID> = []
+    @State private var results: [UUID: String] = [:]
+    @State private var removal: Removal?
+
+    private struct Removal {
+        let name: String
+        let perform: () -> Void
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                connectionSection("MCP Servers", icon: "server.rack",
+                                  description: "Run a local server to make its tools available to this app.",
+                                  action: "Add MCP Server") { addingMCP = true } rows: {
+                    let servers = mcp.servers(forBundleId: summary.bundleID)
+                    if servers.isEmpty { emptyRow("No MCP servers added") }
+                    ForEach(servers) { server in
+                        SettingsPageRow(icon: "server.rack", iconColor: .accentColor, title: server.name,
+                                        subtitle: results[server.id] ?? "Registered · \(server.transport)") {
+                            Button(testing.contains(server.id) ? "Testing…" : "Test Connection") {
+                                test(server)
+                            }
+                            .disabled(testing.contains(server.id))
+                            removeButton(server.name) {
+                                mcp.unlink(id: server.id, from: summary.bundleID)
+                                results.removeValue(forKey: server.id)
+                            }
+                        }
+                    }
+                }
+                connectionSection("UTCP / OpenAPI", icon: "link",
+                                  description: "Connect an HTTP API using its UTCP manual or OpenAPI specification.",
+                                  action: "Connect API") { addingAPI = true } rows: {
+                    let connections = api.connections(for: summary.bundleID)
+                    if connections.isEmpty { emptyRow("No APIs connected") }
+                    ForEach(connections) { connection in
+                        SettingsPageRow(icon: "link", iconColor: .accentColor, title: connection.name,
+                                        subtitle: "\(connection.status == .connected ? "Configured" : "Disconnected") · \(connection.toolCount) endpoints") {
+                            removeButton(connection.name) { api.disconnect(id: connection.id) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(20)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sheet(isPresented: $addingMCP) {
+            AddMCPServerSheet(appName: summary.appName, bundleId: summary.bundleID)
+        }
+        .sheet(isPresented: $addingAPI) {
+            IntegrationAPIConnectSheet(appName: summary.appName, bundleID: summary.bundleID) {
+                addingAPI = false
+            }
+        }
+        .confirmationDialog("Remove \(removal?.name ?? "connection")?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), titleVisibility: .visible) {
+            Button("Remove Connection", role: .destructive) {
+                removal?.perform()
+                removal = nil
+            }
+        }
+    }
+
+    private func connectionSection<Rows: View>(
+        _ title: String, icon: String, description: String, action: String,
+        add: @escaping () -> Void, @ViewBuilder rows: () -> Rows
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(title, systemImage: icon).font(.headline)
+                    Text(description).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button(action, action: add)
+            }
+            VStack(spacing: 0, content: rows)
+                .padding(.horizontal, 12)
+                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func emptyRow(_ message: String) -> some View {
+        Text(message).font(.caption).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+    }
+
+    private func removeButton(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(role: .destructive) { removal = Removal(name: name, perform: action) } label: {
+            Image(systemName: "trash")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Remove \(name)")
+    }
+
+    private func test(_ server: MCPServerConfig) {
+        guard testing.insert(server.id).inserted else { return }
+        Task { @MainActor in
+            let client = MCPClient(config: server)
+            let result: String
+            do {
+                try await client.connect(discoverTools: false)
+                let count = try await client.discoverToolCount()
+                result = "Connected · \(count) tools found"
+            } catch {
+                result = "Connection failed · \(error.localizedDescription)"
+            }
+            await client.shutdown()
+            results[server.id] = result
+            testing.remove(server.id)
         }
     }
 }

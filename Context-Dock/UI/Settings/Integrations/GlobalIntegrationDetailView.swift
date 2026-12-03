@@ -25,7 +25,7 @@ struct GlobalIntegrationDetailView: View {
             Picker("Section", selection: $selectedTab) {
                 // Every tab but Agent: a global capability belongs to no app, so it has no
                 // AGENT.md to write.
-                ForEach(IntegrationDetailTab.allCases.filter { $0 != .agent }) { tab in
+                ForEach(IntegrationDetailTab.allCases.filter { $0 != .agent && $0 != .connections }) { tab in
                     Text(tab.title).tag(tab)
                 }
             }
@@ -78,7 +78,7 @@ struct GlobalIntegrationDetailView: View {
             access
         // A global capability has no app to write a profile for; the tab is hidden for it
         // rather than shown empty, and this case exists so the compiler keeps that true.
-        case .agent:
+        case .agent, .connections:
             EmptyView()
         }
     }
