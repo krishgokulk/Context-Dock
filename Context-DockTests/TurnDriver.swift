@@ -84,6 +84,8 @@ final class TurnDriver {
     func run(
         query: String,
         provider: AIProvider = .anthropic,
+        allowedToolNames: Set<String>? = nil,
+        surfaceReadsOnly: Bool = false,
         checksPreModelRoutes: Bool = true,
         rounds: [[DriverCall]]
     ) async -> DriverOutcome {
@@ -94,10 +96,14 @@ final class TurnDriver {
         // run did reaches another suite reading the shared collector.
         defer { _ = SolvedSkillToolCallCollector.shared.take(scope: nil) }
 
-        registry.prepareTurnBudget(query: query, provider: provider)
-        let turn = registry.beginTurn(userText: [query])
+        let turn = registry.beginTurn(
+            userText: [query],
+            query: query,
+            provider: provider,
+            allowedToolNames: allowedToolNames,
+            surfaceReadsOnly: surfaceReadsOnly)
         defer { registry.endTurn(turn) }
-        let listed = registry.schemas(format: .anthropic)
+        let listed = registry.schemas(format: .anthropic, turn: turn)
         outcome.listed = Set(listed.map(AIToolBudget.toolName))
         var tracker = RoundFocusTracker(message: query)
 

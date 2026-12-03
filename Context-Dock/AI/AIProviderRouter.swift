@@ -632,10 +632,12 @@ final class AIProviderRouter {
         // The subscription is reached by running the CLI the user has already signed in to,
         // so it takes its own path rather than an adapter with no endpoint to point at.
         if provider.isSubscriptionCLI {
-            return try await SubscriptionCLIProvider.send(
-                provider: provider, message: request.text,
-                systemPrompt: contextPrompt + liveContextPrompt + attachmentPrompt,
-                history: request.history)
+            return try await TurnEffect.$current.withValue(TurnEffect.decide(request.text)) {
+                try await SubscriptionCLIProvider.send(
+                    provider: provider, message: request.text,
+                    systemPrompt: contextPrompt + liveContextPrompt + attachmentPrompt,
+                    history: request.history)
+            }
         }
 
         let configuration = try configuration(for: provider, apiKeyOverride: nil)
@@ -689,10 +691,12 @@ final class AIProviderRouter {
             )
         }
         if provider.isSubscriptionCLI {
-            return try await SubscriptionCLIProvider.send(
-                provider: provider, message: message,
-                systemPrompt: contextPrompt + attachmentPrompt,
-                history: conversationHistory)
+            return try await TurnEffect.$current.withValue(TurnEffect.decide(message)) {
+                try await SubscriptionCLIProvider.send(
+                    provider: provider, message: message,
+                    systemPrompt: contextPrompt + attachmentPrompt,
+                    history: conversationHistory)
+            }
         }
         let configuration = try configuration(for: provider, apiKeyOverride: apiKeyOverride)
         return try await adapter(for: provider).send(

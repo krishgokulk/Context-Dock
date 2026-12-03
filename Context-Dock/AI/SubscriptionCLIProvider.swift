@@ -11,7 +11,8 @@ extension AIProvider {
 enum SubscriptionCLIProvider {
     static func send(
         provider: AIProvider, message: String, systemPrompt: String,
-        history: [ChatMessage], onProgress: (@Sendable (String) -> Void)? = nil
+        history: [ChatMessage], refusesChanges: Bool = false,
+        onProgress: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
         let settings = AppSettings.shared
         switch provider {
@@ -20,6 +21,7 @@ enum SubscriptionCLIProvider {
                 prompt: ClaudeCodeCLIService.promptWithHistory(message: message, history: history),
                 systemPrompt: systemPrompt,
                 model: settings.claudeCodeModel.isEmpty ? nil : settings.claudeCodeModel,
+                refusesChanges: refusesChanges,
                 onProgress: onProgress)
         case .chatGPTSubscription:
             return try await CodexCLIService.sendSubscription(

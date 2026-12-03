@@ -296,10 +296,12 @@ class AIProviderService: ObservableObject {
         // already signed in, so it takes its own path rather than an adapter with no
         // endpoint to point at.
         if provider.isSubscriptionCLI {
-            let response = try await SubscriptionCLIProvider.send(
-                provider: provider, message: message,
-                systemPrompt: contextPrompt, history: conversationHistory,
-                onProgress: onStatus.map { report in { step in report(step) } })
+            let response = try await TurnEffect.$current.withValue(TurnEffect.decide(message)) {
+                try await SubscriptionCLIProvider.send(
+                    provider: provider, message: message,
+                    systemPrompt: contextPrompt, history: conversationHistory,
+                    onProgress: onStatus.map { report in { step in report(step) } })
+            }
             currentResponse = response
             return response
         }
@@ -1055,7 +1057,7 @@ class AIProviderService: ObservableObject {
             if let (skill, filled) = SolvedSkillMatch.match(
                 query: message, bundleId: bundleId, skills: skills),
                let answer = await SolvedSkillMatch.run(
-                skill, filled: filled, scope: .app(bundleId: bundleId))
+                skill, filled: filled, scope: .app(bundleId: bundleId), query: message)
             {
                 return answer.text
             }
@@ -1116,7 +1118,7 @@ class AIProviderService: ObservableObject {
                         if let (skill, filled) = SolvedSkillMatch.match(
                             query: message, bundleId: bundleId, skills: skills),
                            let answer = await SolvedSkillMatch.run(
-                            skill, filled: filled, scope: .app(bundleId: bundleId))
+                            skill, filled: filled, scope: .app(bundleId: bundleId), query: message)
                         {
                             onPartial(answer.text)
                             onComplete(answer.text)
@@ -1468,9 +1470,13 @@ class AIProviderService: ObservableObject {
 
         let resume = TaskRunStore.shared.resolve(message)
         let effectiveMessage = resume.message
-        AgentToolRegistry.shared.prepareTurnBudget(
-            query: effectiveMessage, provider: provider, allowedToolNames: allowedToolNames,
-            refusesChanges: refusesChanges)
+        let turnEffect = TurnEffect.decide(TurnUserText.current?.last ?? effectiveMessage)
+        let effectiveRefusesChanges = refusesChanges || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+        let budget = TurnToolBudget(
+            query: effectiveMessage,
+            provider: provider,
+            allowedToolNames: allowedToolNames,
+            surfaceReadsOnly: effectiveRefusesChanges)
         onStatus?("Looking through the available app adapters and tools…")
         let guardedCommandExecutor: (String, String, Bool) async -> (Bool, String, Int32) = {
             command, purpose, approval in
@@ -1482,7 +1488,9 @@ class AIProviderService: ObservableObject {
 
         // One record per turn in the turn log, when it is on. A verifier pass or a retry
         // inside a scoped turn joins that turn's record instead of writing its own.
-        return try await TurnRecorder.run(provider: provider.rawValue) {
+        return try await TurnEffect.$current.withValue(turnEffect) {
+        try await TurnToolBudget.$current.withValue(budget) {
+        try await TurnRecorder.run(provider: provider.rawValue) {
         let recorder = TurnRecorder.current
         // The first fragment of the answer the user could read. Observed here, once, rather
         // than in each provider's stream parser.
@@ -1530,6 +1538,7 @@ class AIProviderService: ObservableObject {
             let answer = try await SubscriptionCLIProvider.send(
                 provider: provider, message: effectiveMessage,
                 systemPrompt: contextPrompt, history: conversationHistory,
+                refusesChanges: effectiveRefusesChanges,
                 onProgress: onStatus.map { report in { step in report(step) } })
             return (answer, [])
         }
@@ -1728,6 +1737,8 @@ class AIProviderService: ObservableObject {
             // The caller falls back to the plain path, which is not part of this record.
             recorder?.noteFallback("on_device_plain_path")
             throw AIServiceError.unsupportedProvider("onDevice_fallback")
+        }
+        }
         }
         }
         }

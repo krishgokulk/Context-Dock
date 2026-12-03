@@ -77,15 +77,49 @@ enum SolvedSkillMatch {
     }
 
     /// What a replay reaches outside this file. A struct of closures so a test can stand in
-    /// for the approval card and the tool handlers.
+    /// for the approval card and the tool dispatcher.
     struct ReplayEnvironment {
         var isRegistered: @MainActor (_ capabilityID: String) -> Bool
         var mcpToolIsLinked: @MainActor (_ bundleId: String, _ tool: String) async -> Bool
         var approve: @MainActor (AIActionPlan, AICapability, GeneralChatScope) async -> Bool
-        /// Runs a registered agent tool's handler directly — not `dispatch`, which would
-        /// re-record the call into the collector. Nil when no such tool is registered.
-        var runTool: @MainActor (_ name: String, _ arguments: [String: Any], GeneralChatScope)
+        /// Dispatches any replayed tool call through `AgentToolRegistry.dispatch(..., recordsSolvedSkill: false)`
+        /// so every replay hits the same read-only gate and scope checks as a model turn (#504).
+        var dispatch: @MainActor (_ name: String, _ arguments: [String: Any], _ context: AgentToolContext)
             async -> AgentToolResult?
+        var registry: AgentToolRegistry = .shared
+
+        init(
+            isRegistered: @escaping @MainActor (_ capabilityID: String) -> Bool,
+            mcpToolIsLinked: @escaping @MainActor (_ bundleId: String, _ tool: String) async -> Bool,
+            approve: @escaping @MainActor (AIActionPlan, AICapability, GeneralChatScope) async -> Bool,
+            dispatch: @escaping @MainActor (_ name: String, _ arguments: [String: Any], _ context: AgentToolContext) async -> AgentToolResult?,
+            registry: AgentToolRegistry = .shared
+        ) {
+            self.isRegistered = isRegistered
+            self.mcpToolIsLinked = mcpToolIsLinked
+            self.approve = approve
+            self.dispatch = dispatch
+            self.registry = registry
+        }
+
+        /// Compatibility init for tests mocking a 3-argument `runTool` closure.
+        init(
+            isRegistered: @escaping @MainActor (_ capabilityID: String) -> Bool,
+            mcpToolIsLinked: @escaping @MainActor (_ bundleId: String, _ tool: String) async -> Bool,
+            approve: @escaping @MainActor (AIActionPlan, AICapability, GeneralChatScope) async -> Bool,
+            runTool: @escaping @MainActor (_ name: String, _ arguments: [String: Any], _ scope: GeneralChatScope) async -> AgentToolResult?,
+            registry: AgentToolRegistry = .shared
+        ) {
+            self.init(
+                isRegistered: isRegistered,
+                mcpToolIsLinked: mcpToolIsLinked,
+                approve: approve,
+                dispatch: { name, arguments, context in
+                    await runTool(name, arguments, context.chatScope ?? .app(bundleId: ""))
+                },
+                registry: registry
+            )
+        }
 
         static let live = ReplayEnvironment(
             isRegistered: { CapabilityRegistry.shared.capability(id: $0) != nil },
@@ -97,35 +131,35 @@ enum SolvedSkillMatch {
                 await AICapabilityApprovalCenter.shared.requestApproval(
                     plan: plan, capability: capability, context: .none, chatScope: scope)
             },
-            runTool: { name, arguments, scope in
-                await AgentToolRegistry.shared.tool(named: name)?.handler(
-                    arguments,
-                    AgentToolContext(
-                        commandExecutor: { _, _, _ in (false, "", 1) }, chatScope: scope))
+            dispatch: { name, arguments, context in
+                await AgentToolRegistry.shared.dispatch(
+                    name: name, arguments: arguments, context: context, recordsSolvedSkill: false)
             })
     }
 
     // MARK: - Run (wired)
 
-    /// Replays the skill's calls with the slots filled, each through the gate the model's own
-    /// call would meet: a capability through `executeWithApproval` and its read-back, a menu
-    /// press through the `run_menu_command` tool (its own plan card, menu authority and window
-    /// read-back), an external MCP read through an approval card and then the `run_mcp_tool`
-    /// tool (app access, linked-server and read-only checks). Returns the answer, or nil on any
-    /// failure or refusal so the caller runs the model instead.
-    ///
-    /// ponytail: the capability route inlines the scope check and read-back rather than
-    /// dispatching `run_capability`; the dispatch output carries model-facing text (#316) and
-    /// would re-record into the collector. Reroute through the registry in a follow-up.
+    /// Replays the skill's calls with the slots filled, opening a real registry turn for the
+    /// user's `query` and routing all three paths (capability, menu, MCP) through `dispatch`
+    /// with `recordsSolvedSkill: false` so read-only gating applies identically (#504).
     @MainActor
     static func run(
         _ skill: SolvedSkill, filled: [String: String], scope: GeneralChatScope,
+        query: String? = nil,
         environment: ReplayEnvironment = .live
     ) async -> AppScopedChatService.Answer? {
         // The thread's boundary: a skill replays under the app it was captured for, OR it is
         // selection-scoped (H3 #410) and the caller already verified the context matches.
         guard case .app(let bundleId) = scope,
               skill.bundleId == bundleId || skill.selectionScope != nil else { return nil }
+
+        let effectiveQuery = query ?? skill.queryTemplate
+        let turn = environment.registry.beginTurn(
+            userText: [effectiveQuery],
+            query: effectiveQuery,
+            surfaceReadsOnly: TurnToolBudget.current?.surfaceReadsOnly ?? false,
+            effect: TurnEffect.decide(effectiveQuery))
+        defer { environment.registry.endTurn(turn) }
 
         var receipts: [DoraXActionReceipt] = []
         var outputs: [String] = []
@@ -143,8 +177,8 @@ enum SolvedSkillMatch {
                 return value
             }
             guard let output = await replay(
-                call, input: input, skill: skill, scope: scope, bundleId: bundleId,
-                environment: environment)
+                call, input: input, skill: skill, query: effectiveQuery, scope: scope,
+                bundleId: bundleId, turn: turn, environment: environment)
             else {
                 SolvedSkillStore.shared.markRun(id: skill.id, success: false)
                 // The model answers this turn instead; a half-finished replay's rows must not
@@ -222,44 +256,35 @@ enum SolvedSkillMatch {
             + lines.joined(separator: "\n")
     }
 
-    /// One saved call, through its route. The user-facing output, or nil if it did not run.
+    /// One saved call, through `dispatch`. The user-facing output, or nil if it did not run.
     @MainActor
     private static func replay(
-        _ call: SolvedSkillToolCall, input: [String: String], skill: SolvedSkill,
-        scope: GeneralChatScope, bundleId: String, environment: ReplayEnvironment
+        _ call: SolvedSkillToolCall, input: [String: String], skill: SolvedSkill, query: String,
+        scope: GeneralChatScope, bundleId: String, turn: AgentTurnToken, environment: ReplayEnvironment
     ) async -> String? {
+        let context = AgentToolContext(
+            commandExecutor: { _, _, _ in (false, "", 1) },
+            userRequest: query,
+            chatScope: scope,
+            turn: turn)
         switch replayRoute(
             for: call.capability, isRegistered: environment.isRegistered(call.capability))
         {
         case .capability:
-            let result: AICapabilityExecutionResult
-            do {
-                result = try await AIExecutionEngine.shared.executeWithApproval(
-                    AIActionPlan(
-                        capability: call.capability,
-                        input: input,
-                        explanation: "Saved skill"),
-                    context: .none,
-                    chatScope: scope,
-                    userRequest: skill.queryTemplate)
-            } catch {
-                log.notice("saved skill run failed: \(error.localizedDescription, privacy: .public)")
-                return nil
-            }
-            guard result.success else { return nil }
-            // Read it back, as the model's path does. A contradicted or unconfirmed read means
-            // the saved calls no longer answer the sentence; let the model repair it.
-            switch await GeneralAIActionExecutor.shared.verifyCapability(
-                id: call.capability, inputValues: input)
-            {
-            case .verified, .notApplicable: return result.output
-            case .contradicted, .unverified: return nil
-            }
+            let arguments: [String: Any] = [
+                "capability_id": call.capability,
+                "input": input,
+                "explanation": "Saved skill",
+            ]
+            guard let result = await environment.dispatch("run_capability", arguments, context),
+                result.success
+            else { return nil }
+            return result.userSummary ?? result.verifiedByReadBack ?? result.output
 
         case .menuCommand:
             // The tool asks for itself (`approval: .ask`) and reads the windows back, so no
             // second card and no `verifyCapability`, which knows nothing of menu items.
-            guard let result = await environment.runTool("run_menu_command", input, scope),
+            guard let result = await environment.dispatch("run_menu_command", input, context),
                 result.success
             else { return nil }
             // `output` is written for the model (#316); the reading is what the user sees.
@@ -283,12 +308,12 @@ enum SolvedSkillMatch {
                     executor: { _ in .init(success: true, output: "") }),
                 scope)
             guard approved,
-                let result = await environment.runTool(
-                    "run_mcp_tool", ["server": server, "tool": tool, "arguments": input], scope),
+                let result = await environment.dispatch(
+                    "run_mcp_tool", ["server": server, "tool": tool, "arguments": input], context),
                 result.success
             else { return nil }
             // A connector read's output is the data itself, and the read is its own evidence.
-            return result.output
+            return result.userFacingAnswer(fallback: result.output)
         }
     }
 }
