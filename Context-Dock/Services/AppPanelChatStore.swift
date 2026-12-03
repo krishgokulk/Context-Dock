@@ -111,9 +111,14 @@ final class AppPanelChatStore {
     private let maxMessages = 200   // cap per panel
 
     private init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory,
-                                               in: .userDomainMask).first!
-        baseDir = support.appendingPathComponent("ILauncher/Chats", isDirectory: true)
+        if let testDir = TestHostIsolation.appPanelChatsDirectory {
+            try? FileManager.default.removeItem(at: testDir)
+            baseDir = testDir
+        } else {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                   in: .userDomainMask).first!
+            baseDir = support.appendingPathComponent("ILauncher/Chats", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
@@ -157,14 +162,14 @@ final class AppPanelChatStore {
     }
 
     func sessionStart(for appKey: String) -> Date? {
-        let value = UserDefaults.standard.double(forKey: sessionStartKey(appKey))
+        let value = TestHostIsolation.userDefaults.double(forKey: sessionStartKey(appKey))
         return value > 0 ? Date(timeIntervalSince1970: value) : nil
     }
 
     /// Called when the dock enters a scope: everything already stored becomes history,
     /// and the sheet starts empty instead of replaying weeks of conversation.
     func beginSession(for appKey: String, at date: Date = Date()) {
-        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: sessionStartKey(appKey))
+        TestHostIsolation.userDefaults.set(date.timeIntervalSince1970, forKey: sessionStartKey(appKey))
     }
 
     /// Messages from the current session only — what the dock sheet shows.

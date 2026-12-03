@@ -273,9 +273,10 @@ enum AntigravityCLIService {
                 ? "Antigravity did not finish. Update `agy`, check sign-in, and retry."
                 : errText)
         }
-        let final = completed.isEmpty
+        let finalRaw = completed.isEmpty
             ? streamedText.trimmingCharacters(in: .whitespacesAndNewlines)
             : completed
+        let final = ChatAnswerSanitizer.stripPluginNoise(finalRaw)
         guard !final.isEmpty else {
             throw Failure.failed("Antigravity returned an empty answer.")
         }
