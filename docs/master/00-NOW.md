@@ -10,6 +10,8 @@
 
 ## In progress
 
+- **Settings redesign:** [design and acceptance checks](../superpowers/specs/2026-12-03-settings-redesign.md), branch `codex/settings-redesign`. One combined Settings build for owner review.
+
 - None — ready for **#504** Harness: one read-only gate (followed by **#506** whole-word classifiers; both labelled `ready`). #508, #505, #519, #37 B4 Privacy, and Antigravity Subscription (PR #521) are complete.
 
 ## Queued (next)
