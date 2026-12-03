@@ -8134,7 +8134,7 @@ struct AddMCPServerSheet: View {
     @ObservedObject private var mcpManager = MCPServerManager.shared
 
     private enum Mode: String, CaseIterable { case json = "Paste JSON", manual = "Manual" }
-    @State private var mode: Mode = .json
+    @State private var mode: Mode = .manual
     @State private var jsonText: String = ""
     @State private var name: String = ""
     @State private var command: String = ""
@@ -8155,6 +8155,19 @@ struct AddMCPServerSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+            }
+
+            if let melonCommand {
+                Button {
+                    mode = .manual
+                    name = "melon"
+                    command = melonCommand
+                    argsText = ""
+                    errorText = nil
+                } label: {
+                    Label("Use Installed Melon Server", systemImage: "server.rack")
+                }
+                .buttonStyle(.bordered)
             }
 
             if isSafariBundle, let safariDriver = safariMCPDriverPath {
@@ -8182,7 +8195,7 @@ struct AddMCPServerSheet: View {
             .labelsHidden()
 
             if mode == .json {
-                Text("Paste the app's mcpServers config (the JSON block from its MCP settings).")
+                Text("Paste a JSON configuration with a top-level mcpServers object. For a Terminal command, use Manual and enter the executable and its arguments separately.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 TextEditor(text: $jsonText)
@@ -8211,7 +8224,7 @@ struct AddMCPServerSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Add") { addServer() }
+                Button("Add to \(appName)") { addServer() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(!canAdd)
@@ -8226,6 +8239,14 @@ struct AddMCPServerSheet: View {
             ? !jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             : !name.trimmingCharacters(in: .whitespaces).isEmpty
                 && !command.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var melonCommand: String? {
+        guard bundleId == "surf.melon.browser",
+              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)
+        else { return nil }
+        let path = appURL.appendingPathComponent("Contents/Resources/melon-service/bin/melon-mcp").path
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
     }
 
     private var isSafariBundle: Bool {

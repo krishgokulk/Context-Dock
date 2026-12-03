@@ -44,6 +44,12 @@ struct AppIntegrationDetailView: View {
     @ObservedObject private var adapterManager = AppAdapterManager.shared
     @State private var editingAction: AdapterAction?
     @State private var showActionEditor = false
+    @State private var mcpTarget: MCPSetupTarget?
+
+    private struct MCPSetupTarget: Identifiable {
+        let id: String
+        let appName: String
+    }
     @State private var pendingRemoval: AdapterAction?
 
     init(summary: AppIntegrationSummary, selectedTab: Binding<IntegrationDetailTab>) {
@@ -75,6 +81,9 @@ struct AppIntegrationDetailView: View {
 
             Divider()
             tabContent
+        }
+        .sheet(item: $mcpTarget) { target in
+            AddMCPServerSheet(appName: target.appName, bundleId: target.id)
         }
         .sheet(isPresented: $showActionEditor) {
             AdapterActionEditorSheet(bundleId: summary.bundleID, existing: editingAction) {
@@ -124,13 +133,15 @@ struct AppIntegrationDetailView: View {
                     .labelsHidden()
                     .accessibilityLabel("\(summary.appName) integration enabled")
 
-                Button {
-                    editingAction = nil
-                    showActionEditor = true
-                } label: {
-                    Label("Add Capability", systemImage: "plus")
-                }
             }
+
+            Button {
+                selectedTab = .actions
+                mcpTarget = MCPSetupTarget(id: summary.bundleID, appName: summary.appName)
+            } label: {
+                Label("Add MCP Server", systemImage: "server.rack")
+            }
+            .buttonStyle(.bordered)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)

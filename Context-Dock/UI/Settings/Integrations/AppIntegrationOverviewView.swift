@@ -22,7 +22,6 @@ struct AppIntegrationCapabilitiesView: View {
     @State private var showLiveMenus = false
     @State private var showCLIPicker = false
     @State private var showUTCPConnect = false
-    @State private var showMCPSetup = false
     @State private var testingServers: Set<UUID> = []
     @State private var serverStatuses: [UUID: String] = [:]
     @State private var isEnriching = false
@@ -53,9 +52,6 @@ struct AppIntegrationCapabilitiesView: View {
                 appName: summary.appName,
                 bundleId: summary.bundleID,
                 alreadyLinked: Set(summary.cliTools.map(\.id)))
-        }
-        .sheet(isPresented: $showMCPSetup) {
-            AddMCPServerSheet(appName: summary.appName, bundleId: summary.bundleID)
         }
         .sheet(isPresented: $showUTCPConnect) {
             IntegrationAPIConnectSheet(
@@ -311,11 +307,6 @@ struct AppIntegrationCapabilitiesView: View {
                         showCLIPicker = true
                     } label: {
                         Label("💻 Link Installed CLI Tool…", systemImage: "terminal")
-                    }
-                    Button {
-                        showMCPSetup = true
-                    } label: {
-                        Label("Add MCP Server…", systemImage: "server.rack")
                     }
                     Button {
                         showUTCPConnect = true
