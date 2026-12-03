@@ -953,7 +953,11 @@ enum AppScopedChatService {
             startsPrivate: OutboundGate.isPrivateDataApp(bundleID: routingBundleId)
                 || earlier.readPrivateData,
             startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: routingBundleId)
-                || earlier.readUntrustedContent)
+                || earlier.readUntrustedContent,
+            query: query,
+            provider: provider,
+            surfaceReadsOnly: TurnToolBudget.current?.surfaceReadsOnly ?? false,
+            effect: TurnEffect.decide(query))
         defer {
             ClaudeCodeCLIService.noteRead(registry.taint.taint(for: turn), in: chat)
             registry.endTurn(turn)
@@ -1045,9 +1049,10 @@ enum AppScopedChatService {
                 // turns in a row ended with the model naming operate_app as the thing it
                 // lacked while the item sat in the live menu bar — noticing you have run out
                 // of routes is this layer's job, not the model's.
-                if ComputerUseFallback.shouldOffer(
-                    intent: taskPlan.intent, ranAnything: executedAnything,
-                    bundleID: routingBundleId ?? ""),
+                if !Self.queryBlocksWrites(query),
+                    ComputerUseFallback.shouldOffer(
+                        intent: taskPlan.intent, ranAnything: executedAnything,
+                        bundleID: routingBundleId ?? ""),
                     let pressed = await ComputerUseFallback.offer(
                         query: query, bundleID: routingBundleId ?? "", appName: appName)
                 {
@@ -1493,6 +1498,17 @@ enum AppScopedChatService {
 
     // MARK: - Request
 
+    /// True when the active turn's read/write effect or surface restricts changes (#504).
+    static func queryBlocksWrites(_ query: String) -> Bool {
+        TurnEffect.decide(query) == .read || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+    }
+
+    private static func activeReadOnlyRefusalMessage() -> String {
+        (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+            ? AgentToolRegistry.surfaceReadsOnlyRefusal
+            : AgentToolRegistry.questionTurnRefusal
+    }
+
     /// Asks the provider about an app or CLI scope with the grounding above, and lets it
     /// run what it finds. Commands still go through TerminalCommandExecutor, so approval
     /// behaves exactly as it does in the dock — a different window is not a reason to
@@ -1532,12 +1548,14 @@ enum AppScopedChatService {
         var (answer, withheld, carried) = try await PrivateContextPolicy.trackTurn {
             try await TurnRecorder.run(provider: AppSettings.shared.selectedAIProvider.rawValue) {
                 try await ClaudeCodeChat.$scope.withValue(scope) {
-                    try await TurnUserText.bind(history: history, query: query) {
-                        try await sendUntraced(
-                            scope: scope, appName: appName, query: query, history: history,
-                            attachments: attachments, extraAppNames: extraAppNames,
-                            finderSelection: finderSelection, skillOverride: skillOverride,
-                            onStream: onStream, onStatus: onStatus)
+                    try await TurnEffect.$current.withValue(TurnEffect.decide(query)) {
+                        try await TurnUserText.bind(history: history, query: query) {
+                            try await sendUntraced(
+                                scope: scope, appName: appName, query: query, history: history,
+                                attachments: attachments, extraAppNames: extraAppNames,
+                                finderSelection: finderSelection, skillOverride: skillOverride,
+                                onStream: onStream, onStatus: onStatus)
+                        }
                     }
                 }
             }
@@ -1593,7 +1611,9 @@ enum AppScopedChatService {
         }
 
         // Window arrangement fast-path: direct execution, 0 LLM tokens.
-        if let (command, app) = WindowArrangementFastPath.resolve(query: query, scope: scope) {
+        if !Self.queryBlocksWrites(query),
+            let (command, app) = WindowArrangementFastPath.resolve(query: query, scope: scope)
+        {
             return WindowArrangementFastPath.execute(command: command, app: app)
         }
 
@@ -1764,7 +1784,8 @@ enum AppScopedChatService {
             if let (skill, filled) = SolvedSkillMatch.match(
                 query: query, bundleId: bundleId,
                 skills: eligibleSkills, context: selContext),
-               let answer = await SolvedSkillMatch.run(skill, filled: filled, scope: scope)
+               let answer = await SolvedSkillMatch.run(
+                skill, filled: filled, scope: scope, query: query)
             {
                 log.notice("stage: saved skill")
                 return answer
@@ -1796,7 +1817,7 @@ enum AppScopedChatService {
         // A request that spans apps gets a plan rather than a route. Candidates are
         // resolved across every app this chat may touch, so the ordering the model does is
         // ordering of real capabilities — not an improvisation it then narrates.
-        if ChatRouteResolver.isActionRequest(query) {
+        if !Self.queryBlocksWrites(query), ChatRouteResolver.isActionRequest(query) {
             var crossAppRoutes: [ChatRoute] = []
             var scopeApps: [(String, String)] = []
             if case .app(let bundleId) = scope { scopeApps.append((bundleId, appName)) }
@@ -1909,7 +1930,7 @@ enum AppScopedChatService {
                 for: query, bundleId: bundleId, appName: routingAppName)
             // Questions may use genuine read-only data integrations, but never screen-driving
             // menu commands or writes. A menu click is not a way to find out what a menu lists.
-            let permitted = GeneralAIActionResolver.shared.asksOnly(query)
+            let permitted = TurnEffect.decide(query) == .read
                 || ScopedRecordRead.matches(query: query, bundleId: bundleId)
                 ? resolvedRoutes.filter { $0.isReadOnly && !$0.kind.takesTheScreen }
                 : resolvedRoutes
@@ -2188,7 +2209,7 @@ enum AppScopedChatService {
             // toolListBlock lists the same tools but says "call run_mcp_tool natively", so a
             // read-only question like "how many tabs?" calls the MCP tool and gets a real answer.
             log.notice("stage: mcp block")
-            let isReadOnlyTurn = GeneralAIActionResolver.shared.asksOnly(query)
+            let isReadOnlyTurn = TurnEffect.decide(query) == .read
             let mcpBlock = await withTimeout(seconds: 6, fallback: "") {
                 if isReadOnlyTurn {
                     return await MCPRuntime.shared.toolListBlock(forBundleId: bundleId)
@@ -2661,39 +2682,53 @@ enum AppScopedChatService {
             } else {
                 authorisation = .general
             }
-            let recovered = await ChatCapabilityCallRecovery.run(
-                capabilityID: call.id, arguments: input, query: query, context: context,
-                scope: authorisation, chatScope: scope)
-            if !call.id.isEmpty {
-                ChatConsoleLog.shared.append(
-                    .tool, title: call.id,
-                    output: recovered.output.isEmpty ? "(no output)" : recovered.output,
-                    success: recovered.succeeded, scope: scope)
+            if Self.queryBlocksWrites(query),
+               AgentToolRegistry.capabilityEffect(id: call.id).changesSomething
+            {
+                text = Self.activeReadOnlyRefusalMessage()
+            } else {
+                let recovered = await ChatCapabilityCallRecovery.run(
+                    capabilityID: call.id, arguments: input, query: query, context: context,
+                    scope: authorisation, chatScope: scope)
+                if !call.id.isEmpty {
+                    ChatConsoleLog.shared.append(
+                        .tool, title: call.id,
+                        output: recovered.output.isEmpty ? "(no output)" : recovered.output,
+                        success: recovered.succeeded, scope: scope)
+                }
+                text = recovered.text
             }
-            text = recovered.text
         }
 
         // The model sometimes writes its tool call out as text instead of calling it. The
         // dock recovers by running it; the window used to render the JSON. One recovery
         // round only — a model that keeps narrating tool calls is not going to stop.
         if let call = ChatAnswerSanitizer.terminalCall(in: text) {
-            log.notice("stage: recovering prose terminal_call")
-            let result = await TerminalCommandExecutor.shared.run(
-                call.command, purpose: call.purpose, modelRequiresApproval: false)
-            if result.success {
-                let followUp = try await AIProviderService.shared.sendMessage(
-                    "Command output:\n\n\(result.output.prefix(6_000))\n\nAnswer the original "
-                        + "question from this output: \(query)",
-                    context: context,
-                    provider: provider,
-                    apiKey: apiKey,
-                    conversationHistory: history,
-                    surfaceScoped: true
-                )
-                text = followUp
-                executed.append(
-                    AIProviderService.ExecutedCommand(
-                        command: call.command, output: result.output, success: true))
+            if Self.queryBlocksWrites(query),
+               AgentToolRegistry.shared.effect(
+                of: "run_command", arguments: ["command": call.command]
+               ).changesSomething
+            {
+                text = Self.activeReadOnlyRefusalMessage()
+            } else {
+                log.notice("stage: recovering prose terminal_call")
+                let result = await TerminalCommandExecutor.shared.run(
+                    call.command, purpose: call.purpose, modelRequiresApproval: false)
+                if result.success {
+                    let followUp = try await AIProviderService.shared.sendMessage(
+                        "Command output:\n\n\(result.output.prefix(6_000))\n\nAnswer the original "
+                            + "question from this output: \(query)",
+                        context: context,
+                        provider: provider,
+                        apiKey: apiKey,
+                        conversationHistory: history,
+                        surfaceScoped: true
+                    )
+                    text = followUp
+                    executed.append(
+                        AIProviderService.ExecutedCommand(
+                            command: call.command, output: result.output, success: true))
+                }
             }
         }
         // The model sometimes invents a protocol for something we do support — sleep is a
@@ -2737,7 +2772,7 @@ enum AppScopedChatService {
         // A question that produced protocol JSON (the model wrote the wrong format) must
         // not be answered by running a menu command — only action requests get that recovery (#357).
         if ChatAnswerSanitizer.isProtocolOnly(text),
-            !GeneralAIActionResolver.shared.asksOnly(query) {
+            !Self.queryBlocksWrites(query) {
             // "Yes" agrees to a request made a turn ago. Resolved from the word itself it
             // matches no route, and the surface then reports it could not carry out the
             // thing the user had just approved.
@@ -2846,9 +2881,10 @@ enum AppScopedChatService {
         // where the cached map could not see it. The card names the exact item, so the user is
         // answering "press this?" rather than "trust me?".
         var computerUseChips: [String] = []
-        if ComputerUseFallback.shouldOffer(
-            intent: taskPlan.intent, ranAnything: !chips.isEmpty || !executed.isEmpty,
-            bundleID: routingBundleId ?? ""),
+        if !Self.queryBlocksWrites(query),
+            ComputerUseFallback.shouldOffer(
+                intent: taskPlan.intent, ranAnything: !chips.isEmpty || !executed.isEmpty,
+                bundleID: routingBundleId ?? ""),
             let pressed = await ComputerUseFallback.offer(
                 query: query, bundleID: routingBundleId ?? "", appName: appName, scope: scope)
         {

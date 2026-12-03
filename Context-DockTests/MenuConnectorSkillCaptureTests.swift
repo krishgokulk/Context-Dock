@@ -437,7 +437,7 @@ struct SolvedSkillReplayRoutingTests {
         var environment = spy.environment
         let row = fileRow()
         let scope = scope
-        environment.runTool = { name, _, _ in
+        environment.dispatch = { name, _, _ in
             ChatResultRowCollector.shared.add([row], scope: scope)
             return AgentToolResult(success: true, output: "ok", displayCommand: name)
         }
@@ -460,7 +460,7 @@ struct SolvedSkillReplayRoutingTests {
         var environment = spy.environment
         let row = fileRow()
         let scope = scope
-        environment.runTool = { name, _, _ in
+        environment.dispatch = { name, _, _ in
             ChatResultRowCollector.shared.add([row], scope: scope)
             return AgentToolResult(success: false, output: "no", displayCommand: name)
         }

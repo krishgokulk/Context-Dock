@@ -29,6 +29,62 @@ enum ToolEffect: Int, Comparable, Sendable {
     var changesSomething: Bool { self != .none }
 }
 
+/// Whether a user turn may only read state or may also change state (#504).
+///
+/// Decided once from the user's message and bound across all passes of that turn via
+/// `TurnEffect.current` (retries, verifiers, nested `dorax_ask`), so a follow-up pass never
+/// re-decides from a prompt DoraX authored.
+enum TurnEffect: String, Sendable, Equatable {
+    case read
+    case write
+
+    @TaskLocal static var current: TurnEffect?
+
+    @MainActor
+    static func decide(_ message: String) -> TurnEffect {
+        if let bound = current { return bound }
+        return decideFromUserText(message)
+    }
+
+    @MainActor
+    static func decideFromUserText(_ message: String) -> TurnEffect {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return .write }
+        if ChatRouteRecovery.isBareConfirmation(trimmed) { return .write }
+        if GeneralAIActionResolver.shared.asksOnly(trimmed),
+           !ChatRouteResolver.isActionRequest(trimmed)
+        {
+            return .read
+        }
+        return .write
+    }
+
+    /// CLI services decide from `TurnUserText.current?.last`, never from `promptWithHistory`.
+    /// When neither `TurnEffect.current` nor bound user text exists, fail closed to `.read` so
+    /// a missing input never widens the CLI's own tool access.
+    @MainActor
+    static func decideForCLITurn() -> TurnEffect {
+        if let bound = current { return bound }
+        if let lastUser = TurnUserText.current?.last,
+           !lastUser.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            return decideFromUserText(lastUser)
+        }
+        return .read
+    }
+}
+
+/// Per-turn budget handed from `sendWithTools` to the provider tool loop so every turn stores
+/// its own budget inside `beginTurn` instead of overwriting shared singleton fields (#504).
+struct TurnToolBudget: Sendable {
+    let query: String
+    let provider: AIProvider?
+    let allowedToolNames: Set<String>?
+    let surfaceReadsOnly: Bool
+
+    @TaskLocal static var current: TurnToolBudget?
+}
+
 enum ToolEffectTable {
 
     /// What the table cannot know on its own. Defaults answer "unknown", which every family
@@ -99,6 +155,11 @@ enum ToolEffectTable {
     static func effect(
         toolName: String, arguments: [String: Any], lookups: Lookups = Lookups()
     ) -> ToolEffect {
+        if toolName == "read_data" || toolName == "context_dock_read_data" || toolName == "dorax_read_data" {
+            let source = string(arguments["source"])
+            let id = source.isEmpty ? string(arguments["capability_id"]) : source
+            return id.isEmpty ? .none : capabilityEffect(id: id, lookups: lookups)
+        }
         if let native = mcpServerAliases[toolName] {
             return effect(toolName: native, arguments: arguments, lookups: lookups)
         }

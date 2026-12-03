@@ -404,7 +404,7 @@ final class AppAdapterManager: ObservableObject {
             || action.isDestructive
         guard commandsTheApp,
             !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            GeneralAIActionResolver.shared.asksOnly(query)
+            TurnEffect.decide(query) == .read
         else { return nil }
         return "Refused: \"\(query)\" asks a question, and \(action.name) changes something. "
             + "Answer it from a reader instead."

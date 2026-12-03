@@ -58,7 +58,8 @@ enum ScopedRoutePolicy {
     /// offered as an action, and a request to transform the previous answer ("save those
     /// results as Markdown") is not something any menu command does.
     static func considersActions(_ query: String) -> Bool {
-        !DerivedArtifactIntent.shouldBypassNativeAppMenu(query)
+        if TurnEffect.current == .read { return false }
+        return !DerivedArtifactIntent.shouldBypassNativeAppMenu(query)
             && !GeneralAIActionResolver.shared.asksOnly(query)
     }
 

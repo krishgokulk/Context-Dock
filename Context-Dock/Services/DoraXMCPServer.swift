@@ -284,10 +284,17 @@ final class DoraXMCPServer: ObservableObject {
         }
 
         let attended = Self.isAttendedCaller(turnKey: request.turnKey)
-        // Which turn this call belongs to, for the outbound gate: only a request carrying the
-        // attended key AND the id of a turn that is still live has one. Everyone else has none,
-        // and the gate treats a call with no turn as having touched everything.
-        let turn = attended ? AgentToolRegistry.shared.liveTurn(id: request.turnID) : nil
+        let suppliedTurnID = request.turnID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasSuppliedTurnID = !(suppliedTurnID?.isEmpty ?? true)
+        // Which turn this call belongs to, for the outbound and read-only gates: only a request
+        // carrying the attended key AND the id of a turn that is still live has one. When a
+        // turn id was supplied and is no longer live (ended or evicted), `callTool` and
+        // `tools/list` fail closed.
+        let turn = attended ? AgentToolRegistry.shared.liveTurn(id: suppliedTurnID) : nil
+        let turnState = AgentToolRegistry.shared.turnState(for: turn)
+        let allowWrites = hasSuppliedTurnID
+            ? (turnState.map { $0.effect == .write && !$0.surfaceReadsOnly } ?? false)
+            : (turnState.map { $0.effect == .write && !$0.surfaceReadsOnly } ?? true)
         log.notice("\(method, privacy: .public) attended=\(attended, privacy: .public)")
         lastRequest = method
 
@@ -304,7 +311,8 @@ final class DoraXMCPServer: ObservableObject {
             result = [
                 "tools": Self.toolDefinitions(
                     attended: attended, liveTurn: turn != nil,
-                    mayRunCommands: ClaudeCodeCLIService.mayRunCommands(turnID: turn?.id))
+                    mayRunCommands: ClaudeCodeCLIService.mayRunCommands(turnID: turn?.id),
+                    allowWrites: allowWrites)
             ]
 
         case "tools/call":
@@ -314,7 +322,7 @@ final class DoraXMCPServer: ObservableObject {
             lastRequest = name
             let text = await callTool(
                 named: name, arguments: arguments, attended: attended, turn: turn,
-                nested: request.nested)
+                nested: request.nested, suppliedTurnID: request.turnID)
             result = ["content": [["type": "text", "text": text]]]
 
         default:
@@ -448,22 +456,33 @@ final class DoraXMCPServer: ObservableObject {
     /// the shell (`dorax_run_command`) only where `mayRunCommands` — the CLI's own were taken
     /// away in a private chat (E1c) and the user's access level grants one.
     static func toolDefinitions(
-        attended: Bool, liveTurn: Bool = false, mayRunCommands: Bool = false
+        attended: Bool, liveTurn: Bool = false, mayRunCommands: Bool = false,
+        allowWrites: Bool = true
     ) -> [[String: Any]] {
-        guard attended else { return baseToolDefinitions }
-        var extra: [[String: Any]] = []
-        if liveTurn { extra.append(readURLDefinition) }
-        if liveTurn, mayRunCommands { extra.append(runCommandDefinition) }
-        return (baseToolDefinitions + extra).map { tool in
-            guard tool["name"] as? String == "dorax_ask" else { return tool }
-            var tool = tool
-            tool["description"] =
-                "Ask DoraX's own assistant to answer or do something on the user's Mac — a "
-                + "setting's state, the volume, an app action — and get back its answer, the "
-                + "steps it took and the receipts of what it ran. Anything that changes "
-                + "something shows the user DoraX's approval sheet and runs only if they "
-                + "approve; a denial comes back in the answer."
-            return tool
+        let listed: [[String: Any]]
+        if !attended {
+            listed = baseToolDefinitions
+        } else {
+            var extra: [[String: Any]] = []
+            if liveTurn { extra.append(readURLDefinition) }
+            if liveTurn, mayRunCommands, allowWrites { extra.append(runCommandDefinition) }
+            listed = (baseToolDefinitions + extra).map { tool in
+                guard tool["name"] as? String == "dorax_ask" else { return tool }
+                var tool = tool
+                tool["description"] =
+                    "Ask DoraX's own assistant to answer or do something on the user's Mac — a "
+                    + "setting's state, the volume, an app action — and get back its answer, the "
+                    + "steps it took and the receipts of what it ran. Anything that changes "
+                    + "something shows the user DoraX's approval sheet and runs only if they "
+                    + "approve; a denial comes back in the answer."
+                return tool
+            }
+        }
+        guard !allowWrites else { return listed }
+        return listed.filter { tool in
+            guard let name = tool["name"] as? String else { return true }
+            if name == "dorax_run_capability" { return true }
+            return !ToolEffectTable.effect(toolName: name, arguments: [:]).changesSomething
         }
     }
 
@@ -959,15 +978,32 @@ final class DoraXMCPServer: ObservableObject {
 
     func callTool(
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
-        nested: Bool = false
+        nested: Bool = false, suppliedTurnID: String? = nil
     ) async -> String {
         let registry = AgentToolRegistry.shared
+        let hasSuppliedTurnID = !(suppliedTurnID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let toolEffect = registry.effect(of: name, arguments: arguments)
+        if hasSuppliedTurnID && turn == nil {
+            if toolEffect.changesSomething {
+                return "This turn has ended; start it again."
+            }
+        } else if let turn, let turnState = registry.turnState(for: turn) {
+            if let refusal = registry.readOnlyRefusal(
+                toolName: name,
+                arguments: arguments,
+                turnEffect: turnState.effect,
+                surfaceReadsOnly: turnState.surfaceReadsOnly
+            ) {
+                return refusal
+            }
+        }
         // What the CLI turn has now read, for the outbound gate. These tools hand over the
         // user's screen, selection, tabs and file names (private) from apps whose text the
         // user did not write (untrusted).
         switch name {
         case "dorax_frontmost_app", "dorax_selection", "dorax_screenshot", "dorax_browser_tabs",
-            "dorax_find_files", "look", "read_data", "context_dock_look", "context_dock_read_data":
+            "dorax_find_files", "look", "read_data", "context_dock_look", "context_dock_read_data",
+            "dorax_read_data":
             // E1c: a CLI turn still holding its own fetch or shell does not get the user's data;
             // it is stopped and run again without them, and then this read goes ahead.
             if let turn, ClaudeCodeCLIService.stopBeforePrivateRead(turnID: turn.id) {
@@ -1083,13 +1119,17 @@ final class DoraXMCPServer: ObservableObject {
                 }
                 toolArgs["input"] = nestedInput
             }
-            return await callTool(named: "dorax_run_capability", arguments: toolArgs, attended: attended, turn: turn, nested: nested)
+            return await callTool(
+                named: "dorax_run_capability", arguments: toolArgs, attended: attended, turn: turn,
+                nested: nested, suppliedTurnID: suppliedTurnID)
 
         case "ask", "context_dock_ask":
             let query = (arguments["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return "query is required." }
             let app = arguments["app"] as? String
-            return await runTurn(query: query, app: app, attended: attended)
+            return await runNestedAsk(
+                query: query, app: app, attended: attended, turn: turn,
+                staleTurn: hasSuppliedTurnID && turn == nil, registry: registry)
         case "dorax_frontmost_app":
             // Read live rather than trusting the shared snapshot. That snapshot updates on
             // app-activation events, so an agent asking a second after the user switched
@@ -1129,11 +1169,10 @@ final class DoraXMCPServer: ObservableObject {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return "dorax_ask needs a query." }
             if let refusal = Self.askRefusal(nested: nested) { return refusal }
-            return await runTurn(
-                query: query,
-                app: (arguments["app"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines),
-                attended: attended)
+            let app = (arguments["app"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return await runNestedAsk(
+                query: query, app: app, attended: attended, turn: turn,
+                staleTurn: hasSuppliedTurnID && turn == nil, registry: registry)
 
         case "dorax_find_files":
             let query = (arguments["query"] as? String ?? "")
@@ -1308,6 +1347,27 @@ final class DoraXMCPServer: ObservableObject {
 
         default:
             return "Unknown tool \(name)."
+        }
+    }
+
+    private func runNestedAsk(
+        query: String,
+        app: String?,
+        attended: Bool,
+        turn: AgentTurnToken?,
+        staleTurn: Bool,
+        registry: AgentToolRegistry
+    ) async -> String {
+        let parentState = registry.turnState(for: turn)
+        let inheritedEffect: TurnEffect? = staleTurn ? .read : parentState?.effect
+        let surfaceReadsOnly = staleTurn || (parentState?.surfaceReadsOnly ?? false)
+        let inheritedBudget = surfaceReadsOnly
+            ? TurnToolBudget(query: query, provider: nil, allowedToolNames: nil, surfaceReadsOnly: true)
+            : TurnToolBudget.current
+        return await TurnEffect.$current.withValue(inheritedEffect) {
+            await TurnToolBudget.$current.withValue(inheritedBudget) {
+                await runTurn(query: query, app: app, attended: attended)
+            }
         }
     }
 

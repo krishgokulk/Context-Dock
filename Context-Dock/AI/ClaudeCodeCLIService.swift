@@ -343,12 +343,25 @@ enum ClaudeCodeCLIService {
     /// One question, one answer. No session is carried between calls: DoraX owns the
     /// conversation and sends the history it wants included, so a hidden second transcript
     /// inside the CLI would only be able to disagree with it.
+    /// A `.read` turn or read-only surface narrows `.full` access down to `.research` before
+    /// the CLI process starts so the CLI cannot use its own Edit/Write/Bash tools to modify
+    /// files on a question turn or read-only surface (#504).
+    static func effectiveToolAccess(
+        requested: ToolAccess,
+        effect: TurnEffect,
+        refusesChanges: Bool
+    ) -> ToolAccess {
+        guard requested == .full else { return requested }
+        return (effect == .read || refusesChanges) ? .research : requested
+    }
+
     static func send(
         prompt: String,
         systemPrompt: String?,
         model: String?,
         access: ToolAccess? = nil,
         workingDirectory: URL? = nil,
+        refusesChanges: Bool = false,
         /// Called as the turn runs, with the steps DoraX shows in its live progress list.
         /// Supplying it switches the CLI to streaming output.
         onProgress: (@Sendable (String) -> Void)? = nil
@@ -358,7 +371,8 @@ enum ClaudeCodeCLIService {
         try await TurnRecorder.run(provider: AIProvider.claudeCode.rawValue) {
             try await sendUntraced(
                 prompt: prompt, systemPrompt: systemPrompt, model: model, access: access,
-                workingDirectory: workingDirectory, onProgress: onProgress)
+                workingDirectory: workingDirectory, refusesChanges: refusesChanges,
+                onProgress: onProgress)
         }
     }
 
@@ -368,6 +382,7 @@ enum ClaudeCodeCLIService {
         model: String?,
         access: ToolAccess?,
         workingDirectory: URL?,
+        refusesChanges: Bool,
         onProgress: (@Sendable (String) -> Void)?
     ) async throws -> String {
         guard let binary = binaryPath() else { throw Failure.notInstalled }
@@ -379,7 +394,11 @@ enum ClaudeCodeCLIService {
             "system": systemPrompt?.count ?? 0, "message": prompt.count,
         ])
 
-        let access = access ?? AppSettings.shared.claudeCodeToolAccess
+        let turnEffect = TurnEffect.decideForCLITurn()
+        let surfaceReadsOnly = refusesChanges || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+        let requestedAccess = access ?? AppSettings.shared.claudeCodeToolAccess
+        let access = effectiveToolAccess(
+            requested: requestedAccess, effect: turnEffect, refusesChanges: surfaceReadsOnly)
         // Answering needs no folder, and reading project settings from wherever DoraX happened
         // to launch would make the answer depend on it. Anything that runs tools gets a real
         // directory, because "edit the file" has to mean somewhere.
@@ -397,7 +416,9 @@ enum ClaudeCodeCLIService {
             switch try await runOnce(
                 binary: binary, prompt: prompt, systemPrompt: systemPrompt, model: model,
                 access: access, directory: directory, scope: scope,
-                holdsPrivateData: holdsPrivate, recorder: recorder, onProgress: onProgress)
+                holdsPrivateData: holdsPrivate, turnEffect: turnEffect,
+                surfaceReadsOnly: surfaceReadsOnly,
+                recorder: recorder, onProgress: onProgress)
             {
             case .answered(let answer):
                 return answer
@@ -426,6 +447,8 @@ enum ClaudeCodeCLIService {
         directory: URL?,
         scope: GeneralChatScope?,
         holdsPrivateData: Bool,
+        turnEffect: TurnEffect,
+        surfaceReadsOnly: Bool,
         recorder: TurnRecorder?,
         onProgress: (@Sendable (String) -> Void)?
     ) async throws -> Attempt {
@@ -447,6 +470,7 @@ enum ClaudeCodeCLIService {
                 // A loop that runs DoraX capabilities between CLI passes already holds this
                 // conversation's taint; a fresh record would have forgotten what it read.
                 turn = shared
+                registry.markLiveCLITurn(turn, isLive: true)
             } else {
                 let bundleID = AgentToolRegistry.scopedBundleID(for: scope)
                 let earlier = sessionTaint(scope)
@@ -456,7 +480,12 @@ enum ClaudeCodeCLIService {
                     startsPrivate: OutboundGate.isPrivateDataApp(bundleID: bundleID)
                         || earlier.readPrivateData,
                     startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: bundleID)
-                        || earlier.readUntrustedContent)
+                        || earlier.readUntrustedContent,
+                    query: TurnUserText.current?.last ?? "",
+                    provider: .claudeCode,
+                    surfaceReadsOnly: surfaceReadsOnly,
+                    effect: turnEffect,
+                    isLiveCLI: true)
                 ownsTurn = true
             }
             cliTurn = turn
@@ -476,7 +505,11 @@ enum ClaudeCodeCLIService {
                 let registry = AgentToolRegistry.shared
                 // What this turn read stays with its session: the next turn sends it again.
                 noteRead(registry.taint.taint(for: cliTurn), in: scope)
-                if ownsTurn { registry.endTurn(cliTurn) }
+                if ownsTurn {
+                    registry.endTurn(cliTurn)
+                } else {
+                    registry.markLiveCLITurn(cliTurn, isLive: false)
+                }
                 if let mcpConfigPath { try? FileManager.default.removeItem(atPath: mcpConfigPath) }
             }
         }

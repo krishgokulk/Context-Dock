@@ -86,18 +86,19 @@ struct FrontmostAppTaskPlanTests {
         let plan = FrontmostAppTaskPlan.make(
             query: "Search Messages for launch date",
             bundleId: "com.apple.MobileSMS", appName: "Messages")
-        AgentToolRegistry.shared.prepareTurnBudget(
-            query: plan.goal, provider: .openAI, allowedToolNames: plan.allowedToolNames)
-        let names = AgentToolRegistry.shared.toolNamesAvailable(for: plan.goal)
+        let turn = AgentToolRegistry.shared.beginTurn(
+            userText: [plan.goal],
+            query: plan.goal,
+            provider: .openAI,
+            allowedToolNames: plan.allowedToolNames)
+        defer { AgentToolRegistry.shared.endTurn(turn) }
+        let names = AgentToolRegistry.shared.toolNamesAvailable(for: plan.goal, turn: turn)
 
         #expect(names.contains("find_capability"))
         #expect(names.contains("run_capability"))
         #expect(!names.contains("search_messages"))
         #expect(!names.contains("read_page"))
         #expect(!names.contains("run_command"))
-
-        AgentToolRegistry.shared.prepareTurnBudget(
-            query: "", provider: .openAI, allowedToolNames: nil)
     }
 
     // MARK: - Issue 204: a find/search in a record-set app is a data read, not a UI action
