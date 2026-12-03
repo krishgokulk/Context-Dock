@@ -1878,6 +1878,12 @@ final class AgentToolRegistry {
                 fallbackMatches = picked.compactMap { byID[$0] }
             }
 
+            if !matches.isEmpty || !adapterLines.isEmpty {
+                TurnRecorder.current?.noteRouteSource(.rule)
+            } else if !fallbackMatches.isEmpty {
+                TurnRecorder.current?.noteRouteSource(.model)
+            }
+
             guard !matches.isEmpty || !adapterLines.isEmpty || !fallbackMatches.isEmpty else {
                 return AgentToolResult(
                     success: true,

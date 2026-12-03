@@ -21,6 +21,14 @@
 import Foundation
 import Synchronization
 
+/// Which classifier chose the turn's route (#506).
+nonisolated enum TurnRouteSource: String, Codable, Sendable, Equatable {
+    /// Deterministic rule-based routing or word-matched capability discovery.
+    case rule
+    /// On-device model fallback (`CapabilityFallbackClassifier`).
+    case model
+}
+
 /// What one turn did, as written to the turn log.
 nonisolated struct TurnTrace: Codable, Sendable, Equatable {
 
@@ -121,6 +129,8 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
     var cancelled = false
     /// The first focus chosen this turn, when E7a focus filtering was active.
     var focus: TurnFocus?
+    /// Whether the turn's route came from deterministic rules or the model fallback (#506).
+    var routeSource: TurnRouteSource?
 
     var inputTokens: Int? { Self.sum(rounds.map(\.inputTokens)) }
     var cacheReadTokens: Int? { Self.sum(rounds.map(\.cacheReadTokens)) }
@@ -155,6 +165,7 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         case stopReason = "dorax.stop_reason"
         case cancelled = "dorax.cancelled"
         case focus = "dorax.focus"
+        case routeSource = "dorax.route_source"
         // Totals are written for a person reading the log; reading it back recomputes them.
         case inputTokens = "gen_ai.usage.input_tokens"
         case cacheReadTokens = "gen_ai.usage.cache_read.input_tokens"
@@ -180,6 +191,7 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         stopReason = try c.decodeIfPresent(String.self, forKey: .stopReason)
         cancelled = try c.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
         focus = try c.decodeIfPresent(TurnFocus.self, forKey: .focus)
+        routeSource = try c.decodeIfPresent(TurnRouteSource.self, forKey: .routeSource)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -200,6 +212,7 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         try c.encodeIfPresent(stopReason, forKey: .stopReason)
         if cancelled { try c.encode(cancelled, forKey: .cancelled) }
         try c.encodeIfPresent(focus, forKey: .focus)
+        try c.encodeIfPresent(routeSource, forKey: .routeSource)
         try c.encodeIfPresent(inputTokens, forKey: .inputTokens)
         try c.encodeIfPresent(cacheReadTokens, forKey: .cacheReadTokens)
         try c.encodeIfPresent(cacheWriteTokens, forKey: .cacheWriteTokens)
@@ -337,6 +350,17 @@ nonisolated final class TurnRecorder: Sendable {
         guard !reason.isEmpty else { return }
         state.withLock { trace in
             if trace.stopReason == nil { trace.stopReason = reason }
+        }
+    }
+
+    /// Records whether the turn's route came from deterministic rules or the model fallback (#506).
+    /// `.model` wins over `.rule` so a turn that fell back to `CapabilityFallbackClassifier`
+    /// is never misreported as purely rule-routed.
+    func noteRouteSource(_ source: TurnRouteSource) {
+        state.withLock { trace in
+            if trace.routeSource == nil || source == .model {
+                trace.routeSource = source
+            }
         }
     }
 
