@@ -20,6 +20,12 @@ multi-agent safety rules, and where the docs live. Everything else belongs in `d
   `docs/runbooks/coordinate-across-accounts.md` — the repo is the handoff, never the chat.
   On the Mac: `/loop /builder`. In the cloud: `/planner`.
 
+## Swift and macOS skills
+
+Every coding agent uses [the task-based skill map](docs/engineering/swift-agent-workflow.md) for
+Swift, SwiftUI, Xcode, and macOS UI work. Open the relevant skill directly when your client does
+not discover it. Use the repository scripts and architecture as the source of truth.
+
 ## DoraX architecture rule
 
 One Dock, focus-scoped; job separation via participants + intent + lane (owner 2026-10-27, #327).
