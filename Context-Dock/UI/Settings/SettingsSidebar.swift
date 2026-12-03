@@ -2,51 +2,45 @@ import SwiftUI
 
 struct SettingsSidebar: View {
     @Binding var selectedPage: SettingsPage
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
-    var body: some View {
-        // Native sidebar List → macOS 26 Liquid Glass chrome (translucent,
-        // floating, system selection highlight) handled by NavigationSplitView.
-        // Flat icon rows under grey section headers — every row shares one icon
-        // column and one text indent, matching System Settings / Raycast.
-        List(selection: $selectedPage) {
-            ForEach(SettingsSidebarSection.all) { section in
-                Section {
-                    ForEach(section.rows) { row in
-                        if let page = row.page {
-                            sidebarLabel(page, title: row.title)
-                                .tag(page)
-                        }
-                    }
-                } header: {
-                    Text(section.title)
-                }
-            }
-        }
-        .listStyle(.sidebar)
+    private var results: [SettingsPage] {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? SettingsNavigation.destinations.compactMap { $0.first }
+            : SettingsSearch.matches(query)
     }
 
-    /// Pages still marked BETA — the AI providers and the Extensions pair (Apps, Store / Packs).
-    private static let betaPages: Set<SettingsPage> = [.aiProviders, .integrations, .plugins]
-
-    private func sidebarLabel(_ page: SettingsPage, title: String) -> some View {
-        Label {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 13))
-                if Self.betaPages.contains(page) {
-                    Text("BETA")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(Color.purple.opacity(0.15), in: Capsule())
+    var body: some View {
+        VStack(spacing: 6) {
+            TextField("Search Settings", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .focused($searchFocused)
+                .onSubmit {
+                    if let first = results.first { selectedPage = first }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+            List(selection: Binding(
+                get: { query.isEmpty ? SettingsNavigation.group(for: selectedPage).first ?? selectedPage : selectedPage },
+                set: { if $0 != selectedPage { selectedPage = $0 } }
+            )) {
+                ForEach(results) { page in
+                    Label(page.title, systemImage: page.icon)
+                        .tag(page)
                 }
             }
-        } icon: {
-            Image(systemName: page.icon)
-                .font(.system(size: 13))
-                .foregroundStyle(page.color)
-                .frame(width: 20, alignment: .center)
+            .listStyle(.sidebar)
+            if results.isEmpty {
+                Text("No matching settings")
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 12)
+            }
+        }
+        .background(alignment: .topLeading) {
+            Button("Search Settings") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .hidden()
         }
     }
 }

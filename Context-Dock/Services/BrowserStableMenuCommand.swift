@@ -20,8 +20,9 @@ enum BrowserStableMenuCommand {
         "show all history", "show history", "show personal history", "clear history",
         "reopen last closed window", "reopen last closed tab",
         "reopen all windows from last session", "recently closed",
-        "show bookmarks", "edit bookmarks", "add bookmark", "bookmark all tabs",
-        "show bookmarks editor", "add to reading list",
+        "show bookmarks", "show all bookmarks", "edit bookmarks", "add bookmark",
+        "bookmark all tabs", "show bookmarks editor", "add to reading list",
+        "show reading list",
     ]
 
     /// True when this menu item title names a stable command rather than a page.

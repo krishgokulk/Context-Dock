@@ -16,8 +16,30 @@ struct BrowserURLLibraryEntry: Identifiable, Equatable {
     let kind: Kind
     let browserName: String
     let browserBundleId: String
+    let folder: String?
+    let isReadingList: Bool
 
-    var id: String { "\(browserBundleId):\(kind.rawValue):\(url.absoluteString)" }
+    init(
+        title: String,
+        url: URL,
+        visitDate: Date?,
+        kind: Kind,
+        browserName: String,
+        browserBundleId: String,
+        folder: String? = nil,
+        isReadingList: Bool = false
+    ) {
+        self.title = title
+        self.url = url
+        self.visitDate = visitDate
+        self.kind = kind
+        self.browserName = browserName
+        self.browserBundleId = browserBundleId
+        self.folder = folder
+        self.isReadingList = isReadingList
+    }
+
+    var id: String { "\(browserBundleId):\(kind.rawValue):\(isReadingList ? "rl:" : "")\(url.absoluteString)" }
 
     var domain: String {
         guard let host = url.host else { return url.absoluteString }
@@ -27,6 +49,8 @@ struct BrowserURLLibraryEntry: Identifiable, Equatable {
     var dateGroupTitle: String {
         switch kind {
         case .bookmark:
+            if isReadingList { return "\(browserName) Reading List" }
+            if let folder, !folder.isEmpty { return "\(browserName) • \(folder)" }
             return "\(browserName) Bookmarks"
         case .tab:
             return "\(browserName) Tabs"
@@ -34,6 +58,18 @@ struct BrowserURLLibraryEntry: Identifiable, Equatable {
             return BrowserURLLibraryService.dateGroupTitle(for: visitDate)
         }
     }
+}
+
+struct BrowserLibraryImportSummary: Identifiable, Equatable, Sendable {
+    let bundleId: String
+    let browserName: String
+    let bookmarksCount: Int
+    let readingListCount: Int
+    let historyCount: Int
+    let requiresFullDiskAccess: Bool
+
+    var id: String { bundleId }
+    var totalCount: Int { bookmarksCount + readingListCount + historyCount }
 }
 
 final class BrowserURLLibraryService: @unchecked Sendable {
@@ -53,6 +89,9 @@ final class BrowserURLLibraryService: @unchecked Sendable {
     private var refreshedAt: Date = .distantPast
     private var isRefreshing = false
     private let freshness: TimeInterval = 60
+    @MainActor private(set) var summaries: [BrowserLibraryImportSummary] = []
+    @MainActor private(set) var lastImportedAt: Date?
+    @MainActor private(set) var hasFullDiskAccess: Bool = FullDiskAccessCheck.isGranted()
 
     private init() {}
 
@@ -61,40 +100,80 @@ final class BrowserURLLibraryService: @unchecked Sendable {
         bundleId: String? = nil,
         limit: Int = 24
     ) -> [BrowserURLLibraryEntry] {
-        let query = normalized(rawQuery)
-        let sourceFiltered = cached.filter { entry in
+        Self.filterEntries(cached, matching: rawQuery, bundleId: bundleId, limit: limit)
+    }
+
+    /// Balanced Global Search index feed: keeps both recent History visits and real Bookmarks /
+    /// Reading List items so large histories never truncate bookmarks out of the index.
+    func indexedEntries(
+        historyLimit: Int = 1000,
+        bookmarkLimit: Int = 1000
+    ) -> [BrowserURLLibraryEntry] {
+        let sorted = cached.sorted(by: Self.entrySort)
+        let history = sorted.filter { $0.kind == .history }.prefix(historyLimit)
+        let bookmarks = sorted.filter { $0.kind == .bookmark }.prefix(bookmarkLimit)
+        return Array(history) + Array(bookmarks)
+    }
+
+    nonisolated static func filterEntries(
+        _ source: [BrowserURLLibraryEntry],
+        matching rawQuery: String,
+        bundleId: String? = nil,
+        limit: Int = 24
+    ) -> [BrowserURLLibraryEntry] {
+        let query = normalizedText(rawQuery)
+        let sourceFiltered = source.filter { entry in
             guard let bundleId, !bundleId.isEmpty else { return true }
             return entry.browserBundleId.caseInsensitiveCompare(bundleId) == .orderedSame
         }
-        let snapshot = sourceFiltered.sorted(by: Self.entrySort)
 
-        if query.isEmpty || ["recent", "recents", "history", "url", "urls", "bookmark", "bookmarks"].contains(query) {
+        let bookmarkKeywords: Set<String> = ["bookmark", "bookmarks", "favorite", "favorites"]
+        let readingListKeywords: Set<String> = ["reading"]
+        let historyKeywords: Set<String> = ["history", "recent", "recents", "visited"]
+
+        let rawTokens = query.split(separator: " ").map(String.init)
+        let wantsReadingList = query.contains("reading list")
+            || (rawTokens.contains("reading") && rawTokens.contains("list"))
+        let wantsBookmarks = !wantsReadingList
+            && rawTokens.contains(where: { bookmarkKeywords.contains($0) })
+        let wantsHistory = rawTokens.contains(where: { historyKeywords.contains($0) })
+
+        var pool = sourceFiltered
+        if wantsReadingList {
+            pool = pool.filter { $0.kind == .bookmark && $0.isReadingList }
+        } else if wantsBookmarks && !wantsHistory {
+            pool = pool.filter { $0.kind == .bookmark }
+        } else if wantsHistory && !wantsBookmarks {
+            pool = pool.filter { $0.kind == .history }
+        }
+
+        let snapshot = pool.sorted(by: entrySort)
+
+        let intentOnlyTokens: Set<String> = bookmarkKeywords
+            .union(historyKeywords)
+            .union(readingListKeywords)
+            .union(["list", "url", "urls", "open", "all", "show", "browser"])
+        let remainingTokens = rawTokens.filter { !intentOnlyTokens.contains($0) }
+
+        if query.isEmpty || remainingTokens.isEmpty {
             return Array(snapshot.prefix(limit))
         }
 
-        // Token match, not literal-phrase match. "github page" was matched as one
-        // substring — no URL/title contains "github page", so real github visits were
-        // missed. Split into tokens (≥3 chars), match any, and rank by how many tokens
-        // an entry hits so the strongest match floats up.
-        let tokens = query.split(separator: " ").map(String.init).filter { $0.count >= 3 }
+        let tokens = remainingTokens.filter { $0.count >= 3 }
         guard !tokens.isEmpty else {
+            let shortQuery = remainingTokens.joined(separator: " ")
             return Array(
-                snapshot.filter {
-                    normalized($0.title).contains(query)
-                        || normalized($0.url.absoluteString).contains(query)
-                        || normalized($0.domain).contains(query)
-                }.prefix(limit))
+                snapshot.filter { entryHaystack($0).contains(shortQuery) }.prefix(limit)
+            )
         }
         struct Match { let entry: BrowserURLLibraryEntry; let score: Int; let order: Int }
         var matches: [Match] = []
         for (index, entry) in snapshot.enumerated() {
-            let hay = normalized(entry.title) + " " + normalized(entry.url.absoluteString)
-                + " " + normalized(entry.domain)
+            let hay = entryHaystack(entry)
             var score = 0
             for token in tokens where hay.contains(token) { score += 1 }
             if score > 0 { matches.append(Match(entry: entry, score: score, order: index)) }
         }
-        // More matching tokens first; original (date-sorted) order within a score.
         matches.sort { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
         return matches.prefix(limit).map(\.entry)
     }
@@ -147,22 +226,63 @@ final class BrowserURLLibraryService: @unchecked Sendable {
     @MainActor
     var refreshInProgress: Bool { isRefreshing }
 
+    /// Checks whether Full Disk Access just transitioned from denied to granted and,
+    /// if so, forces a fresh browser library import and invalidates downstream caches.
+    @MainActor
+    func checkFullDiskAccessTransition() {
+        let granted = FullDiskAccessCheck.isGranted()
+        let transitionedToGranted = granted && !hasFullDiskAccess
+        hasFullDiskAccess = granted
+        if transitionedToGranted || (granted && lastImportedAt == nil && !isRefreshing) {
+            forceRefresh {
+                GlobalSearchIndexBuilder.shared.rebuild(force: true)
+            }
+        }
+    }
+
+    /// Forces an immediate refresh regardless of the `freshness` TTL (e.g. after FDA
+    /// is granted or when the user clicks Import / Refresh Now in Privacy settings).
+    func forceRefresh(completion: @escaping @MainActor () -> Void = {}) {
+        refreshedAt = .distantPast
+        if isRefreshing {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                while self.isRefreshing {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                self.refresh(completion: completion)
+            }
+            return
+        }
+        refresh(completion: completion)
+    }
+
     func refresh(completion: @escaping @MainActor () -> Void) {
         guard !isRefreshing else { return }
         isRefreshing = true
-        let task = Task.detached(priority: .utility) { Self.readAll(limitPerProfile: 1200) }
+        let fdaGranted = FullDiskAccessCheck.isGranted()
+        let task = Task.detached(priority: .utility) {
+            Self.readAllWithSummaries(limitPerProfile: 2000, hasFullDiskAccess: fdaGranted)
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let entries = await task.value
-            if !entries.isEmpty {
-                cached = entries
+            let result = await task.value
+            if !result.entries.isEmpty {
+                cached = result.entries
+            } else if fdaGranted {
+                cached = []
             }
+            summaries = result.summaries
+            hasFullDiskAccess = fdaGranted
+            lastImportedAt = Date()
             // Always advance the freshness stamp, even on an EMPTY read (no browser
             // history, locked DBs, or Full Disk Access not granted). Otherwise the
             // cache never counts as fresh, so every dock rebuild re-refreshes and the
             // completion reschedules another rebuild — an infinite ~100% CPU loop.
             refreshedAt = Date()
             isRefreshing = false
+            DoraxPackV3Runtime.shared.invalidateCache(forPackID: "safari")
+            NotificationCenter.default.post(name: .browserLibraryDidUpdate, object: nil)
             completion()
             GlobalContextResultSource.shared.refresh()
         }
@@ -212,9 +332,13 @@ final class BrowserURLLibraryService: @unchecked Sendable {
         return (lhs.visitDate ?? .distantPast) > (rhs.visitDate ?? .distantPast)
     }
 
-    nonisolated private static func readAll(limitPerProfile: Int) -> [BrowserURLLibraryEntry] {
+    nonisolated private static func readAllWithSummaries(
+        limitPerProfile: Int,
+        hasFullDiskAccess: Bool
+    ) -> (entries: [BrowserURLLibraryEntry], summaries: [BrowserLibraryImportSummary]) {
+        let profiles = browserProfiles()
         var entries: [BrowserURLLibraryEntry] = []
-        for profile in browserProfiles() {
+        for profile in profiles {
             switch profile.family {
             case .safari:
                 entries += readSafariHistory(profile: profile, limit: limitPerProfile)
@@ -229,9 +353,44 @@ final class BrowserURLLibraryService: @unchecked Sendable {
         }
 
         var seen = Set<String>()
-        return entries.sorted(by: entrySort).filter { entry in
-            let key = "\(entry.browserBundleId):\(entry.kind.rawValue):\(entry.url.absoluteString)"
-            return seen.insert(key).inserted
+        let deduplicated = entries.sorted(by: entrySort).filter { entry in
+            return seen.insert(entry.id).inserted
+        }
+        let summaries = buildSummaries(
+            from: deduplicated,
+            profiles: profiles,
+            hasFullDiskAccess: hasFullDiskAccess
+        )
+        return (deduplicated, summaries)
+    }
+
+    nonisolated private static func buildSummaries(
+        from entries: [BrowserURLLibraryEntry],
+        profiles: [BrowserProfile],
+        hasFullDiskAccess: Bool
+    ) -> [BrowserLibraryImportSummary] {
+        var order: [(bundleId: String, name: String)] = []
+        var seenBundles = Set<String>()
+        for profile in profiles where seenBundles.insert(profile.bundleId).inserted {
+            order.append((profile.bundleId, profile.appName))
+        }
+        for entry in entries where seenBundles.insert(entry.browserBundleId).inserted {
+            order.append((entry.browserBundleId, entry.browserName))
+        }
+        return order.map { item in
+            let subset = entries.filter { $0.browserBundleId == item.bundleId }
+            let bookmarks = subset.filter { $0.kind == .bookmark && !$0.isReadingList }.count
+            let readingList = subset.filter { $0.kind == .bookmark && $0.isReadingList }.count
+            let history = subset.filter { $0.kind == .history }.count
+            let needsFDA = item.bundleId == "com.apple.Safari" && !hasFullDiskAccess
+            return BrowserLibraryImportSummary(
+                bundleId: item.bundleId,
+                browserName: item.name,
+                bookmarksCount: bookmarks,
+                readingListCount: readingList,
+                historyCount: history,
+                requiresFullDiskAccess: needsFDA
+            )
         }
     }
 
@@ -332,32 +491,94 @@ final class BrowserURLLibraryService: @unchecked Sendable {
                 from: data, options: [], format: nil) as? [String: Any]
         else { return [] }
 
+        return scanSafariBookmarksPlist(
+            plist,
+            browserName: profile.appName,
+            bundleId: profile.bundleId
+        )
+    }
+
+    /// Parses a Safari `Bookmarks.plist` dictionary into bookmark & Reading List entries,
+    /// preserving readable folder paths and skipping proxy/placeholder nodes.
+    nonisolated static func scanSafariBookmarksPlist(
+        _ plist: [String: Any],
+        browserName: String = "Safari",
+        bundleId: String = "com.apple.Safari"
+    ) -> [BrowserURLLibraryEntry] {
+        let profile = BrowserProfile(
+            appName: browserName,
+            bundleId: bundleId,
+            historyPath: nil,
+            bookmarksPath: nil,
+            family: .safari
+        )
         var entries: [BrowserURLLibraryEntry] = []
-        scanSafariBookmarkNode(plist, profile: profile, entries: &entries)
+        scanSafariBookmarkNode(
+            plist,
+            profile: profile,
+            folderStack: [],
+            inReadingList: false,
+            entries: &entries
+        )
         return entries
     }
 
     nonisolated private static func scanSafariBookmarkNode(
         _ node: [String: Any],
         profile: BrowserProfile,
+        folderStack: [String],
+        inReadingList: Bool,
         entries: inout [BrowserURLLibraryEntry]
     ) {
+        if (node["WebBookmarkType"] as? String) == "WebBookmarkTypeProxy" {
+            return
+        }
+
+        let rawTitle = (node["Title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isReadingListNode = inReadingList || rawTitle == "com.apple.ReadingList"
+
         if let urlString = node["URLString"] as? String {
             let title = (node["URIDictionary"] as? [String: Any])?["title"] as? String
                 ?? node["Title"] as? String
                 ?? urlString
+            let readingListMeta = node["ReadingList"] as? [String: Any]
+            let dateAdded = readingListMeta?["DateAdded"] as? Date
+            let folder = isReadingListNode ? "Reading List" : (folderStack.isEmpty ? nil : folderStack.joined(separator: " / "))
             if let entry = makeEntry(
                 title: title,
                 urlString: urlString,
-                date: nil,
+                date: dateAdded,
                 kind: .bookmark,
-                profile: profile)
+                profile: profile,
+                folder: folder,
+                isReadingList: isReadingListNode)
             {
                 entries.append(entry)
             }
         }
+
+        var nextStack = folderStack
+        if (node["WebBookmarkType"] as? String) == "WebBookmarkTypeList",
+           let rawTitle, !rawTitle.isEmpty,
+           rawTitle != "com.apple.ReadingList"
+        {
+            let displayFolder: String
+            switch rawTitle {
+            case "BookmarksBar": displayFolder = "Favorites"
+            case "BookmarksMenu": displayFolder = "Bookmarks Menu"
+            default: displayFolder = rawTitle
+            }
+            nextStack.append(displayFolder)
+        }
+
         for child in (node["Children"] as? [[String: Any]]) ?? [] {
-            scanSafariBookmarkNode(child, profile: profile, entries: &entries)
+            scanSafariBookmarkNode(
+                child,
+                profile: profile,
+                folderStack: nextStack,
+                inReadingList: isReadingListNode,
+                entries: &entries
+            )
         }
     }
 
@@ -499,7 +720,9 @@ final class BrowserURLLibraryService: @unchecked Sendable {
         urlString: String,
         date: Date?,
         kind: BrowserURLLibraryEntry.Kind,
-        profile: BrowserProfile
+        profile: BrowserProfile,
+        folder: String? = nil,
+        isReadingList: Bool = false
     ) -> BrowserURLLibraryEntry? {
         guard let url = URL(string: urlString),
             url.scheme == "https" || url.scheme == "http"
@@ -510,7 +733,9 @@ final class BrowserURLLibraryService: @unchecked Sendable {
             visitDate: date,
             kind: kind,
             browserName: profile.appName,
-            browserBundleId: profile.bundleId)
+            browserBundleId: profile.bundleId,
+            folder: folder,
+            isReadingList: isReadingList)
     }
 
     nonisolated private static func chromiumDate(_ raw: Double?) -> Date? {
@@ -523,7 +748,18 @@ final class BrowserURLLibraryService: @unchecked Sendable {
         return Date(timeIntervalSince1970: raw / 1_000_000)
     }
 
-    nonisolated private func normalized(_ value: String) -> String {
+    nonisolated private static func entryHaystack(_ entry: BrowserURLLibraryEntry) -> String {
+        let base = normalizedText(entry.title)
+            + " " + normalizedText(entry.url.absoluteString)
+            + " " + normalizedText(entry.domain)
+            + " " + normalizedText(entry.browserName)
+        if let folder = entry.folder, !folder.isEmpty {
+            return base + " " + normalizedText(folder)
+        }
+        return base
+    }
+
+    nonisolated private static func normalizedText(_ value: String) -> String {
         value.lowercased()
             .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)

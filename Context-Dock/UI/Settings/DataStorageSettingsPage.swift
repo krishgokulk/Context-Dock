@@ -115,10 +115,7 @@ struct DataStorageSettingsPage: View {
                     .padding(.vertical, 12)
                 }
 
-                CardSection(title: "Search Directories", systemImage: "folder.fill") {
-                    SearchDirectoriesListView()
-                        .padding(.vertical, 12)
-                }
+
             }
             .padding(28)
         }

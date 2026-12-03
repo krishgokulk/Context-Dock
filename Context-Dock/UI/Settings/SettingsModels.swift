@@ -17,6 +17,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case permissions
     case appearance
     case hotkeys
+    case searchSources
     case dataStorage
     case updates
     case labs
@@ -28,9 +29,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .aiProviders: return "Ask & Providers"
+        case .aiProviders: return "AI Providers"
         case .integrations: return "Apps & Integrations"
-        case .plugins: return "Store / Packs"
+        case .plugins: return "Packs"
         case .appPacks: return "App Packs"
         case .extensionsGlobalWithSelection: return "With Selection"
         case .extensionsGlobalWithoutSelection: return "Commands"
@@ -40,15 +41,20 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .mediaActions: return "Act on this"
         case .workflows: return "Automation / Workflows"
         case .shortcutSheetWorkflows: return "Selection Scope"
-        case .permissions: return "Privacy"
+        case .permissions: return "Privacy & Permissions"
         case .appearance: return "Appearance"
-        case .hotkeys: return "Hotkeys"
-        case .dataStorage: return "Find"
+        case .hotkeys: return "Shortcuts"
+        case .searchSources: return "Search & Actions"
+        case .dataStorage: return "Storage & Backups"
         case .updates: return "Updates"
         case .labs: return "Labs"
         case .advanced: return "Advanced"
         case .about: return "About"
         }
+    }
+
+    var sectionTitle: String {
+        self == .searchSources ? "Search Sources" : title
     }
 
     var subtitle: String {
@@ -69,7 +75,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .permissions: return "What leaves your Mac, and what DoraX can reach."
         case .appearance: return "Visual preferences for dock and panels."
         case .hotkeys: return "Global keyboard shortcuts and launcher bindings."
-        case .dataStorage: return "Search folders, local indexes, backups, cache, and storage."
+        case .searchSources: return "Choose where to search and manage your actions."
+        case .dataStorage: return "Local data, cache, and backups."
         case .updates: return "Version and update policy."
         case .labs: return "Experimental features, off by default."
         case .advanced: return "Developer metadata, menu cache, and diagnostics."
@@ -95,6 +102,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .permissions: return "lock.shield.fill"
         case .appearance: return "paintpalette.fill"
         case .hotkeys: return "keyboard.fill"
+        case .searchSources: return "magnifyingglass"
         case .dataStorage: return "internaldrive.fill"
         case .updates: return "arrow.down.circle.fill"
         case .labs: return "flask.fill"
@@ -121,7 +129,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .permissions: return .yellow
         case .appearance: return .cyan
         case .hotkeys: return .mint
-        case .dataStorage: return .brown
+        case .searchSources, .dataStorage: return .brown
         case .updates: return .blue
         case .labs: return .purple
         case .advanced: return .gray
@@ -143,38 +151,21 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 }
 
-struct SettingsSidebarSection: Identifiable {
-    let id: String
-    let title: String
-    let rows: [SettingsSidebarRow]
-}
+extension SettingsPage: Sendable {}
 
-struct SettingsSidebarRow: Identifiable {
-    let id: String
-    let title: String
-    let page: SettingsPage?
-    let children: [SettingsPage]
-
-    init(_ title: String, page: SettingsPage? = nil, children: [SettingsPage] = []) {
-        self.id = page?.id ?? title
-        self.title = title
-        self.page = page
-        self.children = children
-    }
-}
-
-extension SettingsSidebarSection {
-    /// B2 (#35): General · Hotkeys · Find · Ask & Providers · Act on this · Apps & Integrations ·
-    /// Privacy · Labs · Updates · About, with Appearance, Store / Packs and Advanced kept beside
-    /// their nearest page (owner 2026-12-01). Legacy page cases keep their rawValues for deep links.
-    static let all: [SettingsSidebarSection] = [
-        section("general", "General", [.general, .appearance, .hotkeys]),
-        section("findAsk", "Find & Ask", [.dataStorage, .aiProviders]),
-        section("act", "Act", [.mediaActions, .integrations, .plugins]),
-        section("system", "System", [.permissions, .labs, .advanced, .updates, .about]),
+enum SettingsNavigation {
+    static let destinations: [[SettingsPage]] = [
+        [.general, .about, .updates],
+        [.appearance],
+        [.hotkeys],
+        [.searchSources, .extensionsGlobalWithoutSelection, .extensionsGlobalWithSelection, .mediaActions, .workflows],
+        [.aiProviders],
+        [.integrations, .plugins],
+        [.permissions],
+        [.advanced, .dataStorage, .labs]
     ]
 
-    private static func section(_ id: String, _ title: String, _ pages: [SettingsPage]) -> SettingsSidebarSection {
-        SettingsSidebarSection(id: id, title: title, rows: pages.map { SettingsSidebarRow($0.title, page: $0) })
+    static func group(for page: SettingsPage) -> [SettingsPage] {
+        destinations.first { $0.contains(page) } ?? [page]
     }
 }

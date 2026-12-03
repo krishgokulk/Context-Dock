@@ -12,22 +12,43 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             if chrome.sidebarVisible {
                 SettingsSidebar(selectedPage: $selectedPage)
-                    .frame(width: 220)
+                    .frame(width: 204)
                     .transition(.move(edge: .leading).combined(with: .opacity))
 
                 Divider()
             }
 
-            SettingsDetailView(
-                page: selectedPage,
-                integrationDestination: integrationDestination
-            )
+            VStack(spacing: 0) {
+                let group = SettingsNavigation.group(for: selectedPage)
+                if group.count > 1 {
+                    Picker("Section", selection: $selectedPage) {
+                        ForEach(group) { page in
+                            Text(page.sectionTitle).tag(page)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                }
+                SettingsDetailView(
+                    page: selectedPage,
+                    integrationDestination: integrationDestination
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.usesSettingsCards, true)
         .onReceive(NotificationCenter.default.publisher(for: .openSettingsPage)) { note in
             // The one decoder: typed integration payloads and bare legacy page raw values
             // both arrive here, and selection plus destination move together.
+            if let raw = note.userInfo?["page"] as? String,
+               let page = SettingsPage(rawValue: raw),
+               SettingsNavigation.group(for: page).first == .searchSources {
+                selectedPage = page
+                return
+            }
             if let destination = SettingsRouteResolver.destination(from: note.userInfo) {
                 integrationDestination = destination
                 selectedPage = .integrations

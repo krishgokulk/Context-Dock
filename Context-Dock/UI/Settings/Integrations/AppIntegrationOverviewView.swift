@@ -22,6 +22,9 @@ struct AppIntegrationCapabilitiesView: View {
     @State private var showLiveMenus = false
     @State private var showCLIPicker = false
     @State private var showUTCPConnect = false
+    @State private var showMCPSetup = false
+    @State private var testingServers: Set<UUID> = []
+    @State private var serverStatuses: [UUID: String] = [:]
     @State private var isEnriching = false
     @State private var enrichmentStatus: String?
 
@@ -50,6 +53,9 @@ struct AppIntegrationCapabilitiesView: View {
                 appName: summary.appName,
                 bundleId: summary.bundleID,
                 alreadyLinked: Set(summary.cliTools.map(\.id)))
+        }
+        .sheet(isPresented: $showMCPSetup) {
+            AddMCPServerSheet(appName: summary.appName, bundleId: summary.bundleID)
         }
         .sheet(isPresented: $showUTCPConnect) {
             IntegrationAPIConnectSheet(
@@ -120,6 +126,7 @@ struct AppIntegrationCapabilitiesView: View {
         enum Safety: String {
             case read = "Read"
             case write = "Write"
+            case registered = "Registered"
         }
 
         let id: String
@@ -218,9 +225,9 @@ struct AppIntegrationCapabilitiesView: View {
                     icon: "server.rack",
                     tint: .orange,
                     title: server.name,
-                    intent: "Connected tool server (\(server.transport))",
-                    triggerText: "Trigger: \(server.command)",
-                    safety: .read,
+                    intent: serverStatuses[server.id] ?? "Registered tool server (\(server.transport))",
+                    triggerText: server.command,
+                    safety: .registered,
                     editableAction: nil,
                     onDelete: {
                         mcpManager.unlink(id: server.id, from: summary.bundleID)
@@ -304,6 +311,11 @@ struct AppIntegrationCapabilitiesView: View {
                         showCLIPicker = true
                     } label: {
                         Label("💻 Link Installed CLI Tool…", systemImage: "terminal")
+                    }
+                    Button {
+                        showMCPSetup = true
+                    } label: {
+                        Label("Add MCP Server…", systemImage: "server.rack")
                     }
                     Button {
                         showUTCPConnect = true
@@ -420,6 +432,24 @@ struct AppIntegrationCapabilitiesView: View {
         }
     }
 
+    private func testConnection(_ server: MCPServerConfig) {
+        guard testingServers.insert(server.id).inserted else { return }
+        Task { @MainActor in
+            let client = MCPClient(config: server)
+            let status: String
+            do {
+                try await client.connect(discoverTools: false)
+                let count = try await client.discoverToolCount()
+                status = "Connected · \(count) tools found"
+            } catch {
+                status = "Connection failed · \(error.localizedDescription)"
+            }
+            await client.shutdown()
+            serverStatuses[server.id] = status
+            testingServers.remove(server.id)
+        }
+    }
+
     private func capabilityRow(_ item: UnifiedCapabilityRowItem) -> some View {
         HStack(spacing: 10) {
             Image(systemName: item.icon)
@@ -441,9 +471,9 @@ struct AppIntegrationCapabilitiesView: View {
                             in: Capsule())
                 }
                 Text(item.intent)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(item.triggerText)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
@@ -451,6 +481,14 @@ struct AppIntegrationCapabilitiesView: View {
             }
 
             Spacer(minLength: 8)
+
+            if let server = summary.mcpServers.first(where: { item.id == "mcp:\($0.id.uuidString)" }) {
+                Button(testingServers.contains(server.id) ? "Testing…" : "Test Connection") {
+                    testConnection(server)
+                }
+                .controlSize(.small)
+                .disabled(testingServers.contains(server.id))
+            }
 
             if let editable = item.editableAction {
                 Button {

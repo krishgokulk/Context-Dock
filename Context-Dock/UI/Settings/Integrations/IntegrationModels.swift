@@ -15,7 +15,7 @@ enum AppDetailTab: String, CaseIterable, Identifiable, Codable, Equatable {
 
     var title: String {
         switch self {
-        case .capabilities: return "Capabilities & Skills"
+        case .capabilities: return "Tools & Skills"
         case .agent: return "Agent (AGENT.md)"
         case .access: return "Access & Permissions"
         }

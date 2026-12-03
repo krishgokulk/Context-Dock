@@ -15,7 +15,7 @@ enum SettingsSearch {
 
     /// The pages the sidebar shows, in its order — the ones a user can reach.
     static var pages: [SettingsPage] {
-        SettingsSidebarSection.all.flatMap { $0.rows.flatMap { ($0.page.map { [$0] } ?? []) + $0.children } }
+        SettingsNavigation.destinations.flatMap { $0 }
     }
 
     /// What else a page answers to, beyond its title and subtitle.
@@ -23,12 +23,13 @@ enum SettingsSearch {
         switch page {
         case .general: return ["launch", "login", "startup", "clipboard"]
         case .aiProviders: return ["ask", "ai", "model", "models", "provider", "api", "key", "openai", "claude", "anthropic", "gemini", "ollama", "codex", "antigravity", "agy", "subscription"]
-        case .integrations: return ["apps", "app", "pets", "pet", "integrations"]
+        case .integrations: return ["apps", "app", "pets", "pet", "integrations", "mcp", "connector"]
         case .plugins: return ["store", "packs", "plugins", "extensions", "install"]
-        case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security"]
+        case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security", "full", "disk", "access", "microphone", "browser", "safari"]
         case .appearance: return ["theme", "dark", "light", "look", "colour", "color"]
         case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey"]
-        case .dataStorage: return ["data", "storage", "backup", "cache", "index", "folders", "search", "storage"]
+        case .searchSources: return ["find", "index", "folders", "search"]
+        case .dataStorage: return ["data", "storage", "backup", "cache"]
         case .updates: return ["update", "version", "upgrade"]
         case .mediaActions: return ["act", "media", "image", "video", "audio", "pdf", "selection"]
         case .labs: return ["labs", "experimental", "beta", "features"]

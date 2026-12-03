@@ -49,4 +49,7 @@ extension Notification.Name {
     // MARK: - AI / intent
     static let intentConflictDetected    = Notification.Name("com.ilauncher.intentConflictDetected")
 
+    // MARK: - Browser library / Privacy
+    static let browserLibraryDidUpdate     = Notification.Name("browserLibraryDidUpdate")
+
 }

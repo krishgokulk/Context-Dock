@@ -5,6 +5,7 @@ struct ChatGPTSubscriptionConfigView: View {
     @State private var models: [CodexCLIService.SubscriptionModel] = []
     @State private var status = "Checking Codex sign-in…"
     @State private var ready = false
+    @State private var needsSignIn = false
     @State private var busy = false
     @State private var probe: String?
     @State private var operation: Task<Void, Never>?
@@ -42,7 +43,13 @@ struct ChatGPTSubscriptionConfigView: View {
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
 
-            if !ready && !busy { setupHelp }
+            if !busy {
+                if needsSignIn {
+                    Button("Sign in with ChatGPT") { CodexCLIService.launchSignIn() }
+                } else if CodexCLIService.binaryPath() == nil {
+                    setupHelp
+                }
+            }
 
             if !models.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -112,6 +119,7 @@ struct ChatGPTSubscriptionConfigView: View {
         operation?.cancel()
         busy = true
         ready = false
+        needsSignIn = false
         probe = nil
         status = "Checking Codex sign-in…"
         operation = Task { @MainActor in
@@ -130,6 +138,12 @@ struct ChatGPTSubscriptionConfigView: View {
             } catch is CancellationError { return }
             catch {
                 models = []
+                if let failure = error as? CodexCLIService.SubscriptionFailure {
+                    switch failure {
+                    case .signInRequired, .apiKeyLogin: needsSignIn = true
+                    default: break
+                    }
+                }
                 status = error.localizedDescription
             }
         }

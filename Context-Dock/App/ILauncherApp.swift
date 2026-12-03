@@ -793,8 +793,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Sized to fit the sidebar plus a page that may itself be a master-detail
         // (Commands/CLI). Resizable with a floor so the nested panes never clip.
-        let initialW: CGFloat = 1180
-        let initialH: CGFloat = 760
+        let initialW: CGFloat = 1080
+        let initialH: CGFloat = 720
         // Center on the screen the user is actually looking at (cursor's screen),
         // not NSScreen.main — which on multi-display setups can be a side display,
         // throwing the window into a corner.
@@ -822,7 +822,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isOpaque = true
         window.contentViewController = NSHostingController(rootView: SettingsView())
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 1040, height: 680)
+        window.minSize = NSSize(width: 980, height: 640)
         window.level = .normal
         window.collectionBehavior = [.fullScreenAuxiliary]
         window.delegate = self

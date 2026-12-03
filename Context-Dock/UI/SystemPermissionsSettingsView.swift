@@ -4,6 +4,7 @@ import Combine
 import EventKit
 import Photos
 import Contacts
+import AVFoundation
 import AppKit
 import CoreGraphics
 import Carbon
@@ -41,6 +42,7 @@ enum PermissionPrompt {
     static func canPrompt(_ status: EKAuthorizationStatus) -> Bool { status == .notDetermined }
     static func canPrompt(_ status: PHAuthorizationStatus) -> Bool { status == .notDetermined }
     static func canPrompt(_ status: CNAuthorizationStatus) -> Bool { status == .notDetermined }
+    static func canPrompt(_ status: AVAuthorizationStatus) -> Bool { status == .notDetermined }
 
     /// Deep links into the exact Privacy pane, because "open System Settings" and let the
     /// user hunt for it is barely better than doing nothing.
@@ -96,10 +98,25 @@ enum PermissionPrompt {
         }
     }
 
+    static func describe(_ status: AVAuthorizationStatus) -> String {
+        switch status {
+        case .notDetermined: return "Not asked yet"
+        case .restricted: return "Restricted by policy"
+        case .denied: return "Denied — turn on in System Settings"
+        case .authorized: return "Authorized"
+        @unknown default: return "Unknown"
+        }
+    }
+
     static let calendars = "Privacy_Calendars"
     static let reminders = "Privacy_Reminders"
     static let photos = "Privacy_Photos"
     static let contacts = "Privacy_Contacts"
+    static let microphone = "Privacy_Microphone"
+    static let fullDiskAccess = "Privacy_AllFiles"
+    static let accessibility = "Privacy_Accessibility"
+    static let automation = "Privacy_Automation"
+    static let screenRecording = "Privacy_ScreenCapture"
 }
 
 // `SystemPermissionsSettingsView` used to sit here: a second, near-identical copy of the
@@ -259,15 +276,11 @@ struct SystemPermissionsSection: View {
     }
 
     private func openAutomationSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-            NSWorkspace.shared.open(url)
-        }
+        PermissionPrompt.openSettings(PermissionPrompt.automation)
     }
 
     private func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        PermissionPrompt.openSettings(PermissionPrompt.accessibility)
     }
 
     private func requestScreenRecording() {
@@ -280,9 +293,7 @@ struct SystemPermissionsSection: View {
     }
 
     private func openScreenRecordingSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
+        PermissionPrompt.openSettings(PermissionPrompt.screenRecording)
     }
 
     private func requestCalendar() async {
