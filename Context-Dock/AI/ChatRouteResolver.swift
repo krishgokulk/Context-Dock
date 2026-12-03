@@ -249,7 +249,6 @@ enum ChatRouteResolver {
             return !words.isDisjoint(with: terms)
                 || terms.contains { subcommand.lowercased().hasPrefix($0) }
         }
-        let mutatingSet = Set(mutatingVerbs)
         return matching.prefix(4).map { subcommand in
             let invocation = "\(package.command) \(subcommand)"
             return ChatRoute(
@@ -259,7 +258,7 @@ enum ChatRouteResolver {
                 payload: invocation,
                 appName: package.command,
                 bundleId: "cli://\(package.command)",
-                isReadOnly: DataLane.wordSet(in: invocation).isDisjoint(with: mutatingSet))
+                isReadOnly: !mutatingVerbs.contains { invocation.lowercased().contains($0) })
         }
     }
 
