@@ -1691,6 +1691,7 @@ enum AppScopedChatService {
            let readAnswer = await DockEngine.shared.core.readOnlyCapabilityAnswer(query: query)
         {
             log.notice("stage: read-only OS primitive")
+            TurnRecorder.current?.noteRouteSource(.rule)
             onStatus?("Reading local data…")
             return Answer(text: readAnswer, toolChips: [])
         }
@@ -1710,6 +1711,7 @@ enum AppScopedChatService {
                requireAppAdapter: scope.isGeneralChat)
         {
             log.notice("stage: local browser library read")
+            TurnRecorder.current?.noteRouteSource(.rule)
             onStatus?("Reading live browser data…")
             return Answer(
                 text: browserAnswer,
@@ -1930,6 +1932,7 @@ enum AppScopedChatService {
                 routes, query: query, appName: routingAppName)
             {
                 log.notice("stage: exact route \(route.kind.rawValue, privacy: .public)")
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return try await execute(
                     route: route, query: query, history: history, scope: scope,
                     appName: appName, attachments: attachments,
@@ -1950,6 +1953,7 @@ enum AppScopedChatService {
             // sending the question to a model with a catalogue and hoping it picks well.
             if let route = ChatRouteResolver.unattendedRoute(routes) {
                 log.notice("stage: unattended route \(route.kind.rawValue, privacy: .public)")
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return try await execute(
                     route: route, query: query, history: history, scope: scope,
                     appName: appName, attachments: attachments,
@@ -1965,6 +1969,7 @@ enum AppScopedChatService {
                 let route = ChatRouteResolver.clearPrimaryRoute(routes)
             {
                 log.notice("stage: clear primary route \(route.kind.rawValue, privacy: .public)")
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return try await execute(
                     route: route, query: query, history: history, scope: scope,
                     appName: appName, attachments: attachments,
@@ -2001,6 +2006,7 @@ enum AppScopedChatService {
                 bundleID: bundleID, appName: appName, query: query)
         {
             log.notice("stage: direct observed menu answer \(evidence.root, privacy: .public)")
+            TurnRecorder.current?.noteRouteSource(.rule)
             return Answer(
                 text: evidence.directAnswer,
                 toolChips: ["Observed \(evidence.root) · \(evidence.freshness)"])

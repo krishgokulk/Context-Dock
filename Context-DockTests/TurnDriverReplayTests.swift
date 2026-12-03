@@ -105,6 +105,46 @@ struct TurnDriverReplayTests {
         #expect(outcome.listed.contains("window_control"))
     }
 
+    // MARK: - #506: whole-word intent checks and route_source in the trace
+
+    @Test func browsertabsToolQuestionDoesNotTripBrowserLibraryOrActionIntent() async {
+        let outcome = await TurnDriver().run(
+            query: "what is the browsertabs tool", rounds: [[]])
+        #expect(outcome.preModelRoute == nil)
+        #expect(outcome.focusByRound == [.answer])
+        #expect(outcome.offered.isEmpty)
+        #expect(!outcome.listed.contains("run_menu_command"))
+    }
+
+    @Test func singleWordIntentChecksMatchWholeWordsOnly() {
+        #expect(DataLane.words(in: "to \"Mom\" dm is do") == ["to", "mom", "dm", "is", "do"])
+
+        #expect(!ChatRouteResolver.isActionRequest("what is the browsertabs tool"))
+        #expect(!ChatRouteResolver.isActionRequest("opening hours"))
+        #expect(!ChatRouteResolver.isActionRequest("running late"))
+        #expect(!ChatRouteResolver.isActionRequest("closed captions"))
+        #expect(ChatRouteResolver.isActionRequest("minimise the current window"))
+        #expect(ChatRouteResolver.isActionRequest("to \"Mom\" \"hi\""))
+        #expect(ChatRouteResolver.isActionRequest("turn on dark mode"))
+
+        #expect(GeneralAIActionResolver.shared.asksOnly("what is the browsertabs tool"))
+        #expect(!GeneralAIActionResolver.shared.looksReadOnly("whatever happened"))
+        #expect(!GeneralAIActionResolver.shared.looksExecutable("opening hours"))
+    }
+
+    @Test func turnTraceRecordsRouteSourceRuleAndModel() throws {
+        let recorder = TurnRecorder(provider: "anthropic", sink: DoraXTurnLog.standard)
+        recorder.noteRouteSource(.rule)
+        let ruleLine = try #require(TurnRecorder.line(for: recorder.trace))
+        #expect(ruleLine.contains("\"dorax.route_source\":\"rule\""))
+        #expect(TurnTraceReport.traces(inLog: ruleLine).first?.routeSource == .rule)
+
+        recorder.noteRouteSource(.model)
+        let modelLine = try #require(TurnRecorder.line(for: recorder.trace))
+        #expect(modelLine.contains("\"dorax.route_source\":\"model\""))
+        #expect(TurnTraceReport.traces(inLog: modelLine).first?.routeSource == .model)
+    }
+
     // MARK: - The driver itself
 
     @Test func anActionTurnRunsAnOfferedReadThenMovesToTheActRound() async {

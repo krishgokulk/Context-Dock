@@ -636,17 +636,28 @@ final class GeneralAIActionResolver {
 
     // MARK: - Executable-intent gate
 
-    private static let questionStarts = [
-        "how ", "what", "why ", "who ", "when ", "where ", "which ", "explain",
-        "tell me", "can you explain", "describe", "compare", "summarize", "translate",
-        "write ", "is ", "are ", "does ", "do ", "did ", "should ",
+    private static let questionStartWords: Set<String> = [
+        "how", "what", "why", "who", "when", "where", "which", "explain",
+        "describe", "compare", "summarize", "translate", "write",
+        "is", "are", "does", "do", "did", "should",
     ]
+
+    private static let questionStartPhrases: [[String]] = [
+        ["tell", "me"],
+        ["can", "you", "explain"],
+    ]
+
+    private static func startsWithQuestion(_ words: [String]) -> Bool {
+        guard let first = words.first else { return false }
+        return questionStartWords.contains(first)
+            || questionStartPhrases.contains(where: { words.starts(with: $0) })
+    }
 
     /// Conversation, not a target — checked by both the verb gate and the noun-phrase path.
     private func isQuestionShaped(_ lowered: String) -> Bool {
         let text = lowered.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasSuffix("?") { return true }
-        return Self.questionStarts.contains(where: text.hasPrefix)
+        return Self.startsWithQuestion(DataLane.words(in: text))
     }
 
     /// Cheap local check: does this look like a command rather than a question?
@@ -679,11 +690,13 @@ final class GeneralAIActionResolver {
             "calculator programmer",
         ]
         if implicitLaunchIntents.contains(lowered) { return true }
+        let words = DataLane.words(in: lowered)
+        let wordSet = Set(words)
         // Questions and explanations stay in normal chat.
         // Page-grounded browser tasks are executable even though they start like
         // a chat request ("summarize this safari page" → Safari router).
-        if (lowered.contains("summarize") || lowered.contains("summarise"))
-            && lowered.contains("page") {
+        if (wordSet.contains("summarize") || wordSet.contains("summarise"))
+            && wordSet.contains("page") {
             return true
         }
         // Reading local browser data ("show all opened tabs", "list my history") is a READ
@@ -691,21 +704,19 @@ final class GeneralAIActionResolver {
         // list below and routed the query to an executable capability — which opened a NEW
         // tab instead of listing the open ones.
         if DockCore.isBrowserLibraryReadPhrase(lowered) { return false }
-        if Self.questionStarts.contains(where: lowered.hasPrefix) { return false }
+        if Self.startsWithQuestion(words) { return false }
 
-        let verbs = [
-            "open ", "launch ", "start ", "create ", "new ", "add ", "make ",
-            "take ", "capture ", "snap ",
-            "quit ", "close ", "show ", "hide ", "toggle ", "enable ", "disable ",
-            "turn ", "mute ", "unmute ", "minimize ", "maximize ", "empty ",
-            "run ", "activate ", "switch ", "remind ", "schedule ", "send ",
-            "compose ", "email ", "text ", "play ", "pause ", "paste ",
-            "share ", "save ", "export ", "bookmark ", "download ",
+        let verbWords: Set<String> = [
+            "open", "launch", "start", "create", "new", "add", "make",
+            "take", "capture", "snap",
+            "quit", "close", "show", "hide", "toggle", "enable", "disable",
+            "turn", "mute", "unmute", "minimize", "maximize", "empty",
+            "run", "activate", "switch", "remind", "schedule", "send",
+            "compose", "email", "text", "play", "pause", "paste",
+            "share", "save", "export", "bookmark", "download",
             "print", "settings", "preferences", "extensions", "history", "bookmarks",
         ]
-        return verbs.contains(where: lowered.hasPrefix)
-            // "safari new private window" — app name first, verb inside.
-            || verbs.contains(where: { lowered.contains(" \($0)") })
+        return !wordSet.isDisjoint(with: verbWords)
     }
 
     /// Public gate for callers (AppleScript-model fallback) that only want to act on
@@ -784,7 +795,8 @@ final class GeneralAIActionResolver {
             query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
         guard !lowered.isEmpty else { return false }
         if requestsChange(lowered) { return false }
-        if Self.executeStarts.contains(where: lowered.hasPrefix) { return false }
+        let words = DataLane.words(in: lowered)
+        if let first = words.first, Self.executeStartWords.contains(first) { return false }
         return isLikelyReadOnly(lowered) || isQuestionShaped(lowered)
     }
 
@@ -835,9 +847,7 @@ final class GeneralAIActionResolver {
             // phrasing, so it carries no risk of turning a question into an instruction.
             "arrange",
         ]
-        let words = query.lowercased()
-            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init)
+        let words = DataLane.words(in: query)
         if words.contains(where: verbs.contains) { return true }
         // Two-word forms whose first half is harmless on its own.
         // "email it to Sam", "text this to Priya" (issue #204): a delivery word is a noun as
@@ -915,9 +925,7 @@ final class GeneralAIActionResolver {
                 candidate.capabilityID ?? "",
                 candidate.semanticType?.displayName ?? "",
             ].joined(separator: " ").lowercased()
-            set.formUnion(
-                text.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
-            )
+            set.formUnion(DataLane.words(in: text).filter { $0.count > 1 })
         }
         return content.allSatisfy { word in
             vocabulary.contains(word) || genericReadNouns.contains(word)
@@ -927,11 +935,11 @@ final class GeneralAIActionResolver {
     /// Verbs that open a sentence with an instruction. Shared, because "open safari?" is
     /// an instruction with a question mark on it and both the read check and the intent
     /// check have to agree about that.
-    private static let executeStarts = [
-        "clear ", "delete ", "remove ", "erase ", "open ", "launch ", "start ",
-        "stop ", "pause ", "play ", "quit ", "close ", "create ", "add ", "send ",
-        "compose ", "draft ", "text ", "message ",
-        "share ", "save ", "export ", "download ", "turn ", "enable ", "disable ",
+    private static let executeStartWords: Set<String> = [
+        "clear", "delete", "remove", "erase", "open", "launch", "start",
+        "stop", "pause", "play", "quit", "close", "create", "add", "send",
+        "compose", "draft", "text", "message",
+        "share", "save", "export", "download", "turn", "enable", "disable",
     ]
 
     /// "can you open safari?" is "open safari?" with manners on it. Judged with the
@@ -949,14 +957,19 @@ final class GeneralAIActionResolver {
     private func isLikelyReadOnly(_ query: String) -> Bool {
         let lowered = query.lowercased()
         guard !lowered.isEmpty, lowered.count < 240 else { return false }
-        if Self.executeStarts.contains(where: lowered.hasPrefix) { return false }
-        let readSignals = [
-            "what", "when", "where", "who", "which", "show", "list", "tell me",
+        let words = DataLane.words(in: lowered)
+        if let first = words.first, Self.executeStartWords.contains(first) { return false }
+        let readSignalWords: Set<String> = [
+            "what", "when", "where", "who", "which", "show", "list",
             "latest", "last", "recent", "history", "watched", "played", "viewed",
-            "opened", "bookmarks", "downloads", "playlist", "current", "status",
-            "do i have", "did i", "how many", "what was", "what is", "what's", "whats",
+            "opened", "bookmarks", "downloads", "playlist", "current", "status", "whats",
         ]
-        return readSignals.contains(where: lowered.contains)
+        if !Set(words).isDisjoint(with: readSignalWords) { return true }
+        let readSignalPhrases: [[String]] = [
+            ["tell", "me"], ["do", "i", "have"], ["did", "i"], ["how", "many"],
+            ["what", "was"], ["what", "is"],
+        ]
+        return readSignalPhrases.contains { DataLane.containsPhrase($0, in: words) }
     }
 
     // MARK: - App name resolution
