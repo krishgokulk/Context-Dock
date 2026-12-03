@@ -42,6 +42,7 @@ final class DetachedPetController: NSObject, NSWindowDelegate {
     let bundleID: String
     let viewModel: DetachedPetViewModel
     let panel: DetachedPetPanel
+    var isHeadless: Bool = AppDelegate.isHostingTests
 
     init(
         petID: AppPetID,
@@ -112,7 +113,7 @@ final class DetachedPetController: NSObject, NSWindowDelegate {
         }
 
         vm.onToggleInlineInput = { [weak self] isInput in
-            guard let self else { return }
+            guard let self, !self.isHeadless else { return }
             if isInput {
                 self.panel.makeKeyAndOrderFront(nil)
             } else {
@@ -158,6 +159,7 @@ final class DetachedPetController: NSObject, NSWindowDelegate {
     private let monitorBox = MonitorBox()
 
     private func setupMonitors() {
+        guard !AppDelegate.isHostingTests else { return }
         monitorBox.localMouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
             self?.updatePupilFocus()
             return event
@@ -203,6 +205,7 @@ final class DetachedPetController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        guard !isHeadless else { return }
         panel.orderFrontRegardless()
     }
 

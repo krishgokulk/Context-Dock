@@ -150,6 +150,18 @@ enum AppScopedChatService {
     /// as a row it is a thing to open. Existence is checked because a model naming a file
     /// is not evidence one is there, and a row that opens onto nothing is worse than a
     /// sentence.
+    static func shouldSurfaceMentionedFile(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        if name.isEmpty || name.hasPrefix(".") { return false }
+        let ext = url.pathExtension.lowercased()
+        if ["env", "pem", "key", "p12", "pfx", "kdbx"].contains(ext) { return false }
+        let hiddenDirectories: Set<String> = [
+            ".claude-mem", ".claude", ".codex", ".gemini", ".ssh", ".aws", ".gnupg", ".git",
+        ]
+        if url.pathComponents.contains(where: { hiddenDirectories.contains($0) }) { return false }
+        return true
+    }
+
     static func mentionedFiles(in text: String, limit: Int = 8) -> [URL] {
         let pattern = #"(/Users/[^\s"'`,;:()\[\]]+|~/[^\s"'`,;:()\[\]]+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
@@ -161,10 +173,12 @@ enum AppScopedChatService {
             let raw = String(text[range])
                 .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)"))
             let expanded = (raw as NSString).expandingTildeInPath
-            guard FileManager.default.fileExists(atPath: expanded),
+            let url = URL(fileURLWithPath: expanded)
+            guard shouldSurfaceMentionedFile(url),
+                FileManager.default.fileExists(atPath: expanded),
                 seen.insert(expanded).inserted
             else { continue }
-            found.append(URL(fileURLWithPath: expanded))
+            found.append(url)
             if found.count >= limit { break }
         }
         return found
@@ -1679,6 +1693,32 @@ enum AppScopedChatService {
             log.notice("stage: read-only OS primitive")
             onStatus?("Reading local data…")
             return Answer(text: readAnswer, toolChips: [])
+        }
+        // Open tabs, browser history, and bookmarks stay local when asked without
+        // attachments or selection — avoids spending CLI provider quota (and avoids
+        // plugin/banner noise) on questions DoraX already answers directly.
+        let scopedBrowserBundleID: String? = {
+            if case .app(let bundleId) = scope { return bundleId }
+            return nil
+        }()
+        if attachments.isEmpty, finderSelection.isEmpty, skillOverride == nil,
+           DockCore.isBrowserLibraryReadPhrase(
+               query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)),
+           let browserAnswer = await DockEngine.shared.core.localBrowserHistoryAnswer(
+               query: query,
+               scopedBundleId: scopedBrowserBundleID,
+               requireAppAdapter: scope.isGeneralChat)
+        {
+            log.notice("stage: local browser library read")
+            onStatus?("Reading live browser data…")
+            return Answer(
+                text: browserAnswer,
+                toolChips: ["Local browser history"],
+                evidenceReceipts: [
+                    DoraXActionReceipt(
+                        command: "Local browser data", output: browserAnswer, success: true)
+                ],
+                trace: ["Read live browser data (no model)"])
         }
         // The question needs an app and named none. Ask which, rather than answering from
         // nothing and leaving the user to work out that the app had to be enabled first.

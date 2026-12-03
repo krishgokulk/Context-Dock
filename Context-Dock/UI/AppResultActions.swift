@@ -43,6 +43,7 @@ enum AppResultActions {
 
     /// Launch without taking focus: the corner stays up to show the app's Context Dock.
     static func launchQuietly(_ bundleID: String) {
+        guard !AppDelegate.isHostingTests else { return }
         guard runningApp(bundleID) == nil,
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
         else { return }
