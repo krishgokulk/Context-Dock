@@ -27,7 +27,7 @@ enum SettingsSearch {
         case .plugins: return ["store", "packs", "plugins", "extensions", "install"]
         case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security", "full", "disk", "access", "microphone", "browser", "safari"]
         case .appearance: return ["theme", "dark", "light", "look", "colour", "color"]
-        case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey"]
+        case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey", "hotkeys"]
         case .searchSources: return ["find", "index", "folders", "search"]
         case .dataStorage: return ["data", "storage", "backup", "cache"]
         case .updates: return ["update", "version", "upgrade"]
