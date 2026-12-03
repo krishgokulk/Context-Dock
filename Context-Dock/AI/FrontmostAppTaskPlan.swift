@@ -154,12 +154,14 @@ struct FrontmostAppTaskPlan: Equatable {
         // action word "open " as an adjective, planned as an action and was handed
         // run_menu_command. `asksOnly` already knows a question from an instruction ("can you
         // open safari?" stays one), so the substring match only decides for non-questions.
-        let asksOnly = GeneralAIActionResolver.shared.asksOnly(intentQuery)
-        let hasAction = !asksOnly
+        let isReadTurn = TurnEffect.decide(intentQuery) == .read
+        let hasAction = !isReadTurn
             && (actionWords.contains(where: lower.contains)
                 || (!readsScopeRecords && ChatRouteResolver.isActionRequest(intentQuery)))
         let hasRead = readsScopeRecords || readWords.contains(where: lower.contains)
-        let intent: Intent = complexity == .extended ? .workflow : (hasAction ? .act : (hasRead ? .read : .answer))
+        let intent: Intent = isReadTurn
+            ? (hasRead ? .read : .answer)
+            : (complexity == .extended ? .workflow : (hasAction ? .act : (hasRead ? .read : .answer)))
 
         let isBrowser = ScopedAppPromptBuilder.isBrowserBundle(bundleId)
         let pageTerms = ["this page", "current page", "open page", "page is open", "website", "webpage", "active tab", "open tab", "this site", "url", "link on"]

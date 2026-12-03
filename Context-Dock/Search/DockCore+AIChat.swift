@@ -3786,7 +3786,7 @@ extension DockCore {
                     if let (skill, filled) = SolvedSkillMatch.match(
                         query: query, bundleId: scopedBundleId, skills: skills),
                         let saved = await SolvedSkillMatch.run(
-                            skill, filled: filled, scope: skillScope)
+                            skill, filled: filled, scope: skillScope, query: query)
                     {
                         await MainActor.run {
                             self.dockTraceStep("Used saved skill (no model)")
@@ -3830,7 +3830,7 @@ extension DockCore {
                         query: query, bundleId: scopedBundleId,
                         skills: selSkills, context: selContext),
                         let saved = await SolvedSkillMatch.run(
-                            skill, filled: filled, scope: skillScope)
+                            skill, filled: filled, scope: skillScope, query: query)
                     {
                         await MainActor.run {
                             self.dockTraceStep("Used saved skill (no model)")
@@ -5606,6 +5606,8 @@ extension DockCore {
                                 approvalOrigin: .dock)
                         }
                     await MainActor.run { setGeneralAIProgress("Understanding your request…") }
+                    let turnEffect = await MainActor.run { TurnEffect.decide(query) }
+                    var (finalResponse, executed) = try await TurnEffect.$current.withValue(turnEffect) {
                     var (finalResponse, executed) = try await AIProviderService.shared.sendWithTools(
                         query,
                         context: .none,
@@ -5696,6 +5698,8 @@ extension DockCore {
                             finalResponse = repair.answer
                             executed += repair.additions
                         }
+                    }
+                    return (finalResponse, executed)
                     }
 
                     await MainActor.run {

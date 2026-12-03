@@ -50,18 +50,15 @@ struct TurnDriverReplayTests {
         }
     }
 
-    /// The gap #504 closes: a question turn is kept away from menu presses only by leaving
-    /// the tool off the list. A model or a CLI over MCP that names it anyway still gets it
-    /// run. Remove `withKnownIssue` in #504, when `dispatch` refuses it.
+    /// #504: a question turn refuses any change-making tool when called in `dispatch`,
+    /// not only when building the listed schema set.
     @Test func aQuestionRefusesAMenuPressThatIsCalledAnyway() async {
         let outcome = await TurnDriver().run(
             query: windowQuestion,
             rounds: [[DriverCall(name: "run_menu_command", arguments: ["path": "Window ▸ Merge All Windows"])]])
         #expect(outcome.preModelRoute == nil, "the call must reach dispatch for this check to mean anything")
-        withKnownIssue("#504: dispatch does not yet refuse a change on a question turn") {
-            #expect(outcome.refused == ["run_menu_command"])
-            #expect(outcome.ran.isEmpty)
-        }
+        #expect(outcome.refused == ["run_menu_command"])
+        #expect(outcome.ran.isEmpty)
     }
 
     // MARK: - #235: a question about a tool name is not a browser-history read
@@ -153,5 +150,50 @@ struct TurnDriverReplayTests {
             rounds: [[DriverCall(name: "find_capability", arguments: ["query": "minimise"])], []])
         #expect(outcome.ran == ["find_capability"])
         #expect(outcome.focusByRound == [.inspect, .act])
+    }
+
+    // MARK: - #504: TurnEffect.decide and dispatch enforcement across shapes
+
+    @Test func minimiseWindowIsWriteAndDispatchAllowsAction() async {
+        #expect(TurnEffect.decide("minimise the current window") == .write)
+        let outcome = await TurnDriver().run(
+            query: "minimise the current window",
+            rounds: [[DriverCall(name: "window_control", arguments: ["action": "minimize"])]])
+        #expect(outcome.listed.contains("window_control"))
+        #expect(outcome.ran == ["window_control"])
+        #expect(outcome.refused.isEmpty)
+    }
+
+    @Test func bareConfirmationIsWriteAndDispatchAllowsAction() async {
+        #expect(TurnEffect.decide("yes, do it") == .write)
+        let outcome = await TurnDriver().run(
+            query: "yes, do it",
+            rounds: [[DriverCall(name: "run_menu_command", arguments: ["app": "Safari", "path": "Window ▸ Minimize"])]])
+        #expect(outcome.listed.contains("run_menu_command"))
+        #expect(outcome.ran == ["run_menu_command"])
+        #expect(outcome.refused.isEmpty)
+    }
+
+    @Test func questionAboutFileIsReadAndRefusesChangeToolsInDispatch() async {
+        #expect(TurnEffect.decide("what is in report.docx") == .read)
+        let outcome = await TurnDriver().run(
+            query: "what is in report.docx",
+            rounds: [[
+                DriverCall(name: "read_file", arguments: ["path": "report.docx"]),
+                DriverCall(name: "write_output_file", arguments: ["name": "out", "format": "txt", "content": "x"]),
+                DriverCall(name: "run_menu_command", arguments: ["path": "File ▸ Save"]),
+            ]])
+        #expect(outcome.ran == ["read_file"])
+        #expect(outcome.refused == ["write_output_file", "run_menu_command"])
+    }
+
+    @Test func readOnlySurfaceRefusesWriteEvenForActionCommand() async {
+        let outcome = await TurnDriver().run(
+            query: "minimise the current window",
+            surfaceReadsOnly: true,
+            rounds: [[DriverCall(name: "window_control", arguments: ["action": "minimize"])]])
+        #expect(!outcome.listed.contains("window_control"))
+        #expect(outcome.refused == ["window_control"])
+        #expect(outcome.ran.isEmpty)
     }
 }
