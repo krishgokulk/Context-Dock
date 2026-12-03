@@ -10,9 +10,7 @@
 
 ## In progress
 
-- **Settings redesign:** [design and acceptance checks](../superpowers/specs/2026-12-03-settings-redesign.md), draft PR #522 (`codex/settings-redesign`). One combined Settings build for owner review.
-
-- None — ready for **#504** Harness: one read-only gate (followed by **#506** whole-word classifiers; both labelled `ready`). #508, #505, #519, #37 B4 Privacy, and Antigravity Subscription (PR #521) are complete.
+- **Settings redesign and Creator parity:** draft PR #522 (`codex/settings-redesign`). See the [sidebar and Connections design](../superpowers/specs/2026-12-03-settings-redesign.md) and the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md). The first interior changes and guided Studio host are implemented. Debug check passed. Remaining interior work, Creator save parity and owner hand checks are open.
 
 ## Queued (next)
 

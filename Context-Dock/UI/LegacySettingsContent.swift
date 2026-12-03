@@ -898,6 +898,9 @@ struct SearchDirectoryRow: View {
 // MARK: - AI Provider Settings Tab
 struct AIProviderSettingsView: View {
     @ObservedObject var settings = AppSettings.shared
+    @State private var inspectedProvider: AIProvider?
+    private var providerInDetail: AIProvider { inspectedProvider ?? settings.selectedAIProvider }
+
     @State private var isFetchingModels = false
     @State private var fetchedOllamaModels: [OllamaModel] = []
     @State private var isDiscoveringCompatibleModels = false
@@ -969,11 +972,18 @@ struct AIProviderSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                globalContextPromptSection
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Default provider").font(.headline)
+                        Text(settings.selectedAIProvider.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
 
                 // Provider Selection
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Select Provider")
+                    Text("Browse Providers")
                         .font(.headline)
 
                     ForEach(AIProviderSupportTier.allCases) { tier in
@@ -990,13 +1000,13 @@ struct AIProviderSettingsView: View {
                                 ForEach(tierProviders) { provider in
                                 AIProviderRow(
                                     provider: provider,
-                                    isSelected: settings.selectedAIProvider == provider,
+                                    isSelected: providerInDetail == provider,
                                     isConfigured: settings.isProviderConfigured(provider)
                                 ) {
                                     // A short cross-fade, not a spring: the spring re-laid out
                                     // the whole configuration panel below and read as a flicker.
                                     withAnimation(.easeInOut(duration: 0.15)) {
-                                        settings.selectedAIProvider = provider
+                                        inspectedProvider = provider
                                     }
                                 }
                                 }
@@ -1010,12 +1020,18 @@ struct AIProviderSettingsView: View {
                 // Configuration Section
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Text("Configuration")
+                        Text(providerInDetail.displayName)
                             .font(.headline)
 
                         Spacer()
 
-                        if settings.isProviderConfigured(settings.selectedAIProvider) {
+                        if providerInDetail != settings.selectedAIProvider {
+                            Button("Set as Default") {
+                                settings.selectedAIProvider = providerInDetail
+                            }
+                        }
+
+                        if settings.isProviderConfigured(providerInDetail) {
                             Label("Configured", systemImage: "checkmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.green)
@@ -1029,9 +1045,11 @@ struct AIProviderSettingsView: View {
 
                 // Directly under the provider it describes. Usage was only reachable from a
                 // dock scope, which is not where anyone decides which provider to use.
-                ProviderUsagePanel(provider: settings.selectedAIProvider)
+                ProviderUsagePanel(provider: providerInDetail)
 
                 Divider()
+
+                globalContextPromptSection
 
                 privacySection
             }
@@ -1058,7 +1076,7 @@ struct AIProviderSettingsView: View {
     
     @ViewBuilder
     private var providerConfigurationView: some View {
-        switch settings.selectedAIProvider {
+        switch providerInDetail {
         case .onDevice:
             onDeviceConfigView
         case .openAI:

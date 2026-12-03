@@ -3,26 +3,11 @@ import AppKit
 
 struct GeneralSettingsPage: View {
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var loginItem = LaunchAtLoginHelper.shared
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                CardSection(title: "Release", systemImage: "testtube.2") {
-                    SettingsPageRow(
-                        icon: "testtube.2",
-                        iconColor: .purple,
-                        title: "Context-Dock Beta",
-                        subtitle: "Open-source beta for testing Global Context, Context Dock, media, General Chat, and selection actions."
-                    ) {
-                        Text(AppVersionInfo.badge)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(.thinMaterial, in: Capsule(style: .continuous))
-                    }
-                }
-
                 CardSection(title: "Startup", systemImage: "power") {
                     VStack(spacing: 0) {
                         SettingsPageRow(
@@ -31,7 +16,12 @@ struct GeneralSettingsPage: View {
                             title: "Launch at Login",
                             subtitle: "Open Context-Dock automatically when you log in."
                         ) {
-                            LaunchAtLoginToggle()
+                            Toggle("Launch at Login", isOn: Binding(
+                                get: { loginItem.isEnabled },
+                                set: { loginItem.setEnabled($0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
                         }
                         Divider()
                         SettingsPageRow(
@@ -40,7 +30,7 @@ struct GeneralSettingsPage: View {
                             title: "Show Menu Bar Icon",
                             subtitle: "Keep Context-Dock accessible from menu bar."
                         ) {
-                            Toggle("", isOn: Binding(
+                            Toggle("Show Menu Bar Icon", isOn: Binding(
                                 get: { settings.showMenuBarIcon },
                                 set: {
                                     settings.showMenuBarIcon = $0

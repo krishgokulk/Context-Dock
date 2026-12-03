@@ -10,7 +10,7 @@ struct SettingsDetailView: View {
             // sit flush beneath it; a shared header here would stack two. Pages it
             // superseded render it too, for the same reason.
             if !rendersOwnHeader {
-                SettingsPageHeader(page: page)
+                SettingsPageHeader(page: page, contentWidth: 812)
                 Divider()
             }
             if rendersOwnHeader {
@@ -82,6 +82,7 @@ struct SettingsDetailView: View {
 
 struct SettingsPageHeader: View {
     let page: SettingsPage
+    var contentWidth: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -107,6 +108,8 @@ struct SettingsPageHeader: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 12)
+        .frame(maxWidth: contentWidth ?? .infinity)
+        .frame(maxWidth: .infinity)
         .background(Color(NSColor.controlBackgroundColor))
     }
 }
