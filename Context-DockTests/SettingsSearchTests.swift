@@ -50,7 +50,7 @@ struct SettingsSearchTests {
         let rows = SettingsSearch.rows(for: "settings hotkeys") { opened = $0 }
         #expect(rows.count == 1)
         guard case .dock(let pill) = rows.first else { Issue.record("not a dock row"); return }
-        #expect(pill.name == "Hotkeys")
+        #expect(pill.name == "Shortcuts")
         #expect(GlobalResultSection.title(for: pill) == SettingsSearch.section)
         pill.execute()
         #expect(opened == .hotkeys)
