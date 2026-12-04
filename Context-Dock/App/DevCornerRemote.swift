@@ -134,6 +134,34 @@ enum DevCornerRemote {
         case "back":
             _ = controller.prompt.leaveScopeForGlobal()
             controller.refresh()
+        case "scope":
+            let scopeParts = argument.split(separator: "|", maxSplits: 1).map(String.init)
+            let bundleID = scopeParts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !bundleID.isEmpty {
+                if !presentation.isVisible {
+                    controller.showCentred()
+                }
+                let explicitName = scopeParts.count > 1
+                    ? scopeParts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                let resolvedName: String = {
+                    if !explicitName.isEmpty { return explicitName }
+                    if let running = NSWorkspace.shared.runningApplications.first(where: {
+                        $0.bundleIdentifier?.caseInsensitiveCompare(bundleID) == .orderedSame
+                    })?.localizedName, !running.isEmpty {
+                        return running
+                    }
+                    return bundleID
+                }()
+                controller.prompt.scopeIntoApp(name: resolvedName, bundleID: bundleID)
+                controller.refresh()
+            }
+        case "card":
+            let open = argument != "close"
+            if open, !presentation.isVisible {
+                controller.showCentred()
+            }
+            controller.prompt.isShowingScopeCard = open
+            controller.refresh()
         case "state":
             break
         default:
@@ -157,6 +185,8 @@ enum DevCornerRemote {
             "phase": "\(prompt.phase)",
             "shellWidth": Double(DockShellWidth.current),
             "app": prompt.appName,
+            "appBundleID": prompt.appBundleID,
+            "scopeCardOpen": prompt.isShowingScopeCard,
             "query": prompt.query,
             "attachments": prompt.attachments.map(\.lastPathComponent),
             "rowCount": prompt.rows.count,
