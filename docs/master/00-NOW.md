@@ -15,11 +15,15 @@
 ## Queued (next)
 
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
-- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → **#504** (`ready`, read-only decided per turn and refused in `dispatch`) → **#506** (`ready`, whole-word classifiers) → #507 (enforce existing budget wall-clock + 200k-token cap) → #509 (Pet memory Settings list). Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
+- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
 - **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) done; #36 B3 Developer ID deferred to next month; remaining B-items: **#40 B7 Accessibility** → **#38 B5 Receipts & history** → **#39 B6 Feedback** → **#41 B8 Crash reporting**.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
+
+**Task #509 (PRs #527, #529): Pet memory Settings list + collapsible UX (2026-12-04):**
+- Added **Pet & Global Memory** in **Settings ▸ Advanced ▸ Storage & Backups** (`PetMemorySettingsSection.swift`, `DataStorageSettingsPage.swift`, `SettingsSearch.swift`) with collapsed-by-default scopes (`Dora (General Chat)`, per-Pet `PetMemoryRecord`s, and Combined Chat workspaces), live search filtering (`Filter memories…`), 8-row pagination (`Show all N memories…`), confirm/edit/pin/delete, per-group `Clear`, and collapsible **Markdown Memory** files.
+- Added `deleteWorkspaceFact`, `editWorkspaceFact`, `clearRecords`, `clearWorkspaceFacts`, `listStoredPetIDs`, and `loadAllWorkspaceMemories` in `AppPetMemory.swift`, `loadGlobalFacts`, `deleteFact`, and `clearGlobalFacts` in `MarkdownMemoryStore.swift`, and prompt-deletion/prefix-invalidation tests in `PetMemorySettingsTests.swift`.
 
 **feat(ai,settings): Antigravity Subscription provider via `agy` CLI (PR #521, 2026-12-02):**
 - Added `AIProvider.antigravitySubscription` (`AntigravityCLIService.swift`) running Google Antigravity's `agy` CLI directly on the user's Antigravity subscription (no API key or proxy), using an isolated `0o700` temp directory, stripped API/host env, `--sandbox --disable-slash-commands --output-format stream-json --print=<prompt>`, and live `agy models` discovery.
