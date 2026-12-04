@@ -44,16 +44,22 @@ def command(*parts):
 def capture(name):
     # Capture only the Corner, never the desktop or a larger owner window.
     try:
-        import Quartz
-        windows = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID) or []
-        windows = [w for w in windows if w.get('kCGWindowOwnerName') == 'Context-Dock'
-                   and w.get('kCGWindowName') == 'ContextDock']
-        if len(windows) != 1:
+        result = subprocess.run(['swift', '-e', '''
+import CoreGraphics
+let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+let matches = windows.filter {
+    $0[kCGWindowOwnerName as String] as? String == "Context-Dock"
+    && $0[kCGWindowName as String] as? String == "ContextDock"
+}
+if matches.count == 1, let id = matches[0][kCGWindowNumber as String] as? Int { print(id) }
+'''], check=True, capture_output=True, text=True)
+        window_id = result.stdout.strip()
+        if not window_id.isdecimal():
             return None
         output = shots / name
-        subprocess.run(['screencapture', '-x', '-o', '-l', str(windows[0]['kCGWindowNumber']), str(output)], check=True, capture_output=True)
+        subprocess.run(['screencapture', '-x', '-o', '-l', window_id, str(output)], check=True, capture_output=True)
         return str(output) if output.exists() and output.stat().st_size else None
-    except (ImportError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):
         return None
 
 rows = []
