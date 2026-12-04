@@ -517,6 +517,7 @@ final class AgentToolRegistry {
             token, userText: userText, promptBlocks: promptBlocks, startsPrivate: startsPrivate,
             startsUntrusted: startsUntrusted)
         turnOrder.append(token)
+        TaskRunStore.shared.registerTurn(token)
         while turnOrder.count > maxLiveTurns {
             // Live CLI turns are never evicted so a long CLI turn isn't refused partway
             // through when follow-up passes or replays open new turns (#504).
@@ -527,6 +528,7 @@ final class AgentToolRegistry {
             callsByTurn.removeValue(forKey: evicted)
             settledByTurn.removeValue(forKey: evicted)
             taint.end(evicted)
+            TaskRunStore.shared.unregisterTurn(evicted)
         }
         return token
     }
@@ -554,6 +556,7 @@ final class AgentToolRegistry {
     /// the live set to the turns that are actually running.
     func endTurn(_ token: AgentTurnToken) {
         stateByTurn.removeValue(forKey: token)
+        TaskRunStore.shared.unregisterTurn(token)
         callsByTurn.removeValue(forKey: token)
         settledByTurn.removeValue(forKey: token)
         taint.end(token)
@@ -803,7 +806,8 @@ final class AgentToolRegistry {
         name: String,
         arguments: [String: Any],
         context: AgentToolContext,
-        recordsSolvedSkill: Bool = true
+        recordsSolvedSkill: Bool = true,
+        reserveBudget: Bool = true
     ) async -> AgentToolResult? {
         // #205: dorax_run_capability is the Anthropic native-tools form of run_capability.
         // Bridge it so the outer turn's chatScope is used — DoraXMCPServer.capabilityTurn is
@@ -821,7 +825,8 @@ final class AgentToolRegistry {
                     "input": (arguments["input"] as? [String: Any]) ?? [:],
                 ],
                 context: context,
-                recordsSolvedSkill: recordsSolvedSkill)
+                recordsSolvedSkill: recordsSolvedSkill,
+                reserveBudget: reserveBudget)
         }
         // #205: run_mcp_tool(server: "dorax", tool: "dorax_run_capability", ...) is the
         // Anthropic native-tools model wrapping a DoraX capability via MCP. "run" in
@@ -856,7 +861,8 @@ final class AgentToolRegistry {
                         "input": (inner["input"] as? [String: Any]) ?? [:],
                     ],
                     context: context,
-                    recordsSolvedSkill: recordsSolvedSkill)
+                    recordsSolvedSkill: recordsSolvedSkill,
+                    reserveBudget: reserveBudget)
             }
         }
         if let capabilityID = Self.bridgedBuiltInCapabilityID(
@@ -872,7 +878,8 @@ final class AgentToolRegistry {
                     "explanation": "Requested through the built-in capability bridge",
                 ],
                 context: context,
-                recordsSolvedSkill: recordsSolvedSkill)
+                recordsSolvedSkill: recordsSolvedSkill,
+                reserveBudget: reserveBudget)
         }
         // #504: One read-only gate enforced at execution time for every tool. A read turn or
         // read-only surface refuses any tool call whose effect changes state.
@@ -942,7 +949,7 @@ final class AgentToolRegistry {
             return stopped
         }
 
-        if let budgetMessage = TaskRunStore.shared.reserveToolCall(name) {
+        if reserveBudget, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: context.turn) {
             return AgentToolResult(
                 success: false, output: budgetMessage,
                 displayCommand: "\(name) (tool budget reached)")

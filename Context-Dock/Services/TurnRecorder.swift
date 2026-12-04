@@ -124,13 +124,16 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
     /// the provider, and the provider can quote the prompt.
     var errorType: String?
     /// Why the turn or its tool loop stopped, when it did not finish with normal prose
-    /// (e.g. "no_progress", "step_limit", "cancelled", "refusal").
+    /// (e.g. "no_progress", "step_limit", "cancelled", "refusal", "wall_clock", "token_limit").
     var stopReason: String?
     var cancelled = false
     /// The first focus chosen this turn, when E7a focus filtering was active.
     var focus: TurnFocus?
     /// Whether the turn's route came from deterministic rules or the model fallback (#506).
     var routeSource: TurnRouteSource?
+    /// Per-turn harness budget limits enforced during this turn (#507).
+    var wallClockLimitSeconds: Int?
+    var tokenLimit: Int?
 
     var inputTokens: Int? { Self.sum(rounds.map(\.inputTokens)) }
     var cacheReadTokens: Int? { Self.sum(rounds.map(\.cacheReadTokens)) }
@@ -166,6 +169,8 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         case cancelled = "dorax.cancelled"
         case focus = "dorax.focus"
         case routeSource = "dorax.route_source"
+        case wallClockLimitSeconds = "dorax.budget.wall_clock_seconds"
+        case tokenLimit = "dorax.budget.max_tokens"
         // Totals are written for a person reading the log; reading it back recomputes them.
         case inputTokens = "gen_ai.usage.input_tokens"
         case cacheReadTokens = "gen_ai.usage.cache_read.input_tokens"
@@ -192,6 +197,8 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         cancelled = try c.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
         focus = try c.decodeIfPresent(TurnFocus.self, forKey: .focus)
         routeSource = try c.decodeIfPresent(TurnRouteSource.self, forKey: .routeSource)
+        wallClockLimitSeconds = try c.decodeIfPresent(Int.self, forKey: .wallClockLimitSeconds)
+        tokenLimit = try c.decodeIfPresent(Int.self, forKey: .tokenLimit)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -213,6 +220,8 @@ nonisolated struct TurnTrace: Codable, Sendable, Equatable {
         if cancelled { try c.encode(cancelled, forKey: .cancelled) }
         try c.encodeIfPresent(focus, forKey: .focus)
         try c.encodeIfPresent(routeSource, forKey: .routeSource)
+        try c.encodeIfPresent(wallClockLimitSeconds, forKey: .wallClockLimitSeconds)
+        try c.encodeIfPresent(tokenLimit, forKey: .tokenLimit)
         try c.encodeIfPresent(inputTokens, forKey: .inputTokens)
         try c.encodeIfPresent(cacheReadTokens, forKey: .cacheReadTokens)
         try c.encodeIfPresent(cacheWriteTokens, forKey: .cacheWriteTokens)
@@ -344,7 +353,7 @@ nonisolated final class TurnRecorder: Sendable {
         }
     }
 
-    /// Records why the turn's tool loop stopped early (e.g. "no_progress", "step_limit", "refusal").
+    /// Records why the turn's tool loop stopped early (e.g. "no_progress", "step_limit", "refusal", "wall_clock", "token_limit").
     func noteStopReason(_ reason: String) {
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reason.isEmpty else { return }
@@ -361,6 +370,13 @@ nonisolated final class TurnRecorder: Sendable {
             if trace.routeSource == nil || source == .model {
                 trace.routeSource = source
             }
+        }
+    }
+
+    func noteBudget(wallClockSeconds: Int, maxTokens: Int) {
+        state.withLock { trace in
+            trace.wallClockLimitSeconds = wallClockSeconds
+            trace.tokenLimit = maxTokens > 0 ? maxTokens : nil
         }
     }
 

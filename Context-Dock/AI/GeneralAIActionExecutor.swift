@@ -73,6 +73,9 @@ final class GeneralAIActionApprovalCenter: ObservableObject {
     func request(candidate: DoraXActionCandidate) async -> Decision {
         // Only one approval at a time; a newer request cancels the stale one.
         if pending != nil { resolve(.cancel) }
+        let activeRunID = TaskRunStore.activeRunID
+        TaskRunStore.shared.pauseClock(runID: activeRunID)
+        defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
         return await withCheckedContinuation { continuation in
             pending = PendingApproval(candidate: candidate, continuation: continuation)
             expiryTask?.cancel()

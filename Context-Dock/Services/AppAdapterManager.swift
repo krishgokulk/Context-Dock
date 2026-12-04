@@ -435,6 +435,9 @@ final class AppAdapterManager: ObservableObject {
             guard let adp = owningAdapter else {
                 return (false, "Adapter not found")
             }
+            let activeRunID = TaskRunStore.activeRunID
+            TaskRunStore.shared.pauseClock(runID: activeRunID)
+            defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
             return await withCheckedContinuation { continuation in
                 let run: () -> Void = { [weak self] in
                     Task { [weak self] in
@@ -566,6 +569,9 @@ final class AppAdapterManager: ObservableObject {
             bundleId: targetBundleId, icon: "app.badge",
             isBuiltIn: false, actions: [action])
 
+        let activeRunID = TaskRunStore.activeRunID
+        TaskRunStore.shared.pauseClock(runID: activeRunID)
+        defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
         return await withCheckedContinuation { continuation in
             let request = AdapterActionRequest(
                 action: action,

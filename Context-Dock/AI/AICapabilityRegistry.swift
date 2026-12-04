@@ -1087,6 +1087,9 @@ final class AICapabilityApprovalCenter: ObservableObject {
             run.record(capability.id)
             return false
         }
+        let activeRunID = TaskRunStore.activeRunID
+        TaskRunStore.shared.pauseClock(runID: activeRunID)
+        defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
         return await withCheckedContinuation { continuation in
             let request = PendingApproval(
                 plan: plan,
