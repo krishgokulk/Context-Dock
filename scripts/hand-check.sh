@@ -27,37 +27,28 @@ if args.scope:
     result = subprocess.run(['osascript', '-l', 'JavaScript', '-e', '''
 ObjC.import('AppKit');
 JSON.stringify(ObjC.deepUnwrap($.NSWorkspace.sharedWorkspace.runningApplications).map(a => ObjC.unwrap(a.bundleIdentifier)).filter(Boolean));
-'''], capture_output=True, text=True, check=True)
+'''], capture_output=True, text=True, check=True, timeout=15)
     if args.scope.lower() not in [s.lower() for s in json.loads(result.stdout)]:
         parser.error('--scope must identify an already-running app')
 if not args.no_build:
     subprocess.run([str(root / 'scripts/dev-run.sh')], check=True)
 
 def command(*parts):
-    result = subprocess.run([str(root / 'scripts/corner.sh'), *parts], capture_output=True, text=True, check=True)
+    result = subprocess.run([str(root / 'scripts/corner.sh'), *parts], capture_output=True, text=True, check=True, timeout=30)
     state = json.loads(result.stdout)
     expected = parts[0] + (':' + parts[1] if len(parts) > 1 else '')
     if state.get('after') != expected:
         raise RuntimeError('Received another command’s state; stop concurrent hand checks')
     return state
 
-def capture(name):
+def capture(name, state):
     # Capture only the Corner, never the desktop or a larger owner window.
     try:
-        result = subprocess.run(['swift', '-e', '''
-import CoreGraphics
-let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-let matches = windows.filter {
-    $0[kCGWindowOwnerName as String] as? String == "Context-Dock"
-    && $0[kCGWindowName as String] as? String == "ContextDock"
-}
-if matches.count == 1, let id = matches[0][kCGWindowNumber as String] as? Int { print(id) }
-'''], check=True, capture_output=True, text=True)
-        window_id = result.stdout.strip()
-        if not window_id.isdecimal():
+        window_id = state.get('windowID')
+        if not isinstance(window_id, int) or window_id <= 0 or not state.get('onScreen'):
             return None
         output = shots / name
-        subprocess.run(['screencapture', '-x', '-o', '-l', window_id, str(output)], check=True, capture_output=True)
+        subprocess.run(['screencapture', '-x', '-o', '-l', str(window_id), str(output)], check=True, capture_output=True, timeout=15)
         return str(output) if output.exists() and output.stat().st_size else None
     except (OSError, subprocess.SubprocessError):
         return None
@@ -66,7 +57,7 @@ rows = []
 failures = 0
 def check(label, state, condition, screenshot=None):
     global failures
-    path = capture(screenshot) if screenshot else None
+    path = capture(screenshot, state) if screenshot else None
     ok = bool(condition)
     failures += not ok
     # JSON state is evidence of behavior; screenshots require a separate by-eye review.

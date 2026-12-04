@@ -177,6 +177,7 @@ enum DevCornerRemote {
         let state: [String: Any] = [
             "after": command,
             "visible": presentation.isVisible,
+            "windowID": controller.window?.windowNumber ?? 0,
             "centred": presentation.isCentred,
             "autoHidden": controller.isAutoHidden,
             "mode": "\(presentation.mode)",
