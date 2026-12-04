@@ -894,6 +894,216 @@ struct DoraxCommandOutput: Codable, Equatable {
     }
 }
 
+// MARK: - Dynamic Pack Action Catalogs & Smart Menu Preconditions
+
+/// Declares a read-only catalog script inside a `.doraxpack` v3 bundle that dynamically emits
+/// live app commands, user scripts, and entities (e.g. Rex's `init.lua`, client palette actions,
+/// and live sessions) into DoraX's Global Context and Frontmost App launcher.
+struct DoraxPackActionCatalog: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    /// Relative path inside the pack (e.g. `"commands/catalog.py"`).
+    var script: String
+    /// Background refresh cadence in seconds (default 30s).
+    var refreshSeconds: Int
+    /// Hard execution timeout in seconds (default 4s).
+    var timeoutSeconds: Int
+    /// Surfaces where catalog entries participate (`"global"`, `"appPet"`).
+    var surfaces: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, script, surfaces
+        case refreshSeconds = "refresh_seconds"
+        case timeoutSeconds = "timeout_seconds"
+    }
+
+    init(
+        id: String,
+        script: String,
+        refreshSeconds: Int = 30,
+        timeoutSeconds: Int = 4,
+        surfaces: [String] = ["global", "appPet"]
+    ) {
+        self.id = id
+        self.script = script
+        self.refreshSeconds = refreshSeconds
+        self.timeoutSeconds = timeoutSeconds
+        self.surfaces = surfaces
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        script = try c.decode(String.self, forKey: .script)
+        refreshSeconds = try c.decodeIfPresent(Int.self, forKey: .refreshSeconds) ?? 30
+        timeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .timeoutSeconds) ?? 4
+        surfaces = try c.decodeIfPresent([String].self, forKey: .surfaces) ?? ["global", "appPet"]
+    }
+}
+
+/// Controls where a dynamic action surfaces so huge command palettes (e.g. 230+ commands)
+/// stay effortless when frontmost without polluting Global Context for other apps.
+enum DoraxDynamicActionVisibility: String, Codable, Equatable, Sendable {
+    /// Always searchable directly in Global Context AND elevated when the target app is frontmost.
+    case global
+    /// Elevated when the target app is frontmost; searchable in Global Context when prefixed
+    /// with the app/pack name (e.g. `"rex split right"`).
+    case contextual
+    /// Searchable inside the target app's scope when typing, or via pack drill-down.
+    case paletteOnly = "palette_only"
+}
+
+/// One typed input parameter for a parameterized dynamic action (converted to a DoraX inline form).
+struct DoraxDynamicActionArg: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var type: String            // "string" | "integer" | "number" | "boolean" | "select"
+    var required: Bool
+    var description: String?
+    var defaultValue: String?
+    var options: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, type, required, description, options
+        case defaultValue = "default"
+    }
+
+    init(
+        id: String,
+        title: String? = nil,
+        type: String = "string",
+        required: Bool = true,
+        description: String? = nil,
+        defaultValue: String? = nil,
+        options: [String]? = nil
+    ) {
+        self.id = id
+        self.title = title ?? id.replacingOccurrences(of: "_", with: " ").capitalized
+        self.type = type
+        self.required = required
+        self.description = description
+        self.defaultValue = defaultValue
+        self.options = options
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+            ?? id.replacingOccurrences(of: "_", with: " ").capitalized
+        type = try c.decodeIfPresent(String.self, forKey: .type) ?? "string"
+        required = try c.decodeIfPresent(Bool.self, forKey: .required) ?? true
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        defaultValue = try c.decodeIfPresent(String.self, forKey: .defaultValue)
+        options = try c.decodeIfPresent([String].self, forKey: .options)
+    }
+}
+
+/// One dynamically discovered action emitted by a pack's `action_catalogs` script.
+struct DoraxDynamicAction: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var subtitle: String?
+    var category: String?
+    var keywords: [String]
+    var icon: String?
+    var shortcut: String?
+    var visibility: DoraxDynamicActionVisibility
+    var enabled: Bool
+    var disabledReason: String?
+    var needsLaunch: Bool
+    /// Menu bar paths (e.g. `"Pane > Split Right"`) that this native headless action upgrades
+    /// and replaces so DoraX never shows duplicate AX menu rows.
+    var shadowsMenuPaths: [String]
+    /// Required/optional input arguments for parameterized actions.
+    var args: [DoraxDynamicActionArg]
+    /// Strict argv command executed when invoked (never passed through a shell).
+    var runArgv: [String]
+    /// `"read" | "write" | "destructive"`.
+    var safety: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, subtitle, category, keywords, icon, shortcut
+        case visibility, enabled, args, safety
+        case disabledReason = "disabled_reason"
+        case needsLaunch = "needs_launch"
+        case shadowsMenuPaths = "shadows_menu_paths"
+        case runArgv = "run_argv"
+    }
+
+    var hasRequiredArgs: Bool {
+        args.contains(where: \.required)
+    }
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String? = nil,
+        category: String? = nil,
+        keywords: [String] = [],
+        icon: String? = nil,
+        shortcut: String? = nil,
+        visibility: DoraxDynamicActionVisibility = .contextual,
+        enabled: Bool = true,
+        disabledReason: String? = nil,
+        needsLaunch: Bool = false,
+        shadowsMenuPaths: [String] = [],
+        args: [DoraxDynamicActionArg] = [],
+        runArgv: [String] = [],
+        safety: String = "write"
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.category = category
+        self.keywords = keywords
+        self.icon = icon
+        self.shortcut = shortcut
+        self.visibility = visibility
+        self.enabled = enabled
+        self.disabledReason = disabledReason
+        self.needsLaunch = needsLaunch
+        self.shadowsMenuPaths = shadowsMenuPaths
+        self.args = args
+        self.runArgv = runArgv
+        self.safety = safety
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle)
+        category = try c.decodeIfPresent(String.self, forKey: .category)
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
+        icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        shortcut = try c.decodeIfPresent(String.self, forKey: .shortcut)
+        visibility = try c.decodeIfPresent(DoraxDynamicActionVisibility.self, forKey: .visibility) ?? .contextual
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        disabledReason = try c.decodeIfPresent(String.self, forKey: .disabledReason)
+        needsLaunch = try c.decodeIfPresent(Bool.self, forKey: .needsLaunch) ?? false
+        shadowsMenuPaths = try c.decodeIfPresent([String].self, forKey: .shadowsMenuPaths) ?? []
+        args = try c.decodeIfPresent([DoraxDynamicActionArg].self, forKey: .args) ?? []
+        runArgv = try c.decodeIfPresent([String].self, forKey: .runArgv) ?? []
+        safety = try c.decodeIfPresent(String.self, forKey: .safety) ?? "write"
+    }
+}
+
+/// Declarative menu precondition rule inside a `.doraxpack` v3 manifest so DoraX can tell
+/// whether a macOS menu item is genuinely available without crawling the full AX tree.
+struct DoraxMenuPrecondition: Codable, Equatable, Sendable {
+    /// Menu title or path fragment to match case-insensitively (e.g. `"Split Pane"` or `"Edit > Copy"`).
+    var menuMatch: String
+    /// One of `"selection" | "window" | "editable_focus" | "running"`.
+    var requires: String
+    /// Human-readable reason shown when unmet (e.g. `"Select text first"`).
+    var reason: String
+
+    enum CodingKeys: String, CodingKey {
+        case requires, reason
+        case menuMatch = "menu_match"
+    }
+}
+
 // MARK: - Pack v3 Static Validator (`PluginDiagnostic`)
 
 enum DoraxPackV3Validator {
@@ -959,6 +1169,29 @@ enum DoraxPackV3Validator {
                 diagnostics.append(PluginDiagnostic(
                     severity: .warning, path: "permissions",
                     message: "Hook \"\(hook.id)\" uses \"\(hook.on.rawValue)\" without declaring \"\(hook.on.requiredPermission)\" in permissions[]"))
+            }
+        }
+
+        // Validate action_catalogs[]
+        var seenCatalogIDs: Set<String> = []
+        for catalog in m.actionCatalogs ?? [] {
+            if catalog.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                diagnostics.append(PluginDiagnostic(
+                    severity: .error, path: "action_catalogs",
+                    message: "Action catalog id must not be empty"))
+            } else if !seenCatalogIDs.insert(catalog.id).inserted {
+                diagnostics.append(PluginDiagnostic(
+                    severity: .error, path: "action_catalogs.\(catalog.id)",
+                    message: "Duplicate action catalog id \"\(catalog.id)\""))
+            }
+            if catalog.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                diagnostics.append(PluginDiagnostic(
+                    severity: .error, path: "action_catalogs.\(catalog.id).script",
+                    message: "Action catalog \"\(catalog.id)\" must declare a relative script path"))
+            } else if catalog.script.contains("..") {
+                diagnostics.append(PluginDiagnostic(
+                    severity: .error, path: "action_catalogs.\(catalog.id).script",
+                    message: "Relative parent traversal '..' is not allowed in action catalog script path"))
             }
         }
 

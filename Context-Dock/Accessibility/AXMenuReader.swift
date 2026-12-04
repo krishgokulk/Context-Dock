@@ -1085,6 +1085,51 @@ final class AXMenuReader {
             .joined(separator: " > ")
     }
 
+    /// Targeted single-path live AX probe (<5ms, zero full-tree crawl, never opens menus or runs
+    /// AppleScript). Walks only the exact `path` segments (e.g. `["Edit", "Copy"]`) to read live
+    /// `AXEnabled` and `AXMenuItemMarkChar` (`✓` toggle state).
+    func probeMenuItemState(path: [String], pid: pid_t) -> (isEnabled: Bool, isChecked: Bool)? {
+        guard pid > 0, !path.isEmpty, AXIsProcessTrusted(),
+              let menuBar = menuBarElement(for: pid)
+        else { return nil }
+        return probeElement(in: menuBar, path: path)
+    }
+
+    private func probeElement(
+        in element: AXUIElement,
+        path: [String]
+    ) -> (isEnabled: Bool, isChecked: Bool)? {
+        guard let targetRaw = path.first else { return nil }
+        let target = Self.normalizeProbeTitle(targetRaw)
+        let rest = Array(path.dropFirst())
+        let container = submenuContainer(for: element) ?? element
+        guard let children = childElements(of: container), !children.isEmpty else { return nil }
+
+        for child in children {
+            let role = strAttr(child, kAXRoleAttribute as CFString) ?? ""
+            if role == "AXMenu" {
+                if let found = probeElement(in: child, path: path) { return found }
+                continue
+            }
+            let title = strAttr(child, kAXTitleAttribute as CFString) ?? ""
+            guard Self.normalizeProbeTitle(title) == target else { continue }
+            if rest.isEmpty {
+                let enabled = boolAttr(child, kAXEnabledAttribute as CFString) ?? true
+                let mark = strAttr(child, "AXMenuItemMarkChar" as CFString) ?? ""
+                return (isEnabled: enabled, isChecked: !mark.isEmpty)
+            }
+            return probeElement(in: submenuContainer(for: child) ?? child, path: rest)
+        }
+        return nil
+    }
+
+    private static func normalizeProbeTitle(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "…", with: "")
+            .replacingOccurrences(of: "...", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
     // MARK: - Private — clicking
 
     /// Recursively descend the AX tree matching path components to item titles.

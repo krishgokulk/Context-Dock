@@ -122,6 +122,9 @@ final class DoraxPackV3Registry: ObservableObject {
             }
         }
         packs = order.compactMap { byID[$0] }
+        if !AppDelegate.isHostingTests {
+            DoraxDynamicActionStore.shared.warmAll(packs: packs)
+        }
     }
 
     /// Registers an in-memory pack (useful for tests and hot-reload previews).
@@ -540,6 +543,39 @@ final class DoraxPackV3Runtime: ObservableObject {
 
         let timeout = TimeInterval(max(1, command.timeoutSeconds))
         let runResult: Result<PluginRunResult, PluginRunFailure>
+
+        // 1b. Parameterized dynamic pack action (`dyn-form-<action-id>`) -> strict argv execution.
+        if command.id.hasPrefix("dyn-form-"), let formValues, !formValues.isEmpty {
+            let actionID = String(command.id.dropFirst("dyn-form-".count))
+            if let dynAction = DoraxDynamicActionStore.shared.actions(forPackID: pack.id)
+                .first(where: { $0.id == actionID })
+            {
+                let bound = DoraxBoundDynamicAction(
+                    pack: pack, action: dynAction, sectionTitle: pack.name, isContextual: true, score: 0)
+                let execResult = await DoraxDynamicActionStore.shared.execute(
+                    bound, argumentValues: formValues)
+                let ms = Int(Date().timeIntervalSince(started) * 1000)
+                switch execResult {
+                case .success(let stdout):
+                    let text = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let out = DoraxCommandOutput(
+                        detail: DoraxItemDetail(
+                            markdown: text.isEmpty
+                                ? "### Done — \(dynAction.title)\nExecuted via `\(pack.name)`."
+                                : "```\n\(text)\n```",
+                            metadata: [
+                                DoraxMetadataEntry(label: "Pack", value: pack.name),
+                                DoraxMetadataEntry(label: "Duration", value: "\(ms) ms"),
+                            ]))
+                    cache[key] = DoraxCommandCacheEntry(output: out, fetchedAt: Date(), isRefreshing: false, lastError: nil)
+                    appendLog(packID: pack.id, commandID: command.id, level: .info, durationMs: ms, message: "Ran \(dynAction.title)")
+                    return .success(out)
+                case .failure(let failure):
+                    recordFailure(failure, key: key, existing: existing, packID: pack.id, commandID: command.id, started: started)
+                    return .failure(failure)
+                }
+            }
+        }
 
         // 2. `mode: cli` — strict argv-only execution, never a shell string
         if command.mode == .cli {

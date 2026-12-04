@@ -45,9 +45,12 @@ struct DoraxPackMetadata: Codable, Equatable {
     var commands: [DoraxPackCommand]?
     var tools: [DoraxPackTool]?
     var hooks: [DoraxPackHook]?
+    var actionCatalogs: [DoraxPackActionCatalog]?
+    var menuPreconditions: [DoraxMenuPrecondition]?
 
     var isV3: Bool {
-        schemaVersion == 3 || formatVersion == 3 || commands != nil || hooks != nil || tools != nil || scope != nil
+        schemaVersion == 3 || formatVersion == 3 || commands != nil || hooks != nil
+            || tools != nil || scope != nil || actionCatalogs != nil
     }
 
     /// Resolved effective scope (merges legacy `bundle_id` into `scope.apps` when omitted).
@@ -76,6 +79,8 @@ struct DoraxPackMetadata: Codable, Equatable {
         case mcpServers = "mcp_servers"
         case extensionHooks = "extension_hooks"
         case scope, appearance, permissions, preferences, commands, tools, hooks
+        case actionCatalogs = "action_catalogs"
+        case menuPreconditions = "menu_preconditions"
     }
 
     init(
@@ -98,7 +103,9 @@ struct DoraxPackMetadata: Codable, Equatable {
         preferences: [DoraxPackPreference]? = nil,
         commands: [DoraxPackCommand]? = nil,
         tools: [DoraxPackTool]? = nil,
-        hooks: [DoraxPackHook]? = nil
+        hooks: [DoraxPackHook]? = nil,
+        actionCatalogs: [DoraxPackActionCatalog]? = nil,
+        menuPreconditions: [DoraxMenuPrecondition]? = nil
     ) {
         self.formatVersion = formatVersion
         self.schemaVersion = schemaVersion
@@ -111,6 +118,8 @@ struct DoraxPackMetadata: Codable, Equatable {
         self.scope = scope; self.appearance = appearance
         self.permissions = permissions; self.preferences = preferences
         self.commands = commands; self.tools = tools; self.hooks = hooks
+        self.actionCatalogs = actionCatalogs
+        self.menuPreconditions = menuPreconditions
     }
 
     init(from decoder: Decoder) throws {
@@ -136,6 +145,8 @@ struct DoraxPackMetadata: Codable, Equatable {
         commands = try c.decodeIfPresent([DoraxPackCommand].self, forKey: .commands)
         tools = try c.decodeIfPresent([DoraxPackTool].self, forKey: .tools)
         hooks = try c.decodeIfPresent([DoraxPackHook].self, forKey: .hooks)
+        actionCatalogs = try c.decodeIfPresent([DoraxPackActionCatalog].self, forKey: .actionCatalogs)
+        menuPreconditions = try c.decodeIfPresent([DoraxMenuPrecondition].self, forKey: .menuPreconditions)
     }
 }
 
