@@ -223,9 +223,9 @@ enum PetMemoryMarkdownCodec {
                 }
 
                 let provenance = parseProvenance(commentLines: commentLines, defaultPetID: petID)
-                let id = parseMetadataValue(key: "id", lines: commentLines)
-                    ?? UUID().uuidString.prefix(8).lowercased()
                 let capturedAt = parseMetadataDate(key: "captured-at", lines: commentLines) ?? Date()
+                let id = parseMetadataValue(key: "id", lines: commentLines)
+                    ?? stableFallbackID(fact: factRaw, capturedAt: capturedAt, lineIndex: i)
                 let pinnedComment = parseMetadataValue(key: "pinned", lines: commentLines) == "true"
                 let tags = parseMetadataValue(key: "tags", lines: commentLines)?
                     .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
@@ -247,6 +247,16 @@ enum PetMemoryMarkdownCodec {
         }
 
         return records
+    }
+
+    private static func stableFallbackID(fact: String, capturedAt: Date, lineIndex: Int) -> String {
+        let seed = "\(fact)|\(Int(capturedAt.timeIntervalSince1970))|\(lineIndex)"
+        var hash: UInt64 = 14695981039346656037
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return String(format: "%08x", UInt32(truncatingIfNeeded: hash))
     }
 
     private static func parseMetadataValue(key: String, lines: [String]) -> String? {
@@ -469,6 +479,41 @@ final class AppPetMemoryController {
         return memory
     }
 
+    /// Enumerates all AppPetIDs that currently have a stored memory file on disk.
+    func listStoredPetIDs() -> [AppPetID] {
+        let appsDir = root.appendingPathComponent("apps", isDirectory: true)
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: appsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        return urls
+            .filter { $0.pathExtension.lowercased() == "md" }
+            .map { url -> AppPetID in
+                let stem = url.deletingPathExtension().lastPathComponent
+                if stem.hasPrefix("cli_") {
+                    return .cli(command: String(stem.dropFirst(4)))
+                }
+                return .app(bundleID: stem)
+            }
+            .sorted { $0.dockBundleID.localizedStandardCompare($1.dockBundleID) == .orderedAscending }
+    }
+
+    /// Loads all Combined Chat workspace memories currently stored on disk.
+    func loadAllWorkspaceMemories() -> [CombinedWorkspaceMemory] {
+        let wsDir = root.appendingPathComponent("workspaces", isDirectory: true)
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: wsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        return urls
+            .filter { $0.pathExtension.lowercased() == "md" }
+            .compactMap { url -> CombinedWorkspaceMemory? in
+                guard let data = try? Data(contentsOf: url),
+                      let memory = try? JSONDecoder().decode(CombinedWorkspaceMemory.self, from: data)
+                else { return nil }
+                return memory
+            }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
     /// Saves shared working memory for a Combined Chat workspace.
     func saveWorkspaceMemory(_ memory: CombinedWorkspaceMemory) {
         let url = workspaceFileURL(workspaceID: memory.workspaceID)
@@ -479,6 +524,32 @@ final class AppPetMemoryController {
         } catch {
             // Fallback non-fatal
         }
+    }
+
+    /// Deletes a single verified fact from a Combined Chat workspace memory (#509).
+    @discardableResult
+    func deleteWorkspaceFact(id: String, workspaceID: String) -> Bool {
+        guard var memory = loadWorkspaceMemory(workspaceID: workspaceID) else { return false }
+        let originalCount = memory.verifiedFacts.count
+        memory.verifiedFacts.removeAll { $0.id == id }
+        guard memory.verifiedFacts.count < originalCount else { return false }
+        memory.updatedAt = Date()
+        saveWorkspaceMemory(memory)
+        return true
+    }
+
+    /// Edits the text of a single verified fact in a Combined Chat workspace memory (#509).
+    @discardableResult
+    func editWorkspaceFact(id: String, workspaceID: String, newFact: String) -> Bool {
+        let trimmed = newFact.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              var memory = loadWorkspaceMemory(workspaceID: workspaceID),
+              let index = memory.verifiedFacts.firstIndex(where: { $0.id == id })
+        else { return false }
+        memory.verifiedFacts[index].fact = trimmed
+        memory.updatedAt = Date()
+        saveWorkspaceMemory(memory)
+        return true
     }
 
     /// Writes back ONLY verified facts from Combined Chat to a participating Pet (#340).
@@ -568,6 +639,14 @@ final class AppPetMemoryController {
                 }
                 if !workspaceMem.unresolvedWork.isEmpty {
                     wsLines.append("Unresolved: " + workspaceMem.unresolvedWork.joined(separator: "; "))
+                }
+                let admittedFacts = workspaceMem.verifiedFacts.filter(\.provenance.isAdmitted)
+                if !admittedFacts.isEmpty {
+                    wsLines.append("Verified facts:")
+                    for fact in admittedFacts.prefix(8) {
+                        let pinBadge = fact.isPinned ? "★ " : ""
+                        wsLines.append("- \(pinBadge)\(fact.fact)")
+                    }
                 }
                 sections.append(wsLines.joined(separator: "\n"))
                 chips.append("Combined workspace memory")

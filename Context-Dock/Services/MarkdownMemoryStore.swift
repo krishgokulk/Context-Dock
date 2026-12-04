@@ -1,5 +1,13 @@
 import Foundation
 
+struct MarkdownMemoryFact: Identifiable, Equatable {
+    let id: String
+    let fact: String
+    let fileURL: URL
+    let relativePath: String
+    let lineIndex: Int
+}
+
 struct MarkdownMemoryFileSummary: Identifiable {
     let url: URL
     let relativePath: String
@@ -188,6 +196,73 @@ final class MarkdownMemoryStore {
             if lhs.relativePath == "MEMORY.md" { return true }
             if rhs.relativePath == "MEMORY.md" { return false }
             return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+        }
+    }
+
+    /// Loads one-line bullet facts from Dora's global Markdown memory (`appBundleID: nil`) (#509).
+    func loadGlobalFacts() -> [MarkdownMemoryFact] {
+        var files = ["preferences.md", "people.md", "projects.md", "tasks.md", "observed.md"]
+            .map { root.appendingPathComponent($0) }
+        let cacheDirectory = root.appendingPathComponent("cache", isDirectory: true)
+        let cacheFiles = (try? fileManager.contentsOfDirectory(
+            at: cacheDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ))?.filter { $0.pathExtension.lowercased() == "md" } ?? []
+        files.append(contentsOf: cacheFiles.sorted { $0.lastPathComponent < $1.lastPathComponent })
+
+        var facts: [MarkdownMemoryFact] = []
+        for file in files {
+            guard let markdown = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            let relative = String(file.path.dropFirst(root.path.count + 1))
+            let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            for (index, rawLine) in lines.enumerated() {
+                let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("- ") else { continue }
+                let text = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                guard !text.isEmpty else { continue }
+                facts.append(
+                    MarkdownMemoryFact(
+                        id: "\(relative):\(index)",
+                        fact: text,
+                        fileURL: file,
+                        relativePath: relative,
+                        lineIndex: index
+                    )
+                )
+            }
+        }
+        return facts
+    }
+
+    /// Deletes a single bullet fact (and any trailing `<!-- dorax-provenance ... -->` block) from its Markdown file (#509).
+    @discardableResult
+    func deleteFact(_ fact: MarkdownMemoryFact) -> Bool {
+        guard let markdown = try? String(contentsOf: fact.fileURL, encoding: .utf8) else { return false }
+        var lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard fact.lineIndex >= 0, fact.lineIndex < lines.count else { return false }
+        let targetTrimmed = lines[fact.lineIndex].trimmingCharacters(in: .whitespaces)
+        guard targetTrimmed == "- \(fact.fact)" || targetTrimmed.hasPrefix("- ") else { return false }
+
+        var endIndex = fact.lineIndex + 1
+        if endIndex < lines.count,
+           lines[endIndex].trimmingCharacters(in: .whitespaces).contains("<!-- dorax-provenance")
+        {
+            var j = endIndex
+            while j < lines.count {
+                let sub = lines[j].trimmingCharacters(in: .whitespaces)
+                j += 1
+                if sub.contains("-->") {
+                    endIndex = j
+                    break
+                }
+            }
+        }
+        lines.removeSubrange(fact.lineIndex..<endIndex)
+        let updated = lines.joined(separator: "\n")
+        do {
+            try updated.write(to: fact.fileURL, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            return false
         }
     }
 
