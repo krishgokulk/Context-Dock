@@ -266,6 +266,47 @@ final class MarkdownMemoryStore {
         }
     }
 
+    /// Removes all bullet facts from Dora's global Markdown memory files (#509).
+    @discardableResult
+    func clearGlobalFacts() -> Bool {
+        let facts = loadGlobalFacts()
+        guard !facts.isEmpty else { return false }
+        let files = Set(facts.map(\.fileURL))
+        var allSucceeded = true
+        for file in files {
+            guard let markdown = try? String(contentsOf: file, encoding: .utf8) else {
+                allSucceeded = false
+                continue
+            }
+            var lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            var kept: [String] = []
+            var i = 0
+            while i < lines.count {
+                let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("- ") {
+                    i += 1
+                    if i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).contains("<!-- dorax-provenance") {
+                        while i < lines.count {
+                            let sub = lines[i].trimmingCharacters(in: .whitespaces)
+                            i += 1
+                            if sub.contains("-->") { break }
+                        }
+                    }
+                    continue
+                }
+                kept.append(lines[i])
+                i += 1
+            }
+            let updated = kept.joined(separator: "\n")
+            do {
+                try updated.write(to: file, atomically: true, encoding: .utf8)
+            } catch {
+                allSucceeded = false
+            }
+        }
+        return allSucceeded
+    }
+
     func requestedMemoryURL(from query: String) -> URL? {
         let lower = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard lower.contains("open") || lower.contains("show") || lower.contains("reveal") else {

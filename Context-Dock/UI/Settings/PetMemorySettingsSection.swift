@@ -5,10 +5,15 @@ struct PetMemorySettingsSection: View {
     static let unreachedCopiesLine =
         "Removes this from future prompts, but cannot reach earlier thread messages, provider-side history, turns.log, saved ReplayCase files, or solved skills."
 
+    private static let initialPageSize = 8
+
     private enum PendingDeletion: Identifiable {
         case petRecord(petID: AppPetID, record: PetMemoryRecord)
         case workspaceFact(workspaceID: String, record: PetMemoryRecord)
         case markdownFact(MarkdownMemoryFact)
+        case clearPet(petID: AppPetID, name: String, count: Int)
+        case clearWorkspace(workspaceID: String, name: String, count: Int)
+        case clearGlobal(count: Int)
 
         var id: String {
             switch self {
@@ -18,15 +23,49 @@ struct PetMemorySettingsSection: View {
                 return "ws:\(workspaceID):\(record.id)"
             case .markdownFact(let fact):
                 return "md:\(fact.id)"
+            case .clearPet(let petID, _, _):
+                return "clear-pet:\(petID.dockBundleID)"
+            case .clearWorkspace(let workspaceID, _, _):
+                return "clear-ws:\(workspaceID)"
+            case .clearGlobal:
+                return "clear-global"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .petRecord, .workspaceFact, .markdownFact:
+                return "Delete this memory?"
+            case .clearPet(_, let name, let count):
+                return "Clear all \(count) memories for \(name)?"
+            case .clearWorkspace(_, let name, let count):
+                return "Clear all \(count) memories for \(name)?"
+            case .clearGlobal(let count):
+                return "Clear all \(count) memories for Dora (General Chat)?"
+            }
+        }
+
+        var actionTitle: String {
+            switch self {
+            case .petRecord, .workspaceFact, .markdownFact:
+                return "Delete"
+            case .clearPet, .clearWorkspace, .clearGlobal:
+                return "Clear All"
             }
         }
 
         var factPreview: String {
             switch self {
             case .petRecord(_, let record), .workspaceFact(_, let record):
-                return record.fact
+                return "“\(record.fact)”"
             case .markdownFact(let fact):
-                return fact.fact
+                return "“\(fact.fact)”"
+            case .clearPet(_, let name, let count):
+                return "This will delete all \(count) saved memories for \(name)."
+            case .clearWorkspace(_, let name, let count):
+                return "This will delete all \(count) saved memories for \(name)."
+            case .clearGlobal(let count):
+                return "This will delete all \(count) saved memories in Dora (General Chat)."
             }
         }
     }
@@ -42,20 +81,69 @@ struct PetMemorySettingsSection: View {
     @State private var workspaces: [CombinedWorkspaceMemory] = []
     @State private var globalMarkdownFacts: [MarkdownMemoryFact] = []
 
+    @State private var searchQuery = ""
+    @State private var expandedGroups: Set<String> = []
+    @State private var showAllGroups: Set<String> = []
     @State private var editingKey: String?
-    @State private var editingDraft: String = ""
+    @State private var editingDraft = ""
     @State private var pendingDeletion: PendingDeletion?
 
     var onChanged: (() -> Void)?
 
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var totalMemoryCount: Int {
+        globalMarkdownFacts.count
+            + petGroups.reduce(0) { $0 + $1.records.count }
+            + workspaces.reduce(0) { $0 + $1.verifiedFacts.count }
+    }
+
+    private var filteredGlobalFacts: [MarkdownMemoryFact] {
+        guard !trimmedQuery.isEmpty else { return globalMarkdownFacts }
+        return globalMarkdownFacts.filter {
+            $0.fact.localizedCaseInsensitiveContains(trimmedQuery)
+                || $0.relativePath.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
+
+    private var filteredPetGroups: [PetMemoryGroup] {
+        guard !trimmedQuery.isEmpty else { return petGroups }
+        return petGroups.compactMap { group in
+            let matches = group.records.filter {
+                $0.fact.localizedCaseInsensitiveContains(trimmedQuery)
+                    || group.displayName.localizedCaseInsensitiveContains(trimmedQuery)
+            }
+            guard !matches.isEmpty else { return nil }
+            return PetMemoryGroup(petID: group.petID, displayName: group.displayName, records: matches)
+        }
+    }
+
+    private var filteredWorkspaces: [CombinedWorkspaceMemory] {
+        let nonEmpty = workspaces.filter { !$0.verifiedFacts.isEmpty }
+        guard !trimmedQuery.isEmpty else { return nonEmpty }
+        return nonEmpty.compactMap { ws in
+            let matches = ws.verifiedFacts.filter {
+                $0.fact.localizedCaseInsensitiveContains(trimmedQuery)
+            }
+            guard !matches.isEmpty else { return nil }
+            var copy = ws
+            copy.verifiedFacts = matches
+            return copy
+        }
+    }
+
     var body: some View {
         CardSection(title: "Pet & Global Memory", systemImage: "brain") {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("What Dora and each App Pet remember")
                             .font(.system(size: 13, weight: .medium))
-                        Text("Confirm inferred habits, edit or pin Pet facts, and remove memories from future prompts.")
+                        Text(totalMemoryCount == 0
+                             ? "Confirm inferred habits, edit or pin Pet facts, and remove memories from future prompts."
+                             : "\(totalMemoryCount) saved memor\(totalMemoryCount == 1 ? "y" : "ies") across \(groupCount) scope\(groupCount == 1 ? "" : "s"). Expand a group to inspect or clean up.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -69,20 +157,49 @@ struct PetMemorySettingsSection: View {
                     .controlSize(.small)
                 }
 
+                if totalMemoryCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        TextField("Filter memories…", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                        if !searchQuery.isEmpty {
+                            Button {
+                                searchQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+
                 Divider()
 
-                if petGroups.isEmpty && workspaces.allSatisfy({ $0.verifiedFacts.isEmpty }) && globalMarkdownFacts.isEmpty {
+                if totalMemoryCount == 0 {
                     Text("No saved Pet, workspace, or General Chat memories yet.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 6)
+                } else if filteredGlobalFacts.isEmpty && filteredPetGroups.isEmpty && filteredWorkspaces.isEmpty {
+                    Text("No memories matching “\(trimmedQuery)”.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 6)
                 } else {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
                         globalMarkdownSection
-                        ForEach(petGroups) { group in
+                        ForEach(filteredPetGroups) { group in
                             petGroupSection(group)
                         }
-                        ForEach(workspaces.filter { !$0.verifiedFacts.isEmpty }) { workspace in
+                        ForEach(filteredWorkspaces) { workspace in
                             workspaceSection(workspace)
                         }
                     }
@@ -92,14 +209,14 @@ struct PetMemorySettingsSection: View {
         }
         .onAppear(perform: reload)
         .alert(
-            "Delete this memory?",
+            pendingDeletion?.title ?? "Delete this memory?",
             isPresented: Binding(
                 get: { pendingDeletion != nil },
                 set: { if !$0 { pendingDeletion = nil } }
             ),
             presenting: pendingDeletion
         ) { target in
-            Button("Delete", role: .destructive) {
+            Button(target.actionTitle, role: .destructive) {
                 performDelete(target)
                 pendingDeletion = nil
             }
@@ -107,7 +224,25 @@ struct PetMemorySettingsSection: View {
                 pendingDeletion = nil
             }
         } message: { target in
-            Text("“\(target.factPreview)”\n\n\(Self.unreachedCopiesLine)")
+            Text("\(target.factPreview)\n\n\(Self.unreachedCopiesLine)")
+        }
+    }
+
+    private var groupCount: Int {
+        (globalMarkdownFacts.isEmpty ? 0 : 1)
+            + petGroups.count
+            + workspaces.filter { !$0.verifiedFacts.isEmpty }.count
+    }
+
+    private func isExpanded(_ groupID: String) -> Bool {
+        !trimmedQuery.isEmpty || expandedGroups.contains(groupID)
+    }
+
+    private func toggleExpanded(_ groupID: String) {
+        if expandedGroups.contains(groupID) {
+            expandedGroups.remove(groupID)
+        } else {
+            expandedGroups.insert(groupID)
         }
     }
 
@@ -115,11 +250,29 @@ struct PetMemorySettingsSection: View {
 
     @ViewBuilder
     private var globalMarkdownSection: some View {
-        if !globalMarkdownFacts.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                groupHeader(title: "Dora (General Chat)", badge: "\(globalMarkdownFacts.count)")
-                VStack(spacing: 0) {
-                    ForEach(Array(globalMarkdownFacts.enumerated()), id: \.element.id) { index, fact in
+        let facts = filteredGlobalFacts
+        if !facts.isEmpty {
+            let groupID = "global-markdown"
+            let expanded = isExpanded(groupID)
+            let showAll = showAllGroups.contains(groupID) || !trimmedQuery.isEmpty
+            let visibleFacts = showAll ? facts : Array(facts.prefix(Self.initialPageSize))
+
+            VStack(spacing: 0) {
+                collapsibleGroupHeader(
+                    groupID: groupID,
+                    icon: "sparkles",
+                    iconColor: .purple,
+                    title: "Dora (General Chat)",
+                    count: facts.count,
+                    pendingCount: 0,
+                    onClear: {
+                        pendingDeletion = .clearGlobal(count: globalMarkdownFacts.count)
+                    }
+                )
+
+                if expanded {
+                    Divider()
+                    ForEach(Array(visibleFacts.enumerated()), id: \.element.id) { index, fact in
                         if index > 0 { Divider() }
                         HStack(spacing: 10) {
                             Text(fact.fact)
@@ -146,17 +299,44 @@ struct PetMemorySettingsSection: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                     }
+
+                    if !showAll && facts.count > Self.initialPageSize {
+                        Divider()
+                        showAllFooter(groupID: groupID, totalCount: facts.count)
+                    }
                 }
-                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 
     private func petGroupSection(_ group: PetMemoryGroup) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            groupHeader(title: group.displayName, badge: "\(group.records.count)")
-            VStack(spacing: 0) {
-                ForEach(Array(group.records.enumerated()), id: \.element.id) { index, record in
+        let groupID = "pet:\(group.petID.dockBundleID)"
+        let expanded = isExpanded(groupID)
+        let showAll = showAllGroups.contains(groupID) || !trimmedQuery.isEmpty
+        let visibleRecords = showAll ? group.records : Array(group.records.prefix(Self.initialPageSize))
+        let pendingCount = group.records.filter {
+            if case .inferred(_, let confirmed) = $0.provenance { return !confirmed }
+            return false
+        }.count
+
+        return VStack(spacing: 0) {
+            collapsibleGroupHeader(
+                groupID: groupID,
+                icon: "app.badge",
+                iconColor: .blue,
+                title: group.displayName,
+                count: group.records.count,
+                pendingCount: pendingCount,
+                onClear: {
+                    let fullCount = petGroups.first(where: { $0.id == group.id })?.records.count ?? group.records.count
+                    pendingDeletion = .clearPet(petID: group.petID, name: group.displayName, count: fullCount)
+                }
+            )
+
+            if expanded {
+                Divider()
+                ForEach(Array(visibleRecords.enumerated()), id: \.element.id) { index, record in
                     if index > 0 { Divider() }
                     petRecordRow(
                         record: record,
@@ -185,18 +365,41 @@ struct PetMemorySettingsSection: View {
                         }
                     )
                 }
+
+                if !showAll && group.records.count > Self.initialPageSize {
+                    Divider()
+                    showAllFooter(groupID: groupID, totalCount: group.records.count)
+                }
             }
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func workspaceSection(_ workspace: CombinedWorkspaceMemory) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let names = workspace.participantPetIDs.map(displayName(for:)).joined(separator: " + ")
-            let title = names.isEmpty ? "Combined Chat (\(workspace.workspaceID))" : "Combined Chat · \(names)"
-            groupHeader(title: title, badge: "\(workspace.verifiedFacts.count)")
-            VStack(spacing: 0) {
-                ForEach(Array(workspace.verifiedFacts.enumerated()), id: \.element.id) { index, record in
+        let groupID = "ws:\(workspace.workspaceID)"
+        let expanded = isExpanded(groupID)
+        let showAll = showAllGroups.contains(groupID) || !trimmedQuery.isEmpty
+        let visibleFacts = showAll ? workspace.verifiedFacts : Array(workspace.verifiedFacts.prefix(Self.initialPageSize))
+        let names = workspace.participantPetIDs.map(displayName(for:)).joined(separator: " + ")
+        let title = names.isEmpty ? "Combined Chat (\(workspace.workspaceID))" : "Combined Chat · \(names)"
+
+        return VStack(spacing: 0) {
+            collapsibleGroupHeader(
+                groupID: groupID,
+                icon: "square.stack.3d.up",
+                iconColor: .teal,
+                title: title,
+                count: workspace.verifiedFacts.count,
+                pendingCount: 0,
+                onClear: {
+                    let fullCount = workspaces.first(where: { $0.workspaceID == workspace.workspaceID })?.verifiedFacts.count ?? workspace.verifiedFacts.count
+                    pendingDeletion = .clearWorkspace(workspaceID: workspace.workspaceID, name: title, count: fullCount)
+                }
+            )
+
+            if expanded {
+                Divider()
+                ForEach(Array(visibleFacts.enumerated()), id: \.element.id) { index, record in
                     if index > 0 { Divider() }
                     petRecordRow(
                         record: record,
@@ -215,22 +418,91 @@ struct PetMemorySettingsSection: View {
                         }
                     )
                 }
+
+                if !showAll && workspace.verifiedFacts.count > Self.initialPageSize {
+                    Divider()
+                    showAllFooter(groupID: groupID, totalCount: workspace.verifiedFacts.count)
+                }
             }
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func groupHeader(title: String, badge: String) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-            Text(badge)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(.quaternary, in: Capsule())
+    private func collapsibleGroupHeader(
+        groupID: String,
+        icon: String,
+        iconColor: Color,
+        title: String,
+        count: Int,
+        pendingCount: Int,
+        onClear: @escaping () -> Void
+    ) -> some View {
+        let expanded = isExpanded(groupID)
+        return HStack(spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.18)) {
+                    toggleExpanded(groupID)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(iconColor)
+
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+
+                    Text("\(count)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+
+                    if pendingCount > 0 {
+                        Text("\(pendingCount) pending")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.orange.opacity(0.14), in: Capsule())
+                    }
+
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button("Clear", role: .destructive, action: onClear)
+                .buttonStyle(.borderless)
+                .font(.system(size: 11))
+                .foregroundStyle(.red.opacity(0.85))
+                .help("Clear all memories in \(title)")
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func showAllFooter(groupID: String, totalCount: Int) -> some View {
+        Button {
+            showAllGroups.insert(groupID)
+        } label: {
+            Text("Show all \(totalCount) memories…")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -387,6 +659,12 @@ struct PetMemorySettingsSection: View {
             _ = AppPetMemoryController.shared.deleteWorkspaceFact(id: record.id, workspaceID: workspaceID)
         case .markdownFact(let fact):
             _ = MarkdownMemoryStore.shared.deleteFact(fact)
+        case .clearPet(let petID, _, _):
+            _ = AppPetMemoryController.shared.clearRecords(for: petID)
+        case .clearWorkspace(let workspaceID, _, _):
+            _ = AppPetMemoryController.shared.clearWorkspaceFacts(workspaceID: workspaceID)
+        case .clearGlobal:
+            _ = MarkdownMemoryStore.shared.clearGlobalFacts()
         }
         reload()
     }

@@ -448,6 +448,20 @@ final class AppPetMemoryController {
         }
     }
 
+    /// Deletes all Pet memory records for an App Pet (#509).
+    @discardableResult
+    func clearRecords(for petID: AppPetID) -> Bool {
+        let url = fileURL(for: petID)
+        let headerTitle = "\(petID.dockBundleID) Pet Memory"
+        let rendered = PetMemoryMarkdownCodec.render(records: [], headerTitle: headerTitle)
+        do {
+            try rendered.write(to: url, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Confirms an inferred preference or routine so it becomes active long memory (#340).
     @discardableResult
     func confirmInferredRecord(id: String, for petID: AppPetID) -> Bool {
@@ -533,6 +547,18 @@ final class AppPetMemoryController {
         let originalCount = memory.verifiedFacts.count
         memory.verifiedFacts.removeAll { $0.id == id }
         guard memory.verifiedFacts.count < originalCount else { return false }
+        memory.updatedAt = Date()
+        saveWorkspaceMemory(memory)
+        return true
+    }
+
+    /// Deletes all verified facts in a Combined Chat workspace memory (#509).
+    @discardableResult
+    func clearWorkspaceFacts(workspaceID: String) -> Bool {
+        guard var memory = loadWorkspaceMemory(workspaceID: workspaceID),
+              !memory.verifiedFacts.isEmpty
+        else { return false }
+        memory.verifiedFacts.removeAll()
         memory.updatedAt = Date()
         saveWorkspaceMemory(memory)
         return true
