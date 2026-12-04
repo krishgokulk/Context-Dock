@@ -4,6 +4,12 @@ extension AIProvider {
     var isSubscriptionCLI: Bool {
         self == .claudeCode || self == .chatGPTSubscription || self == .antigravitySubscription
     }
+
+    /// API providers enforce the per-turn token cap; subscription CLIs, Ollama, and on-device
+    /// turns get the wall-clock limit only.
+    var enforcesTurnTokenCap: Bool {
+        !isSubscriptionCLI && self != .ollama && self != .onDevice
+    }
 }
 
 /// One interception shared by the facade, router, prepared requests and tools fallback.

@@ -1051,9 +1051,64 @@ struct AIProviderSettingsView: View {
 
                 globalContextPromptSection
 
+                Divider()
+
+                turnLimitsSection
+
+                Divider()
+
                 privacySection
             }
             .padding(24)
+        }
+    }
+
+    private var turnLimitsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Turn Limits")
+                    .font(.headline)
+                Spacer()
+                if settings.turnWallClockLimitSeconds != 120 || settings.turnTokenLimit != 200_000 {
+                    Button("Reset Defaults") {
+                        settings.turnWallClockLimitSeconds = 120
+                        settings.turnTokenLimit = 200_000
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Text("Time limit per turn")
+                Spacer()
+                Stepper(
+                    "\(settings.turnWallClockLimitSeconds) s",
+                    value: $settings.turnWallClockLimitSeconds,
+                    in: 15...600,
+                    step: 15
+                )
+                .fixedSize()
+            }
+            Text("Time spent waiting on approval cards is paused and does not count against this limit.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Text("Token cap per API turn")
+                Spacer()
+                Stepper(
+                    settings.turnTokenLimit.compactTokenCount,
+                    value: $settings.turnTokenLimit,
+                    in: 10_000...2_000_000,
+                    step: 25_000
+                )
+                .fixedSize()
+            }
+            Text("Counts input and output tokens reported by cloud API providers. Subscription CLIs, Ollama, and on-device turns use the time limit only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

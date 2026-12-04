@@ -1508,7 +1508,9 @@ class AIProviderService: ObservableObject {
             request: resume.source?.request ?? message,
             provider: String(describing: provider),
             resumedFrom: resume.source?.id,
-            maxToolCalls: maxIterations
+            maxToolCalls: maxIterations,
+            maxWallClockSeconds: AppSettings.shared.turnWallClockLimitSeconds,
+            maxTokens: provider.enforcesTurnTokenCap ? AppSettings.shared.turnTokenLimit : 0
         ) {
 
         var contextPrompt: String

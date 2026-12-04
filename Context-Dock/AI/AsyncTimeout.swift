@@ -53,7 +53,7 @@ enum AsyncTimeout {
 /// Hands the first of two results to a continuation and drops the second. Lock-guarded
 /// rather than actor-isolated: whichever task arrives first must be able to resume from
 /// wherever it is running, without waiting on an executor to answer for it.
-private final class FirstResultBox<T: Sendable>: @unchecked Sendable {
+final class FirstResultBox<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<T, Never>?
 

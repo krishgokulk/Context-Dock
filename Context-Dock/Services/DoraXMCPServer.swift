@@ -980,6 +980,20 @@ final class DoraXMCPServer: ObservableObject {
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
         nested: Bool = false, suppliedTurnID: String? = nil
     ) async -> String {
+        if let turn, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: turn) {
+            return "Did not run — \(budgetMessage)"
+        }
+        return await TaskRunStore.shared.withRun(for: turn) {
+            await callToolUnbudgeted(
+                named: name, arguments: arguments, attended: attended, turn: turn, nested: nested,
+                suppliedTurnID: suppliedTurnID)
+        }
+    }
+
+    private func callToolUnbudgeted(
+        named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
+        nested: Bool = false, suppliedTurnID: String? = nil
+    ) async -> String {
         let registry = AgentToolRegistry.shared
         let hasSuppliedTurnID = !(suppliedTurnID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let toolEffect = registry.effect(of: name, arguments: arguments)
@@ -1068,7 +1082,8 @@ final class DoraXMCPServer: ObservableObject {
                 let result = await AgentToolRegistry.shared.dispatch(
                     name: "run_menu_command",
                     arguments: ["app": appName, "path": target],
-                    context: context
+                    context: context,
+                    reserveBudget: false
                 )
                 guard let result else { return "Menu commands unavailable." }
                 return result.success ? (result.output.isEmpty ? "Done — \(appName) ▸ \(target)." : result.output) : "Did not run — \(result.output)"
@@ -1294,7 +1309,8 @@ final class DoraXMCPServer: ObservableObject {
                 toolArguments["explanation"] = explanation
             }
             let result = await AgentToolRegistry.shared.dispatch(
-                name: "run_capability", arguments: toolArguments, context: scoped)
+                name: "run_capability", arguments: toolArguments, context: scoped,
+                reserveBudget: false)
             guard let result else { return "Capabilities are unavailable in this build." }
             return result.success ? result.output : "Did not run — \(result.output)"
 
@@ -1339,7 +1355,8 @@ final class DoraXMCPServer: ObservableObject {
             let result = await AgentToolRegistry.shared.dispatch(
                 name: "run_menu_command",
                 arguments: ["app": app, "path": path],
-                context: menuContext)
+                context: menuContext,
+                reserveBudget: false)
             guard let result else { return "Menu commands are unavailable in this build." }
             return result.success
                 ? (result.output.isEmpty ? "Done — \(app) ▸ \(path)." : result.output)
@@ -1392,7 +1409,8 @@ final class DoraXMCPServer: ObservableObject {
                     (false, "Running shell commands is not part of reading a page.", 1)
                 },
                 userRequest: "Page requested by DoraX's Claude Code turn: \(url)",
-                chatScope: ClaudeCodeCLIService.chatScope(turnID: turn.id), turn: turn))
+                chatScope: ClaudeCodeCLIService.chatScope(turnID: turn.id), turn: turn),
+            reserveBudget: false)
         guard let result else { return "Reading web pages is unavailable in this build." }
         return result.success ? result.output : "Not fetched — \(result.output)"
     }
@@ -1411,7 +1429,8 @@ final class DoraXMCPServer: ObservableObject {
             context: AgentToolContext(
                 commandExecutor: executor,
                 userRequest: "Command requested by DoraX's Claude Code turn",
-                chatScope: ClaudeCodeCLIService.chatScope(turnID: turn.id), turn: turn))
+                chatScope: ClaudeCodeCLIService.chatScope(turnID: turn.id), turn: turn),
+            reserveBudget: false)
         guard let result else { return "Running commands is unavailable in this build." }
         return result.success ? result.output : "Did not run — \(result.output)"
     }
