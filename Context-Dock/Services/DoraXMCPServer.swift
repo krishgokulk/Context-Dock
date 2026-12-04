@@ -985,13 +985,14 @@ final class DoraXMCPServer: ObservableObject {
         }
         return await TaskRunStore.shared.withRun(for: turn) {
             await callToolUnbudgeted(
-                named: name, arguments: arguments, attended: attended, turn: turn, nested: nested)
+                named: name, arguments: arguments, attended: attended, turn: turn, nested: nested,
+                suppliedTurnID: suppliedTurnID)
         }
     }
 
     private func callToolUnbudgeted(
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
-        nested: Bool = false
+        nested: Bool = false, suppliedTurnID: String? = nil
     ) async -> String {
         let registry = AgentToolRegistry.shared
         let hasSuppliedTurnID = !(suppliedTurnID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
