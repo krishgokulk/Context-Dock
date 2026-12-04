@@ -88,8 +88,15 @@ try:
               state.get('appBundleID', '').lower() == args.scope.lower() and state.get('scopeCardOpen') is True,
               'app-card.png')
         command('card', 'close')
+except Exception as error:
+    failures += 1
+    rows.append(('Runner error', 'FAIL', str(error), '—'))
 finally:
-    command('hide')
+    try:
+        command('hide')
+    except Exception as error:
+        failures += 1
+        rows.append(('Hide overlay', 'FAIL', str(error), '—'))
 
 report = ['### Agent-run baseline checks', '', '| Step | State result | Observed | Screenshot |', '|---|---|---|---|']
 for row in rows:
