@@ -1,10 +1,20 @@
 import Foundation
+import OSLog
+import Synchronization
+
+enum TurnDeadlineOutcome<T: Sendable>: Sendable {
+    case finished(T)
+    case timedOut
+}
 
 /// Durable execution journal for provider tool loops. Chat history records conversation;
 /// this records machine work and is intentionally independent from any chat surface.
 @MainActor
 final class TaskRunStore {
     static let shared = TaskRunStore()
+
+    private static let deadlineLog = Logger(
+        subsystem: "com.krishgokul.ContextDock", category: "TaskRunStore")
 
     enum Status: String, Codable {
         case running, completed, failed, interrupted
@@ -15,10 +25,46 @@ final class TaskRunStore {
     typealias Receipt = DoraXActionReceipt
 
     struct Budget: Codable, Equatable {
+        static let defaultMaxWallClockSeconds = 120
+        static let defaultMaxTokens = 200_000
+
         let maxToolCalls: Int
         let maxAttempts: Int
         let maxWallClockSeconds: Int
+        var maxTokens: Int = Self.defaultMaxTokens
         var usedToolCalls: Int = 0
+        var usedTokens: Int = 0
+
+        enum CodingKeys: String, CodingKey {
+            case maxToolCalls, maxAttempts, maxWallClockSeconds
+            case maxTokens, usedToolCalls, usedTokens
+        }
+
+        init(
+            maxToolCalls: Int,
+            maxAttempts: Int,
+            maxWallClockSeconds: Int,
+            maxTokens: Int = Self.defaultMaxTokens,
+            usedToolCalls: Int = 0,
+            usedTokens: Int = 0
+        ) {
+            self.maxToolCalls = maxToolCalls
+            self.maxAttempts = maxAttempts
+            self.maxWallClockSeconds = maxWallClockSeconds
+            self.maxTokens = maxTokens
+            self.usedToolCalls = usedToolCalls
+            self.usedTokens = usedTokens
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            maxToolCalls = try c.decode(Int.self, forKey: .maxToolCalls)
+            maxAttempts = try c.decode(Int.self, forKey: .maxAttempts)
+            maxWallClockSeconds = try c.decode(Int.self, forKey: .maxWallClockSeconds)
+            maxTokens = try c.decodeIfPresent(Int.self, forKey: .maxTokens) ?? Self.defaultMaxTokens
+            usedToolCalls = try c.decodeIfPresent(Int.self, forKey: .usedToolCalls) ?? 0
+            usedTokens = try c.decodeIfPresent(Int.self, forKey: .usedTokens) ?? 0
+        }
     }
 
     enum FailureKind: String, Codable, Equatable {
@@ -123,11 +169,27 @@ final class TaskRunStore {
         let source: Run?
     }
 
+    struct RunClock {
+        let startedAt: ContinuousClock.Instant
+        let limit: Duration
+        var pausedAt: ContinuousClock.Instant?
+        var pauseDepth: Int = 0
+        var accumulatedPaused: Duration = .zero
+
+        func unpausedElapsed(now: ContinuousClock.Instant) -> Duration {
+            let effectiveEnd = pausedAt ?? now
+            return (effectiveEnd - startedAt) - accumulatedPaused
+        }
+    }
+
     @TaskLocal static var activeRunID: UUID?
 
     private let directory = ContextDockStore.root
         .appendingPathComponent("task-runs", isDirectory: true)
     private var runs: [UUID: Run] = [:]
+    private var clocks: [UUID: RunClock] = [:]
+    private var turnToRunID: [UUID: UUID] = [:]
+    var clockNow: () -> ContinuousClock.Instant = { .now }
 
     private init() {
         try? FileManager.default.createDirectory(
@@ -166,11 +228,20 @@ final class TaskRunStore {
         provider: String,
         resumedFrom: UUID?,
         maxToolCalls: Int,
+        maxWallClockSeconds: Int? = nil,
+        maxTokens: Int? = nil,
+        wallClockLimit: Duration? = nil,
         operation: () async throws -> T
     ) async throws -> T {
+        let wallSeconds = max(1, maxWallClockSeconds ?? AppSettings.shared.turnWallClockLimitSeconds)
+        let tokenCap = max(0, maxTokens ?? AppSettings.shared.turnTokenLimit)
+        TurnRecorder.current?.noteBudget(wallClockSeconds: wallSeconds, maxTokens: tokenCap)
         let run = start(
             request: request, provider: provider, resumedFrom: resumedFrom,
-            maxToolCalls: maxToolCalls)
+            maxToolCalls: maxToolCalls,
+            maxWallClockSeconds: wallSeconds,
+            maxTokens: tokenCap,
+            wallClockLimit: wallClockLimit ?? .seconds(wallSeconds))
         return try await Self.$activeRunID.withValue(run.id) {
             do {
                 let result = try await operation()
@@ -190,6 +261,181 @@ final class TaskRunStore {
                 throw error
             }
         }
+    }
+
+    func registerTurn(_ token: AgentTurnToken, runID: UUID? = nil) {
+        guard let id = runID ?? Self.activeRunID, runs[id] != nil else { return }
+        turnToRunID[token.id] = id
+    }
+
+    func unregisterTurn(_ token: AgentTurnToken) {
+        turnToRunID.removeValue(forKey: token.id)
+    }
+
+    func withRun<T>(for token: AgentTurnToken?, operation: () async throws -> T) async rethrows -> T {
+        if Self.activeRunID != nil { return try await operation() }
+        guard let token, let id = turnToRunID[token.id] else {
+            return try await operation()
+        }
+        return try await Self.$activeRunID.withValue(id) {
+            try await operation()
+        }
+    }
+
+    func pauseClock(runID: UUID? = nil, token: AgentTurnToken? = nil) {
+        guard let id = resolveRunID(runID: runID, token: token),
+              var clock = clocks[id]
+        else { return }
+        clock.pauseDepth += 1
+        if clock.pauseDepth == 1 {
+            clock.pausedAt = clockNow()
+        }
+        clocks[id] = clock
+    }
+
+    func resumeClock(runID: UUID? = nil, token: AgentTurnToken? = nil) {
+        guard let id = resolveRunID(runID: runID, token: token),
+              var clock = clocks[id],
+              clock.pauseDepth > 0
+        else { return }
+        clock.pauseDepth -= 1
+        if clock.pauseDepth == 0, let pausedAt = clock.pausedAt {
+            clock.accumulatedPaused += (clockNow() - pausedAt)
+            clock.pausedAt = nil
+        }
+        clocks[id] = clock
+    }
+
+    func remainingWallClock(
+        runID: UUID? = nil, token: AgentTurnToken? = nil
+    ) -> (remaining: Duration, isPaused: Bool)? {
+        guard let id = resolveRunID(runID: runID, token: token),
+              let clock = clocks[id]
+        else { return nil }
+        let elapsed = clock.unpausedElapsed(now: clockNow())
+        return (clock.limit - elapsed, clock.pauseDepth > 0)
+    }
+
+    func wallClockExceededMessage(
+        runID: UUID? = nil, token: AgentTurnToken? = nil
+    ) -> String? {
+        guard let id = resolveRunID(runID: runID, token: token),
+              let run = runs[id],
+              let state = remainingWallClock(runID: id),
+              !state.isPaused && state.remaining <= .zero
+        else { return nil }
+        return "Wall-clock budget reached (\(run.budget.maxWallClockSeconds)s). Stop and report "
+            + "the completed work and the remaining unmet criterion."
+    }
+
+    func tokenBudgetExceededMessage(
+        runID: UUID? = nil, token: AgentTurnToken? = nil
+    ) -> String? {
+        guard let id = resolveRunID(runID: runID, token: token),
+              let run = runs[id],
+              run.budget.maxTokens > 0,
+              run.budget.usedTokens >= run.budget.maxTokens
+        else { return nil }
+        return "Token budget reached (\(run.budget.usedTokens.compactTokenCount) / "
+            + "\(run.budget.maxTokens.compactTokenCount) tokens). Stop and report "
+            + "the completed work and the remaining unmet criterion."
+    }
+
+    func recordTokens(
+        _ count: Int, runID: UUID? = nil, token: AgentTurnToken? = nil
+    ) {
+        guard count > 0,
+              let id = resolveRunID(runID: runID, token: token),
+              var run = runs[id]
+        else { return }
+        run.budget.usedTokens += count
+        run.updatedAt = Date()
+        runs[id] = run
+        persist(id)
+    }
+
+    func currentBudget(runID: UUID? = nil, token: AgentTurnToken? = nil) -> Budget? {
+        guard let id = resolveRunID(runID: runID, token: token) else { return nil }
+        return runs[id]?.budget
+    }
+
+    private func resolveRunID(runID: UUID? = nil, token: AgentTurnToken? = nil) -> UUID? {
+        if let runID { return runID }
+        if let active = Self.activeRunID { return active }
+        if let token, let mapped = turnToRunID[token.id] { return mapped }
+        return nil
+    }
+
+    /// Runs `operation` in an unstructured `Task { }` (preserving task-locals) and races it
+    /// against the active run's unpaused wall-clock deadline. At the deadline, `handle.cancel()`
+    /// is called and `.timedOut` is returned immediately even if `operation` never yields.
+    static func runWithBudgetDeadline<T: Sendable>(
+        runID: UUID? = nil,
+        token: AgentTurnToken? = nil,
+        label: String = "work",
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> TurnDeadlineOutcome<T> {
+        let targetRunID = runID ?? Self.activeRunID
+        let initialState = TaskRunStore.shared.remainingWallClock(runID: targetRunID, token: token)
+        guard let initialState else {
+            return .finished(try await operation())
+        }
+        if !initialState.isPaused && initialState.remaining <= .zero {
+            return .timedOut
+        }
+
+        let box = FirstResultBox<Result<TurnDeadlineOutcome<T>, Error>>()
+        let tasks = Mutex<(work: Task<Void, Never>?, watcher: Task<Void, Never>?)>((nil, nil))
+
+        let outcome: Result<TurnDeadlineOutcome<T>, Error> = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                box.attach(continuation)
+                let workTask = Task {
+                    do {
+                        let value = try await operation()
+                        if !box.resume(with: .success(.finished(value)), timedOut: false) {
+                            deadlineLog.notice(
+                                "abandoned \(label, privacy: .public) finished late; result dropped"
+                            )
+                        }
+                    } catch {
+                        _ = box.resume(with: .failure(error), timedOut: false)
+                    }
+                }
+                let watcherTask = Task {
+                    while !Task.isCancelled {
+                        let state = await TaskRunStore.shared.remainingWallClock(
+                            runID: targetRunID, token: token)
+                        guard let (remaining, isPaused) = state else {
+                            return
+                        }
+                        if !isPaused && remaining <= .zero {
+                            workTask.cancel()
+                            if box.resume(with: .success(.timedOut), timedOut: true) {
+                                deadlineLog.notice(
+                                    "wall-clock deadline reached during \(label, privacy: .public)"
+                                )
+                            }
+                            return
+                        }
+                        let sleepDuration: Duration = isPaused
+                            ? .milliseconds(50)
+                            : min(remaining, .milliseconds(500))
+                        try? await Task.sleep(for: sleepDuration)
+                    }
+                }
+                tasks.withLock { $0 = (workTask, watcherTask) }
+            }
+        } onCancel: {
+            tasks.withLock { pair in
+                pair.work?.cancel()
+                pair.watcher?.cancel()
+            }
+            _ = box.resume(with: .failure(CancellationError()), timedOut: false)
+        }
+
+        tasks.withLock { $0.watcher?.cancel() }
+        return try outcome.get()
     }
 
     func record(_ command: AIProviderService.ExecutedCommand) {
@@ -212,8 +458,14 @@ final class TaskRunStore {
 
     /// Reserves one bounded tool slot before execution. Provider iterations are not a tool
     /// budget: one response can contain several calls. This is the deterministic outer stop.
-    func reserveToolCall(_ node: String) -> String? {
-        guard let id = Self.activeRunID, var run = runs[id] else { return nil }
+    func reserveToolCall(_ node: String, token: AgentTurnToken? = nil) -> String? {
+        guard let id = resolveRunID(token: token), var run = runs[id] else { return nil }
+        if let wallMessage = wallClockExceededMessage(runID: id) {
+            return wallMessage
+        }
+        if let tokenMessage = tokenBudgetExceededMessage(runID: id) {
+            return tokenMessage
+        }
         guard run.budget.usedToolCalls < run.budget.maxToolCalls else {
             return "Tool budget reached (\(run.budget.maxToolCalls) calls). Stop and report "
                 + "the completed work and the remaining unmet criterion."
@@ -282,7 +534,8 @@ final class TaskRunStore {
     }
 
     private func start(
-        request: String, provider: String, resumedFrom: UUID?, maxToolCalls: Int
+        request: String, provider: String, resumedFrom: UUID?, maxToolCalls: Int,
+        maxWallClockSeconds: Int, maxTokens: Int, wallClockLimit: Duration
     ) -> Run {
         let now = Date()
         let run = Run(
@@ -292,14 +545,18 @@ final class TaskRunStore {
             currentNode: nil, completedNodes: [],
             budget: Budget(
                 maxToolCalls: max(1, maxToolCalls), maxAttempts: 1,
-                maxWallClockSeconds: 120),
+                maxWallClockSeconds: maxWallClockSeconds,
+                maxTokens: maxTokens),
             failures: [], actionCheckpoints: [])
         runs[run.id] = run
+        clocks[run.id] = RunClock(startedAt: clockNow(), limit: wallClockLimit)
         persist(run.id)
         return run
     }
 
     private func finish(_ id: UUID, status: Status, failure: String? = nil) {
+        clocks.removeValue(forKey: id)
+        turnToRunID = turnToRunID.filter { $0.value != id }
         guard var run = runs[id] else { return }
         run.status = status
         run.failure = failure

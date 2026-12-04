@@ -148,7 +148,7 @@ extension AIProviderService {
 
     // MARK: - Unified Tool Loop
 
-    private func runToolLoop<A: ToolLoopAdapter>(
+    func runToolLoop<A: ToolLoopAdapter>(
         adapter: A,
         message: String,
         contextPrompt: String,
@@ -216,6 +216,24 @@ extension AIProviderService {
                 recorder?.noteStopReason("cancelled")
                 return ("Stopped.", executedCommands)
             }
+            if let _ = await TaskRunStore.shared.wallClockExceededMessage() {
+                recorder?.noteStopReason("wall_clock")
+                return (
+                    Self.budgetStopMessage(
+                        reason: .wallClock(abandonedTool: nil),
+                        executedCommands: executedCommands),
+                    executedCommands
+                )
+            }
+            if let _ = await TaskRunStore.shared.tokenBudgetExceededMessage() {
+                recorder?.noteStopReason("token_limit")
+                return (
+                    Self.budgetStopMessage(
+                        reason: .tokenLimit,
+                        executedCommands: executedCommands),
+                    executedCommands
+                )
+            }
             roundsUsed += 1
 
             // E7a: pick focus for this round and trim the tool set.
@@ -233,20 +251,54 @@ extension AIProviderService {
             }
             let roundStarted = ContinuousClock.now
 
-            var roundOutput: ToolRoundOutput?
-            if let onStream, !streamingUnavailable {
-                do {
-                    roundOutput = try await adapter.streamRound(body: body, onEvent: onStream)
-                } catch let error as AIServiceError {
-                    if case .authenticationFailed = error { throw error }
+            let boxedAdapter = UncheckedLoopBox(adapter)
+            let boxedBody = UncheckedLoopBox(body)
+            let allowStream = onStream != nil && !streamingUnavailable
+            let roundRace = try await TaskRunStore.runWithBudgetDeadline(label: "provider round") {
+                var output: ToolRoundOutput?
+                var fellBack = false
+                if allowStream, let onStream {
+                    do {
+                        output = try await boxedAdapter.value.streamRound(
+                            body: boxedBody.value, onEvent: onStream)
+                    } catch let error as AIServiceError {
+                        if case .authenticationFailed = error { throw error }
+                        fellBack = true
+                    }
+                }
+                if output == nil {
+                    output = try await boxedAdapter.value.sendRound(body: boxedBody.value)
+                }
+                return UncheckedLoopBox((output: output!, fellBack: fellBack))
+            }
+
+            let result: ToolRoundOutput
+            switch roundRace {
+            case .timedOut:
+                recorder?.noteStopReason("wall_clock")
+                return (
+                    Self.budgetStopMessage(
+                        reason: .wallClock(abandonedTool: nil),
+                        executedCommands: executedCommands),
+                    executedCommands
+                )
+            case .finished(let boxed):
+                if boxed.value.fellBack {
                     streamingUnavailable = true
                     recorder?.noteFallback("stream_to_buffered")
                 }
+                result = boxed.value.output
             }
-            if roundOutput == nil {
-                roundOutput = try await adapter.sendRound(body: body)
+
+            if await TaskRunStore.shared.wallClockExceededMessage() != nil {
+                recorder?.noteStopReason("wall_clock")
+                return (
+                    Self.budgetStopMessage(
+                        reason: .wallClock(abandonedTool: nil),
+                        executedCommands: executedCommands),
+                    executedCommands
+                )
             }
-            let result = roundOutput!
 
             adapter.recordUsage(round: result)
             adapter.noteRound(recorder, round: result, roundStarted: roundStarted)
@@ -267,6 +319,8 @@ extension AIProviderService {
                     inputTokens: input,
                     outputTokens: usage.outputTokens
                 )
+                let roundTokens = (input ?? 0) + (usage.outputTokens ?? 0)
+                await TaskRunStore.shared.recordTokens(roundTokens)
             }
 
             switch result.outcome {
@@ -284,6 +338,15 @@ extension AIProviderService {
                 return (text.isEmpty ? "(no response)" : text, executedCommands)
 
             case .toolCalls(let calls):
+                if await TaskRunStore.shared.tokenBudgetExceededMessage() != nil {
+                    recorder?.noteStopReason("token_limit")
+                    return (
+                        Self.budgetStopMessage(
+                            reason: .tokenLimit,
+                            executedCommands: executedCommands),
+                        executedCommands
+                    )
+                }
                 focusTracker.record(focus: focus, toolCallCount: calls.count)
                 toolCallsSeen += calls.count
                 messages.append(result.assistantTurnDict)
@@ -300,31 +363,67 @@ extension AIProviderService {
                         success = true
                         output = "Simulated \(call.name) tool call"
                         executedCommands.append(ExecutedCommand(command: call.name, output: output, success: true))
-                    } else if let dispatched = await AgentToolRegistry.shared.dispatch(
-                        name: call.name,
-                        arguments: call.arguments,
-                        context: AgentToolContext(
-                            commandExecutor: commandExecutor, userContext: userContext,
-                            userRequest: message,
-                            attachments: imageAttachments, chatScope: chatScope,
-                            grantedApps: grantedApps, turn: turn, onStatus: onStatus,
-                            provider: adapter.provider)
-                    ) {
-                        success = dispatched.success
-                        output = dispatched.output
-                        exitCode = dispatched.exitCode
-                        executedCommands.append(ExecutedCommand(
-                            command: dispatched.displayCommand,
-                            output: output,
-                            success: success,
-                            isVerification: call.name == "verify_outcome"))
-                        onStatus?(AgentToolNarration.finish(
-                            displayCommand: dispatched.displayCommand, success: success, output: output))
                     } else {
-                        (success, output) = await dispatchCustomTool(
-                            name: call.name, arguments: call.arguments, turn: turn, chatScope: chatScope)
-                        executedCommands.append(ExecutedCommand(
-                            command: "\(call.name)(\(call.arguments))", output: output, success: success))
+                        let boxedCall = UncheckedLoopBox(call)
+                        let boxedExecutor = UncheckedLoopBox(commandExecutor)
+                        let boxedStatus = UncheckedLoopBox(onStatus)
+                        let provider = adapter.provider
+                        let toolRace = try await TaskRunStore.runWithBudgetDeadline(label: call.name) {
+                            if let dispatched = await AgentToolRegistry.shared.dispatch(
+                                name: boxedCall.value.name,
+                                arguments: boxedCall.value.arguments,
+                                context: AgentToolContext(
+                                    commandExecutor: boxedExecutor.value,
+                                    userContext: userContext,
+                                    userRequest: message,
+                                    attachments: imageAttachments,
+                                    chatScope: chatScope,
+                                    grantedApps: grantedApps,
+                                    turn: turn,
+                                    onStatus: boxedStatus.value,
+                                    provider: provider)
+                            ) {
+                                return UncheckedLoopBox(ToolDispatchOutcome.registry(dispatched))
+                            }
+                            let custom = await self.dispatchCustomTool(
+                                name: boxedCall.value.name,
+                                arguments: boxedCall.value.arguments,
+                                turn: turn,
+                                chatScope: chatScope)
+                            return UncheckedLoopBox(ToolDispatchOutcome.custom(custom.0, custom.1))
+                        }
+
+                        switch toolRace {
+                        case .timedOut:
+                            recorder?.noteStopReason("wall_clock")
+                            return (
+                                Self.budgetStopMessage(
+                                    reason: .wallClock(abandonedTool: call.name),
+                                    executedCommands: executedCommands),
+                                executedCommands
+                            )
+                        case .finished(let boxed):
+                            switch boxed.value {
+                            case .registry(let dispatched):
+                                success = dispatched.success
+                                output = dispatched.output
+                                exitCode = dispatched.exitCode
+                                executedCommands.append(ExecutedCommand(
+                                    command: dispatched.displayCommand,
+                                    output: output,
+                                    success: success,
+                                    isVerification: call.name == "verify_outcome"))
+                                onStatus?(AgentToolNarration.finish(
+                                    displayCommand: dispatched.displayCommand, success: success, output: output))
+                            case .custom(let customSuccess, let customOutput):
+                                success = customSuccess
+                                output = customOutput
+                                executedCommands.append(ExecutedCommand(
+                                    command: "\(call.name)(\(call.arguments))",
+                                    output: output,
+                                    success: success))
+                            }
+                        }
                     }
                     roundResults.append((success: success, output: output, exitCode: exitCode))
                 }
@@ -356,6 +455,39 @@ extension AIProviderService {
                     + "below — ask me to continue if that is not enough.",
             executedCommands
         )
+    }
+
+    private enum BudgetStopReason {
+        case wallClock(abandonedTool: String?)
+        case tokenLimit
+    }
+
+    private static func budgetStopMessage(
+        reason: BudgetStopReason,
+        executedCommands: [ExecutedCommand]
+    ) -> String {
+        let whatRan = executedCommands.isEmpty
+            ? "Nothing was run."
+            : "What ran so far is listed below."
+        switch reason {
+        case .wallClock(let abandonedTool):
+            if let tool = abandonedTool {
+                return "Stopped: time limit reached; \(tool) may still finish. \(whatRan)"
+            }
+            return "Stopped: time limit reached before finishing. \(whatRan)"
+        case .tokenLimit:
+            return "Stopped: token limit reached before finishing. \(whatRan)"
+        }
+    }
+
+    private enum ToolDispatchOutcome {
+        case registry(AgentToolResult)
+        case custom(Bool, String)
+    }
+
+    private struct UncheckedLoopBox<T>: @unchecked Sendable {
+        let value: T
+        init(_ value: T) { self.value = value }
     }
 
     // MARK: - OpenAI / Ollama Tool Loop

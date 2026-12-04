@@ -1259,6 +1259,10 @@ class AppSettings: ObservableObject {
     @AppStorage("chatGPTSubscriptionModel") var chatGPTSubscriptionModel: String = ""
     @AppStorage("antigravitySubscriptionModel") var antigravitySubscriptionModel: String = ""
 
+    /// Per-turn harness limits enforced by `TaskRunStore.Budget` (#507).
+    @AppStorage("turnWallClockLimitSeconds") var turnWallClockLimitSeconds: Int = 120
+    @AppStorage("turnTokenLimit") var turnTokenLimit: Int = 200_000
+
     /// How much of the Claude CLI's own agent DoraX turns on. Stored as a string so a value
     /// written by a newer build cannot crash an older one — an unknown level reads as the
     /// safest, not as a crash.

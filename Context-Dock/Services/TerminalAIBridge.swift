@@ -250,7 +250,10 @@ class TerminalAIBridge: ObservableObject {
         classification: TerminalCommandClassifier.CommandClassification,
         origin explicitOrigin: ApprovalOrigin?
     ) async -> CommandResult {
-        await withCheckedContinuation { continuation in
+        let activeRunID = TaskRunStore.activeRunID
+        TaskRunStore.shared.pauseClock(runID: activeRunID)
+        defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
+        return await withCheckedContinuation { continuation in
             approvalExpiryTask?.cancel()
             pendingApproval = PendingCommand(
                 command: command,

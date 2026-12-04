@@ -176,24 +176,44 @@ extension CodexCLIService {
     /// Reuses the worker's parser/transport. No hidden CLI session or implicit API fallback.
     static func sendSubscription(
         message: String, systemPrompt: String, history: [ChatMessage] = [],
-        model: String? = nil, timeout: TimeInterval = 120,
+        model: String? = nil, timeout: TimeInterval? = nil,
         onProgress: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
         guard let binary = binaryPath() else { throw Failure.notInstalled }
+        let effectiveTimeout = timeout ?? TimeInterval(AppSettings.shared.turnWallClockLimitSeconds)
         return try await TurnRecorder.run(provider: AIProvider.chatGPTSubscription.rawValue) {
-            let directory = try neutralDirectory()
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let login = try await CLIProcess.run(
-                binary: binary, arguments: ["login", "status"], directory: directory,
-                environment: subscriptionEnvironment(), timeout: 10)
-            try validateSubscriptionLogin(output: login.stdout + login.stderr, status: login.status)
-            onProgress?("ChatGPT is answering…")
-            let prompt = systemPrompt + "\n\n" + ClaudeCodeCLIService.promptWithHistory(
-                message: message, history: ChatHistoryBudget.fit(history, provider: .chatGPTSubscription))
-            let result = try await CLIProcess.run(
-                binary: binary, arguments: subscriptionArguments(model: model), directory: directory,
-                environment: subscriptionEnvironment(), input: prompt, timeout: timeout)
-            return try subscriptionAnswer(transcript: result.stdout, status: result.status)
+            let runBody: () async throws -> String = {
+                let directory = try neutralDirectory()
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let login = try await CLIProcess.run(
+                    binary: binary, arguments: ["login", "status"], directory: directory,
+                    environment: subscriptionEnvironment(), timeout: 10)
+                try validateSubscriptionLogin(output: login.stdout + login.stderr, status: login.status)
+                onProgress?("ChatGPT is answering…")
+                let prompt = systemPrompt + "\n\n" + ClaudeCodeCLIService.promptWithHistory(
+                    message: message, history: ChatHistoryBudget.fit(history, provider: .chatGPTSubscription))
+                do {
+                    let result = try await CLIProcess.run(
+                        binary: binary, arguments: subscriptionArguments(model: model), directory: directory,
+                        environment: subscriptionEnvironment(), input: prompt, timeout: effectiveTimeout)
+                    return try subscriptionAnswer(transcript: result.stdout, status: result.status)
+                } catch CLIProcess.Failure.timedOut {
+                    TurnRecorder.current?.noteStopReason("wall_clock")
+                    throw Failure.failed("Stopped: time limit reached before ChatGPT finished.")
+                }
+            }
+            if TaskRunStore.activeRunID != nil {
+                return try await runBody()
+            }
+            return try await TaskRunStore.shared.track(
+                request: message,
+                provider: AIProvider.chatGPTSubscription.rawValue,
+                resumedFrom: nil,
+                maxToolCalls: 30,
+                maxWallClockSeconds: Int(effectiveTimeout.rounded(.up)),
+                maxTokens: 0,
+                operation: runBody
+            )
         }
     }
 

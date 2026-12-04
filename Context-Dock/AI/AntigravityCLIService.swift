@@ -298,39 +298,55 @@ enum AntigravityCLIService {
         systemPrompt: String,
         history: [ChatMessage] = [],
         model: String? = nil,
-        timeout: TimeInterval = 120,
+        timeout: TimeInterval? = nil,
         onProgress: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
         guard let binary = binaryPath() else { throw Failure.notInstalled }
+        let effectiveTimeout = timeout ?? TimeInterval(AppSettings.shared.turnWallClockLimitSeconds)
         return try await TurnRecorder.run(provider: AIProvider.antigravitySubscription.rawValue) {
-            let directory = try neutralDirectory()
-            defer { try? FileManager.default.removeItem(at: directory) }
-            onProgress?("Antigravity is answering…")
+            let runBody: () async throws -> String = {
+                let directory = try neutralDirectory()
+                defer { try? FileManager.default.removeItem(at: directory) }
+                onProgress?("Antigravity is answering…")
 
-            let fittedHistory = ChatHistoryBudget.fit(history, provider: .antigravitySubscription)
-            let userTurn = ClaudeCodeCLIService.promptWithHistory(
-                message: message, history: fittedHistory)
-            let fullPrompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? userTurn
-                : systemPrompt + "\n\n" + userTurn
+                let fittedHistory = ChatHistoryBudget.fit(history, provider: .antigravitySubscription)
+                let userTurn = ClaudeCodeCLIService.promptWithHistory(
+                    message: message, history: fittedHistory)
+                let fullPrompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? userTurn
+                    : systemPrompt + "\n\n" + userTurn
 
-            let args = subscriptionArguments(
-                prompt: fullPrompt,
-                model: model,
-                timeoutSeconds: Int(timeout.rounded(.up)))
+                let args = subscriptionArguments(
+                    prompt: fullPrompt,
+                    model: model,
+                    timeoutSeconds: Int(effectiveTimeout.rounded(.up)))
 
-            do {
-                let result = try await CLIProcess.run(
-                    binary: binary,
-                    arguments: args,
-                    directory: directory,
-                    environment: subscriptionEnvironment(),
-                    timeout: timeout)
-                return try subscriptionAnswer(
-                    transcript: result.stdout, stderr: result.stderr, status: result.status)
-            } catch CLIProcess.Failure.timedOut {
-                throw Failure.failed("Antigravity timed out. Try again or choose a faster model.")
+                do {
+                    let result = try await CLIProcess.run(
+                        binary: binary,
+                        arguments: args,
+                        directory: directory,
+                        environment: subscriptionEnvironment(),
+                        timeout: effectiveTimeout)
+                    return try subscriptionAnswer(
+                        transcript: result.stdout, stderr: result.stderr, status: result.status)
+                } catch CLIProcess.Failure.timedOut {
+                    TurnRecorder.current?.noteStopReason("wall_clock")
+                    throw Failure.failed("Stopped: time limit reached before Antigravity finished.")
+                }
             }
+            if TaskRunStore.activeRunID != nil {
+                return try await runBody()
+            }
+            return try await TaskRunStore.shared.track(
+                request: message,
+                provider: AIProvider.antigravitySubscription.rawValue,
+                resumedFrom: nil,
+                maxToolCalls: 30,
+                maxWallClockSeconds: Int(effectiveTimeout.rounded(.up)),
+                maxTokens: 0,
+                operation: runBody
+            )
         }
     }
 }

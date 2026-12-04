@@ -369,10 +369,25 @@ enum ClaudeCodeCLIService {
         // Its own turn record when nothing upstream started one; part of the caller's when
         // something did (a scoped turn, sendWithTools).
         try await TurnRecorder.run(provider: AIProvider.claudeCode.rawValue) {
-            try await sendUntraced(
-                prompt: prompt, systemPrompt: systemPrompt, model: model, access: access,
-                workingDirectory: workingDirectory, refusesChanges: refusesChanges,
-                onProgress: onProgress)
+            if TaskRunStore.activeRunID != nil {
+                return try await sendUntraced(
+                    prompt: prompt, systemPrompt: systemPrompt, model: model, access: access,
+                    workingDirectory: workingDirectory, refusesChanges: refusesChanges,
+                    onProgress: onProgress)
+            }
+            return try await TaskRunStore.shared.track(
+                request: prompt,
+                provider: AIProvider.claudeCode.rawValue,
+                resumedFrom: nil,
+                maxToolCalls: 30,
+                maxWallClockSeconds: AppSettings.shared.turnWallClockLimitSeconds,
+                maxTokens: 0
+            ) {
+                try await sendUntraced(
+                    prompt: prompt, systemPrompt: systemPrompt, model: model, access: access,
+                    workingDirectory: workingDirectory, refusesChanges: refusesChanges,
+                    onProgress: onProgress)
+            }
         }
     }
 
@@ -514,9 +529,31 @@ enum ClaudeCodeCLIService {
             }
         }
         let stopped = { cliTurn.flatMap { liveTurn($0.id) }?.restartForPrivateRead == true }
+        let activeRunID = TaskRunStore.activeRunID
+        var watchdogTask: Task<Void, Never>?
+        var timedOutByWatchdog = false
         let onLaunch: (Process) -> Void = { process in
             if let cliTurn { setStop(cliTurn.id) { process.terminate() } }
+            watchdogTask = Task {
+                while !Task.isCancelled && process.isRunning {
+                    guard let state = await TaskRunStore.shared.remainingWallClock(runID: activeRunID)
+                    else { return }
+                    if !state.isPaused && state.remaining <= .zero {
+                        await MainActor.run {
+                            timedOutByWatchdog = true
+                            recorder?.noteStopReason("wall_clock")
+                        }
+                        process.terminate()
+                        return
+                    }
+                    let sleepDuration: Duration = state.isPaused
+                        ? .milliseconds(50)
+                        : min(state.remaining, .milliseconds(500))
+                    try? await Task.sleep(for: sleepDuration)
+                }
+            }
         }
+        defer { watchdogTask?.cancel() }
         // The turn's activity record, read here in the turn's task: the line handler runs
         // on the pipe's thread, where the task-local is not visible. A turn that records
         // activity streams, because the one-shot JSON says nothing about the tools it ran.
@@ -550,6 +587,11 @@ enum ClaudeCodeCLIService {
                     }
                 })
             if stopped() { return .restartWithoutOutboundTools }
+            if timedOutByWatchdog {
+                throw Failure.failed(
+                    "Stopped: time limit reached (\(AppSettings.shared.turnWallClockLimitSeconds)s) before Claude Code finished."
+                )
+            }
             if let failure {
                 throw isAuthFailure(failure) ? Failure.notAuthenticated : Failure.failed(failure)
             }
@@ -563,6 +605,11 @@ enum ClaudeCodeCLIService {
             binary: binary, arguments: arguments, workingDirectory: directory,
             onLaunch: onLaunch)
         if stopped() { return .restartWithoutOutboundTools }
+        if timedOutByWatchdog {
+            throw Failure.failed(
+                "Stopped: time limit reached (\(AppSettings.shared.turnWallClockLimitSeconds)s) before Claude Code finished."
+            )
+        }
         guard let payload = decodeFirstObject(in: output) else {
             // The CLI prints its auth complaint as prose, not JSON.
             if isAuthFailure(output) {
