@@ -6,6 +6,7 @@ struct DataStorageSettingsPage: View {
     @State private var appDataSize: String = "…"
     @State private var aiHistorySize: String = "…"
     @State private var memoryFiles: [MarkdownMemoryFileSummary] = []
+    @State private var showMarkdownFiles = false
 
     var body: some View {
         ScrollView {
@@ -89,6 +90,20 @@ struct DataStorageSettingsPage: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if !memoryFiles.isEmpty {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        showMarkdownFiles.toggle()
+                                    }
+                                } label: {
+                                    Label(
+                                        showMarkdownFiles ? "Hide Files" : "Show Files (\(memoryFiles.count))",
+                                        systemImage: showMarkdownFiles ? "chevron.up" : "chevron.down"
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
                             Button {
                                 NSWorkspace.shared.open(MarkdownMemoryStore.shared.folderURL)
                             } label: {
@@ -98,14 +113,8 @@ struct DataStorageSettingsPage: View {
                             .controlSize(.small)
                         }
 
-                        Divider()
-
-                        if memoryFiles.isEmpty {
-                            Text("Memory files are created when the feature is first used.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 6)
-                        } else {
+                        if showMarkdownFiles && !memoryFiles.isEmpty {
+                            Divider()
                             VStack(spacing: 0) {
                                 ForEach(Array(memoryFiles.enumerated()), id: \.element.id) { index, file in
                                     MemoryFileRow(file: file) {
@@ -114,6 +123,12 @@ struct DataStorageSettingsPage: View {
                                     if index < memoryFiles.count - 1 { Divider() }
                                 }
                             }
+                        } else if memoryFiles.isEmpty {
+                            Divider()
+                            Text("Memory files are created when the feature is first used.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
                         }
                     }
                     .padding(.vertical, 12)

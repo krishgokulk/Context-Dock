@@ -161,4 +161,40 @@ struct PetMemorySettingsTests {
         #expect(!promptAfter.contains("concise bulleted answers"))
         #expect(promptBefore != promptAfter)
     }
+
+    @Test("Group clear methods remove all records for a Pet, workspace, or global Markdown memory")
+    func clearGroupMethodsRemoveAllFacts() {
+        let (root, controller, store) = makeIsolatedVault()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let mailPet = AppPetID.app(bundleID: "com.apple.mail")
+        controller.saveRecord(
+            PetMemoryRecord(id: "m1", fact: "Fact one", petID: mailPet, provenance: .userExplicit(sourceApp: "Mail")),
+            conversationKind: .appPet(mailPet)
+        )
+        controller.saveRecord(
+            PetMemoryRecord(id: "m2", fact: "Fact two", petID: mailPet, provenance: .userExplicit(sourceApp: "Mail")),
+            conversationKind: .appPet(mailPet)
+        )
+        #expect(controller.loadRecords(for: mailPet).count == 2)
+        #expect(controller.clearRecords(for: mailPet))
+        #expect(controller.loadRecords(for: mailPet).isEmpty)
+
+        let ws = CombinedWorkspaceMemory(
+            workspaceID: "ws-clear",
+            participantPetIDs: [mailPet],
+            verifiedFacts: [
+                PetMemoryRecord(id: "w1", fact: "WS fact", petID: mailPet, provenance: .combinedChatWriteback(workspaceID: "ws-clear", receiptID: nil))
+            ]
+        )
+        controller.saveWorkspaceMemory(ws)
+        #expect(controller.clearWorkspaceFacts(workspaceID: "ws-clear"))
+        #expect(controller.loadWorkspaceMemory(workspaceID: "ws-clear")?.verifiedFacts.isEmpty == true)
+
+        _ = store.remember("Remember that global fact one", appBundleID: nil, conversationKind: .general)
+        _ = store.remember("Remember that global fact two", appBundleID: nil, conversationKind: .general)
+        #expect(store.loadGlobalFacts().count == 2)
+        #expect(store.clearGlobalFacts())
+        #expect(store.loadGlobalFacts().isEmpty)
+    }
 }
