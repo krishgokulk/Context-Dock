@@ -71,16 +71,25 @@ final class UserSelectionExtensionStore: ObservableObject {
 
     @Published private(set) var items: [UserSelectionExtensionItem] = []
 
-    private let storageURL: URL = {
-        let base = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Context-Dock/selection", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("user-selection-extensions.json")
-    }()
+    private let storageURL: URL
 
-    private init() {
+    init(storageURL: URL? = nil) {
+        if let storageURL { self.storageURL = storageURL }
+        else {
+            self.storageURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+                .appendingPathComponent("Context-Dock/selection/user-selection-extensions.json")
+        }
         load()
+    }
+
+    func install(_ item: UserSelectionExtensionItem) throws {
+        var updated = items
+        if let index = updated.firstIndex(where: { $0.id == item.id }) { updated[index] = item }
+        else { updated.insert(item, at: 0) }
+        let data = try JSONEncoder().encode(updated)
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: storageURL, options: .atomic)
+        items = updated
     }
 
     func load() {
@@ -265,403 +274,6 @@ enum ExtensionStudioPackMode: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor
-final class ExtensionStudioModel: ObservableObject {
-    static let shared = ExtensionStudioModel()
-
-    @Published var target: ExtensionStudioTarget = .globalCommand
-    @Published var packStudioMode: ExtensionStudioPackMode = .createNew
-    @Published var selectedUpgradePackID: String = ""
-    @Published var upgradeInstruction: String = ""
-    @Published var raycastSourceText: String = ""
-    @Published var raycastMergeTargetPackID: String = ""
-    @Published var raycastScopeMode: RaycastImportScopeMode = .globalOnly
-    @Published var raycastTargetBundleID: String = ""
-    @Published var raycastTargetDomain: String = ""
-    @Published var name: String = ""
-    @Published var icon: String = "sparkles"
-    @Published var keywordsText: String = ""
-    @Published var fileFilterText: String = ""   // e.g. "pdf, txt" for Selection Action
-    @Published var globalCommandMode: String = "bash" // "bash" | "aiPrompt" | "url" | "list"
-    @Published var selectionExecKind: UserSelectionExtensionItem.ExecutionKind = .aiPrompt
-    @Published var scriptOrPrompt: String = ""
-    @Published var targetBundleID: String = ""
-    @Published var pinToNotchOnSave: Bool = false
-
-    @Published var isGeneratingAI = false
-    @Published var isTesting = false
-    @Published var testOutput: String = ""
-    @Published var statusMessage: String?
-    @Published var statusIsError: Bool = false
-    @Published var previewContextFileURL: URL?
-
-    var pluginCreator = PluginCreatorModel(text: PluginCreatorPane.starter)
-
-    func configure(
-        initialTarget: ExtensionStudioTarget,
-        contextFile: URL? = nil,
-        bundleID: String? = nil,
-        upgradePackID: String? = nil,
-        packStudioMode explicitMode: ExtensionStudioPackMode? = nil
-    ) {
-        target = initialTarget
-        previewContextFileURL = contextFile
-        statusMessage = nil
-        statusIsError = false
-        if let upgradePackID, !upgradePackID.isEmpty {
-            selectedUpgradePackID = upgradePackID
-            packStudioMode = explicitMode ?? .upgradeExisting
-        } else if let explicitMode {
-            packStudioMode = explicitMode
-        }
-        if selectedUpgradePackID.isEmpty {
-            selectedUpgradePackID = DoraxPackV3Registry.shared.packs.first?.id ?? "youtube"
-        }
-        if let contextFile, fileFilterText.isEmpty {
-            let ext = contextFile.pathExtension.lowercased()
-            if !ext.isEmpty { fileFilterText = ext }
-        }
-        if let bundleID, !bundleID.isEmpty, !bundleID.hasPrefix("syscmd://") {
-            targetBundleID = bundleID
-            pluginCreator.selectedTargetBundleID = bundleID
-        } else if let prev = AppDelegate.shared?.previousFrontmostApp?.bundleIdentifier,
-            prev != Bundle.main.bundleIdentifier
-        {
-            targetBundleID = prev
-            pluginCreator.selectedTargetBundleID = prev
-        }
-    }
-
-    /// Uses AI (`PanelAssistant` with automatic `DoraxAppleIntelligenceRunner` on-device fallback)
-    /// to synthesize a complete command, selection extension, `.doraxpack` v2/v3 plugin, or Notch action.
-    func generateWithAI(prompt rawPrompt: String) async {
-        let description = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !description.isEmpty, !isGeneratingAI else { return }
-        isGeneratingAI = true
-        statusMessage = nil
-        statusIsError = false
-        defer { isGeneratingAI = false }
-
-        if target == .appPlugin || (target == .notchAction && !description.isEmpty && scriptOrPrompt.isEmpty && name.isEmpty) {
-            pluginCreator.request = target == .notchAction
-                ? "\(description). Include a compact Dynamic Island `notch` presentation (`wing` + `page`)."
-                : description
-            await pluginCreator.draft()
-            if let manifest = pluginCreator.previewManifest {
-                name = manifest.name
-                icon = manifest.icon
-                keywordsText = manifest.keywords.joined(separator: ", ")
-                statusIsError = false
-                statusMessage = "AI drafted \(manifest.name)"
-                return
-            }
-        }
-
-        let sysPrompt = """
-        Generate a production-ready macOS launcher extension specification as strict JSON ONLY (no markdown fences, no commentary) with keys:
-        {"name":"Short 2-4 Word Title","icon":"valid.sf.symbol","keywords":"word1, word2, word3","mode":"bash|list|aiPrompt|url","body":"complete working zsh/python3 script, URL with {query}, or AI prompt"}
-        Rules:
-        - "name" MUST be a concise 2-4 word title (e.g. "Screenshot Toolkit", "Port Killer"), NEVER the user's raw sentence.
-        - "icon" MUST be a real macOS SF Symbol (e.g. "camera.viewfinder", "terminal", "sparkles", "globe", "folder.fill").
-        - "body" MUST be a real, complete, working macOS script (using /usr/bin/python3, /usr/sbin/screencapture, osascript, curl, etc.) — NEVER a placeholder echo statement.
-        - For Selection Scope tasks on files/text, use $CD_FILE, $CD_TEXT, $CD_QUERY in bash, or {selection} / {file} in aiPrompt.
-        - For live list commands (mode="list"), print JSON lines: {"id":"...","title":"...","subtitle":"...","badge":"..."}.
-        - For URL quicklinks (mode="url"), output e.g. https://github.com/search?q={query}.
-        """
-        do {
-            let reply = try await PanelAssistant.ask(
-                description,
-                title: "DoraX Extension Studio",
-                subtitle: "Synthesize macOS Global Command / Selection Extension",
-                extraPrompt: sysPrompt,
-                history: [],
-                provider: AppSettings.shared.selectedAIProvider
-            )
-            applyAISynthesizedJSON(reply, fallbackRequest: description)
-        } catch let primaryError {
-            // Tier 2: Automatic On-Device Apple Intelligence fallback
-            do {
-                let localReply = try await DoraxAppleIntelligenceRunner.generateRaw(
-                    systemInstruction: sysPrompt,
-                    prompt: description
-                )
-                applyAISynthesizedJSON(localReply, fallbackRequest: description)
-                statusIsError = false
-                statusMessage = "Synthesized “\(name)” with On-Device Apple Intelligence (primary provider unavailable)"
-            } catch {
-                // Tier 3: Honest error — never overwrite editor with a fake green echo stub
-                statusIsError = true
-                statusMessage = "AI synthesis failed (\(primaryError.localizedDescription)). Check AI Provider in Settings or edit manually."
-            }
-        }
-    }
-
-    private func applyAISynthesizedJSON(_ raw: String, fallbackRequest: String) {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let jsonSlice: String = {
-            if let start = trimmed.firstIndex(of: "{"), let end = trimmed.lastIndex(of: "}") {
-                return String(trimmed[start...end])
-            }
-            return trimmed
-        }()
-        if let data = jsonSlice.data(using: .utf8),
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        {
-            if let n = obj["name"] as? String, !n.isEmpty { name = n }
-            if let ic = obj["icon"] as? String, !ic.isEmpty { icon = ic }
-            if let kw = obj["keywords"] as? String { keywordsText = kw }
-            if let mode = obj["mode"] as? String {
-                globalCommandMode = mode
-                if mode == "aiPrompt" { selectionExecKind = .aiPrompt }
-                else if mode == "bash" || mode == "list" { selectionExecKind = .bash }
-            }
-            if let body = obj["body"] as? String, !body.isEmpty {
-                scriptOrPrompt = body
-            }
-            statusMessage = "✨ Synthesized “\(name)” with AI — review, test, or save!"
-        } else {
-            if name.isEmpty { name = String(fallbackRequest.prefix(28)).capitalized }
-            scriptOrPrompt = trimmed
-            statusMessage = "✨ Drafted script/prompt — ready to test or save"
-        }
-    }
-
-    func runDryTest() async {
-        isTesting = true
-        defer { isTesting = false }
-
-        if target == .appPlugin {
-            await pluginCreator.runTest()
-            testOutput = pluginCreator.runStatus?.text ?? "Plugin validated."
-            return
-        }
-
-        let tempItem = UserSelectionExtensionItem(
-            name: name.isEmpty ? "Test" : name,
-            icon: icon,
-            description: name,
-            fileExtensions: [],
-            executionKind: target == .selectionExtension
-                ? selectionExecKind
-                : (globalCommandMode == "aiPrompt" ? .aiPrompt : .bash),
-            body: scriptOrPrompt
-        )
-        testOutput = await UserSelectionExtensionStore.shared.execute(
-            tempItem,
-            fileURL: previewContextFileURL,
-            selectedText: "Sample selection text for testing",
-            query: "test"
-        )
-    }
-
-    @discardableResult
-    func saveCurrent() -> Bool {
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch target {
-        case .appPlugin:
-            if let data = pluginCreator.text.data(using: .utf8),
-               let v3Meta = try? JSONDecoder().decode(DoraxPackMetadata.self, from: data),
-               v3Meta.isV3
-            {
-                do {
-                    let fm = FileManager.default
-                    let packDir = DoraxPackV3Registry.userV3Directory
-                        .appendingPathComponent("\(v3Meta.id).doraxpack", isDirectory: true)
-                    try fm.createDirectory(at: packDir, withIntermediateDirectories: true)
-                    try Data(DoraxPackV3AIArchitect.encodeMetadata(v3Meta).utf8)
-                        .write(to: packDir.appendingPathComponent("pack.json"), options: .atomic)
-                    for cmd in v3Meta.commands ?? [] {
-                        if let rel = cmd.script, let safeRel = DoraxPackV3EditorService.validateRelativePath(rel) {
-                            let scriptURL = packDir.appendingPathComponent(safeRel)
-                            if !fm.fileExists(atPath: scriptURL.path) {
-                                try fm.createDirectory(at: scriptURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                                let stub = "#!/usr/bin/env python3\nimport json, sys\n_ = sys.stdin.read()\nprint(json.dumps({'detail': {'markdown': '### \(cmd.title)\\n\\nReady to run.'}}))\n"
-                                try Data(stub.utf8).write(to: scriptURL, options: .atomic)
-                                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
-                            }
-                        }
-                    }
-                    let installed = try DoraxPackV3Registry.shared.installPackFolder(from: packDir)
-                    statusMessage = "✓ Installed \(installed.name) (.doraxpack v3)"
-                    DynamicNotchState.shared.publishTransientToast(
-                        packID: installed.id,
-                        packName: installed.name,
-                        title: "Installed \(installed.name)",
-                        subtitle: ".doraxpack v3 ready in Global & App scopes",
-                        icon: installed.metadata.icon,
-                        tintHex: installed.metadata.appearance?.tint ?? "#34D399",
-                        durationSeconds: 3.0)
-                    return true
-                } catch {
-                    statusMessage = "Save failed: \(error.localizedDescription)"
-                    return false
-                }
-            }
-            if (try? pluginCreator.save()) == true {
-                let packName = pluginCreator.previewManifest?.name ?? (cleanName.isEmpty ? "App Plugin" : cleanName)
-                if pinToNotchOnSave, let manifest = pluginCreator.previewManifest,
-                    let capID = manifest.capabilities?.first?.id
-                {
-                    let bid = manifest.targetApp?.bundleId ?? targetBundleID
-                    if !bid.isEmpty { NotchPinStore.shared.toggle(capID, for: bid) }
-                }
-                statusMessage = "✓ Installed \(packName)"
-                DynamicNotchState.shared.publishTransientToast(
-                    packID: "studio-plugin",
-                    packName: packName,
-                    title: "Installed \(packName)",
-                    subtitle: "Ready in App Plugin & Global scopes",
-                    icon: pluginCreator.previewManifest?.icon ?? "puzzlepiece.extension.fill",
-                    tintHex: "#34D399",
-                    durationSeconds: 3.0)
-                return true
-            }
-            statusMessage = "Fix manifest diagnostics before saving"
-            return false
-
-        case .selectionExtension:
-            guard !cleanName.isEmpty, !scriptOrPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                statusMessage = "Enter a name and prompt/script first"
-                return false
-            }
-            let exts = fileFilterText
-                .split(whereSeparator: { $0 == "," || $0 == " " })
-                .map { String($0).replacingOccurrences(of: ".", with: "").lowercased() }
-                .filter { !$0.isEmpty }
-            let resolvedIcon = icon.isEmpty ? "sparkles" : icon
-            let item = UserSelectionExtensionItem(
-                name: cleanName,
-                icon: resolvedIcon,
-                description: "Custom Selection Action",
-                fileExtensions: exts,
-                executionKind: selectionExecKind,
-                body: scriptOrPrompt,
-                outputPresentation: .showInSheet
-            )
-            UserSelectionExtensionStore.shared.add(item)
-            statusMessage = "✓ Saved “\(cleanName)” to Selection Scope!"
-            DynamicNotchState.shared.publishTransientToast(
-                packID: "studio-selection",
-                packName: "Selection Action",
-                title: "Saved \(cleanName)",
-                subtitle: "Available whenever text or files are selected",
-                icon: resolvedIcon,
-                tintHex: "#14B8A6",
-                durationSeconds: 3.0)
-            return true
-
-        case .globalCommand, .notchAction:
-            if target == .notchAction, pluginCreator.previewManifest != nil, cleanName.isEmpty {
-                let ok = (try? pluginCreator.save()) == true
-                statusMessage = ok ? "✓ Installed Notch Plugin" : "Could not save Notch Plugin"
-                if ok {
-                    DynamicNotchState.shared.publishTransientToast(
-                        packID: "studio-notch",
-                        packName: "Notch Action",
-                        title: "Installed Notch Plugin",
-                        subtitle: "Pinned to Dynamic Notch",
-                        icon: "menubar.dock.rectangle",
-                        tintHex: "#8B5CF6",
-                        durationSeconds: 3.0)
-                }
-                return ok
-            }
-            guard !cleanName.isEmpty, !scriptOrPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                statusMessage = "Enter a name and script/URL/prompt first"
-                return false
-            }
-            var kws = keywordsText
-                .split(whereSeparator: { $0 == "," })
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            if globalCommandMode == "list" && !kws.contains(where: { $0.hasPrefix("provider:") }) {
-                kws.append("provider:custom")
-                kws.append("query:live")
-            }
-            let scriptType: String = {
-                switch globalCommandMode {
-                case "url": return "url"
-                case "aiPrompt": return "aiPrompt"
-                default: return "bash"
-                }
-            }()
-            let resolvedIcon = icon.isEmpty ? "bolt.fill" : icon
-            let cmd = SystemCommand(
-                name: cleanName,
-                icon: resolvedIcon,
-                keywords: kws.isEmpty ? [cleanName.lowercased()] : kws,
-                scriptType: scriptType,
-                script: scriptOrPrompt,
-                description: target == .notchAction ? "Notch & Global Action" : "Custom Global Command"
-            )
-            SystemCommandsRegistry.shared.add(cmd)
-            SystemCommandsRegistryObserver.shared.reload()
-
-            // Register in CapabilityRegistry so it can ALSO run directly from Dynamic Notch!
-            let capID = "user.syscmd.\(cmd.id.uuidString)"
-            let targetBid = targetBundleID.isEmpty ? "global" : targetBundleID
-            let capability = AICapability(
-                id: capID,
-                title: cleanName,
-                appBundleID: targetBid == "global" ? nil : targetBid,
-                inputSchema: AICapabilityInputSchema(fields: []),
-                riskLevel: .low,
-                runsWithoutAdapter: true,
-                executor: { _ in
-                    if scriptType == "url" {
-                        let rawURL = cmd.script.replacingOccurrences(of: "{query}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let u = URL(string: rawURL) {
-                            await MainActor.run { NSWorkspace.shared.open(u) }
-                        }
-                        return AICapabilityExecutionResult(success: true, output: "Opened \(cleanName)")
-                    } else if scriptType == "aiPrompt" {
-                        let reply = (try? await PanelAssistant.ask(
-                            cmd.script,
-                            title: cleanName,
-                            subtitle: "Notch Action",
-                            extraPrompt: "Be concise.",
-                            history: [],
-                            provider: AppSettings.shared.selectedAIProvider
-                        )) ?? "Completed \(cleanName)"
-                        return AICapabilityExecutionResult(success: true, output: String(reply.prefix(240)))
-                    } else {
-                        let process = Process()
-                        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                        process.arguments = ["-lc", cmd.script]
-                        process.standardInput = FileHandle.nullDevice
-                        try? process.run()
-                        return AICapabilityExecutionResult(success: true, output: "Ran \(cleanName)")
-                    }
-                }
-            )
-            CapabilityRegistry.shared.register(capability)
-            CapabilityRegistry.shared.refreshGlobalCommands()
-            NotificationCenter.default.post(name: .globalSearchIndexRebuildRequested, object: nil)
-
-            if target == .notchAction || pinToNotchOnSave {
-                let pinBundle = targetBundleID.isEmpty
-                    ? (AppDelegate.shared?.previousFrontmostApp?.bundleIdentifier ?? "com.apple.finder")
-                    : targetBundleID
-                if !NotchPinStore.shared.isPinned(capID, for: pinBundle) {
-                    NotchPinStore.shared.toggle(capID, for: pinBundle)
-                }
-            }
-            statusMessage = target == .notchAction
-                ? "✓ Saved & Pinned “\(cleanName)” to Dynamic Notch!"
-                : "✓ Saved “\(cleanName)” to Global Commands!"
-            DynamicNotchState.shared.publishTransientToast(
-                packID: target == .notchAction ? "studio-notch" : "studio-global",
-                packName: target == .notchAction ? "Notch Action" : "Global Command",
-                title: "Saved \(cleanName)",
-                subtitle: target == .notchAction ? "Pinned to Dynamic Notch" : "Ready in Global Search",
-                icon: resolvedIcon,
-                tintHex: target == .notchAction ? "#8B5CF6" : "#34D399",
-                durationSeconds: 3.0)
-            return true
-        }
-    }
-}
-
 // MARK: - Unified In-Sheet Studio View (`680 × 440`)
 
 struct ExtensionStudioBoardCard: View {
@@ -671,25 +283,77 @@ struct ExtensionStudioBoardCard: View {
     @ObservedObject private var notchPins = NotchPinStore.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
     @ObservedObject private var v3Registry = DoraxPackV3Registry.shared
+    @ObservedObject private var commandRecords = SystemCommandsRegistryObserver.shared
+    @ObservedObject private var selectionRecords = UserSelectionExtensionStore.shared
     @Environment(\.sharesOneCard) private var sharesOneCard
 
-    @State private var selectedV3Template: DoraxPackV3Template = .appCompanion
-    @State private var v3Synthesis: DoraxPackV3SynthesisResult? = nil
-    @State private var isSynthesizingV3: Bool = false
-    @State private var upgradePatch: DoraxPackV3Patch? = nil
-    @State private var isProposingUpgrade: Bool = false
-    @State private var raycastImportResult: RaycastImportResult? = nil
-    @State private var isImportingRaycast: Bool = false
-
     var onCloseOverride: (() -> Void)? = nil
-    @State private var windowQuery = ""
 
     private var isWindowHosted: Bool { prompt == nil }
 
+    private func replaceDraft(_ action: () -> Void) {
+        if studio.hasUnsavedChanges {
+            let alert = NSAlert()
+            alert.messageText = "Discard the current Studio draft?"
+            alert.informativeText = "Keep editing to preserve your work, or discard it before opening another item."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard Draft")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        action()
+    }
+
+    private func closeStudio() {
+        if studio.hasUnsavedChanges {
+            let alert = NSAlert()
+            alert.messageText = "Keep your Studio draft?"
+            alert.informativeText = "You can reopen this draft in the launcher or the Creator window."
+            alert.addButton(withTitle: "Keep Draft and Close")
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard and Close")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: break
+            case .alertThirdButtonReturn: studio.discardDraft()
+            default: return
+            }
+        }
+        if let onCloseOverride { onCloseOverride() }
+        else { _ = prompt?.leaveScopeForGlobal() }
+    }
+
+    private var draftMenu: some View {
+        let _ = commandRecords.revision
+        return Menu("Draft") {
+            Button("New Draft") { replaceDraft { studio.discardDraft() } }
+            Menu("Edit Command") {
+                ForEach(SystemCommandsRegistry.shared.commands) { command in
+                    Button(command.name) { replaceDraft { studio.open(command: command) } }
+                }
+            }
+            Menu("Edit Selection Action") {
+                ForEach(selectionRecords.items) { item in
+                    Button(item.name) { replaceDraft { studio.open(selection: item) } }
+                }
+            }
+            Menu("Upgrade Pack") {
+                ForEach(v3Registry.packs) { pack in
+                    Button(pack.name) {
+                        replaceDraft {
+                            studio.discardDraft()
+                            studio.configure(initialTarget: .appPlugin, upgradePackID: pack.id, packStudioMode: .upgradeExisting)
+                        }
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+    }
+
+
     private func generateFromWindow() {
-        let request = windowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = studio.windowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !studio.isGeneratingAI else { return }
-        windowQuery = ""
+        studio.windowQuery = ""
         Task { await studio.generateWithAI(prompt: request) }
     }
 
@@ -724,11 +388,11 @@ struct ExtensionStudioBoardCard: View {
                             Text(target.title).tag(target)
                         }
                     }
-                    TextField("Describe what to build", text: $windowQuery)
+                    TextField("Describe what to build", text: $studio.windowQuery)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(generateFromWindow)
                     Button("Generate", action: generateFromWindow)
-                        .disabled(studio.isGeneratingAI || windowQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(studio.isGeneratingAI || studio.windowQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(14)
             }
@@ -794,7 +458,7 @@ struct ExtensionStudioBoardCard: View {
                     Task { await studio.generateWithAI(prompt: req) }
                     return true
                 }
-                return triggerPrimarySave()
+                return studio.saveCurrent()
             }
         }
         .onChange(of: studio.target) { _, _ in syncHeaderBar() }
@@ -834,6 +498,11 @@ struct ExtensionStudioBoardCard: View {
     private var leftEditorColumn: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    draftMenu
+                    Spacer()
+                    if studio.hasUnsavedChanges { Text("Unsaved draft").font(.caption).foregroundStyle(.secondary) }
+                }
                 if studio.target == .appPlugin {
                     // Phase 1 & 2 Sub-Mode Bar: Create | Upgrade AI | Import Raycast
                     HStack(spacing: 5) {
@@ -889,20 +558,20 @@ struct ExtensionStudioBoardCard: View {
                             Spacer(minLength: 4)
                             Button {
                                 Task {
-                                    isSynthesizingV3 = true
+                                    studio.isSynthesizingV3 = true
                                     let activeURL = DoraxContextBridge.activeBrowserURL(for: activeBrowserApp)
                                     let res = await DoraxPackV3Builder.buildForTarget(
                                         bundleID: activeAppBundleID,
                                         appName: activeFrontmostContextLabel,
                                         activeURL: activeURL,
                                         template: nil)
-                                    v3Synthesis = res
+                                    studio.v3Synthesis = res
                                     pluginCreator.text = res.packJSONText
-                                    isSynthesizingV3 = false
+                                    studio.isSynthesizingV3 = false
                                 }
                             } label: {
                                 Label(
-                                    isSynthesizingV3 ? "Building v3…" : "Create for \(activeFrontmostContextLabel)",
+                                    studio.isSynthesizingV3 ? "Building v3…" : "Create for \(activeFrontmostContextLabel)",
                                     systemImage: "wand.and.stars"
                                 )
                                 .font(.system(size: 10.5, weight: .semibold))
@@ -917,18 +586,18 @@ struct ExtensionStudioBoardCard: View {
                             HStack(spacing: 6) {
                                 ForEach(DoraxPackV3Template.allCases) { tpl in
                                     Button {
-                                        selectedV3Template = tpl
+                                        studio.selectedV3Template = tpl
                                         Task {
-                                            isSynthesizingV3 = true
+                                            studio.isSynthesizingV3 = true
                                             let activeURL = DoraxContextBridge.activeBrowserURL(for: activeBrowserApp)
                                             let res = await DoraxPackV3Builder.buildForTarget(
                                                 bundleID: activeAppBundleID,
                                                 appName: activeFrontmostContextLabel,
                                                 activeURL: activeURL,
                                                 template: tpl)
-                                            v3Synthesis = res
+                                            studio.v3Synthesis = res
                                             pluginCreator.text = res.packJSONText
-                                            isSynthesizingV3 = false
+                                            studio.isSynthesizingV3 = false
                                         }
                                     } label: {
                                         Label(tpl.title, systemImage: tpl.icon)
@@ -937,7 +606,7 @@ struct ExtensionStudioBoardCard: View {
                                             .padding(.vertical, 4)
                                             .background(
                                                 RoundedRectangle(cornerRadius: 6)
-                                                    .fill(selectedV3Template == tpl ? Color.accentColor.opacity(0.2) : Color.white.opacity(0.06))
+                                                    .fill(studio.selectedV3Template == tpl ? Color.accentColor.opacity(0.2) : Color.white.opacity(0.06))
                                             )
                                     }
                                     .buttonStyle(.plain)
@@ -966,15 +635,15 @@ struct ExtensionStudioBoardCard: View {
                         UpgradePackStudioLeftView(
                             studio: studio,
                             v3Registry: v3Registry,
-                            upgradePatch: $upgradePatch,
-                            isProposingUpgrade: $isProposingUpgrade)
+                            upgradePatch: $studio.upgradePatch,
+                            isProposingUpgrade: $studio.isProposingUpgrade)
 
                     case .importRaycast:
                         ImportRaycastStudioLeftView(
                             studio: studio,
                             v3Registry: v3Registry,
-                            raycastImportResult: $raycastImportResult,
-                            isImportingRaycast: $isImportingRaycast)
+                            raycastImportResult: $studio.raycastImportResult,
+                            isImportingRaycast: $studio.isImportingRaycast)
                     }
                 } else {
                     if studio.target == .globalCommand {
@@ -1158,18 +827,18 @@ struct ExtensionStudioBoardCard: View {
                     notchPinManagerCard
                 }
 
-                if studio.target == .appPlugin, studio.packStudioMode == .upgradeExisting, let patch = upgradePatch {
+                if studio.target == .appPlugin, studio.packStudioMode == .upgradeExisting, let patch = studio.upgradePatch {
                     UpgradePatchReviewCardView(
                         patch: patch,
                         studio: studio,
                         v3Registry: v3Registry,
-                        upgradePatch: $upgradePatch)
-                } else if studio.target == .appPlugin, studio.packStudioMode == .importRaycast, let imported = raycastImportResult {
+                        upgradePatch: $studio.upgradePatch)
+                } else if studio.target == .appPlugin, studio.packStudioMode == .importRaycast, let imported = studio.raycastImportResult {
                     RaycastImportReviewCardView(
                         imported: imported,
                         studio: studio,
                         v3Registry: v3Registry,
-                        raycastImportResult: $raycastImportResult,
+                        raycastImportResult: $studio.raycastImportResult,
                         onInstalledTryCommand: { packID, cmdID in
                             if let p = v3Registry.pack(id: packID),
                                let cmd = p.metadata.commands?.first(where: { $0.id == cmdID })
@@ -1215,7 +884,7 @@ struct ExtensionStudioBoardCard: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                } else if studio.target == .appPlugin, let syn = v3Synthesis {
+                } else if studio.target == .appPlugin, let syn = studio.v3Synthesis {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label(syn.review.packName, systemImage: syn.pack.metadata.icon)
@@ -1290,7 +959,7 @@ struct ExtensionStudioBoardCard: View {
                                 do {
                                     let installed = try DoraxPackV3Builder.approveAndInstall(syn)
                                     studio.statusMessage = "Installed \(installed.name) (.doraxpack v3)"
-                                    v3Synthesis = nil
+                                    studio.v3Synthesis = nil
                                 } catch {
                                     studio.statusMessage = "Install failed: \(error.localizedDescription)"
                                 }
@@ -1299,7 +968,7 @@ struct ExtensionStudioBoardCard: View {
                             .controlSize(.small)
                             .disabled(syn.review.hasBlockingErrors)
 
-                            Button("Dismiss") { v3Synthesis = nil }
+                            Button("Dismiss") { studio.v3Synthesis = nil }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                         }
@@ -1438,11 +1107,7 @@ struct ExtensionStudioBoardCard: View {
             HStack(spacing: 8) {
                 BoardFooter.pill {
                     Button {
-                        if let onCloseOverride {
-                            onCloseOverride()
-                        } else {
-                            _ = prompt?.leaveScopeForGlobal()
-                        }
+                        closeStudio()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
@@ -1457,6 +1122,12 @@ struct ExtensionStudioBoardCard: View {
                 }
 
                 Spacer()
+
+                if !isWindowHosted {
+                    Button("Open in Window") { GeneralChatWindowController.shared.showCreator() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
 
                 if let prompt, !prompt.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     BoardFooter.pill {
@@ -1473,12 +1144,13 @@ struct ExtensionStudioBoardCard: View {
 
                 BoardFooter.pill {
                     Button {
-                        _ = triggerPrimarySave()
+                        _ = studio.saveCurrent()
                     } label: {
                         BoardFooter.action(primarySaveTitle, keys: ["⌘", "↩"])
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!studio.canSaveCurrent || studio.isSaving)
                 }
             }
             .padding(.horizontal, 12)
@@ -1490,106 +1162,15 @@ struct ExtensionStudioBoardCard: View {
 
     private var primarySaveTitle: String {
         if studio.target == .appPlugin {
-            if studio.packStudioMode == .upgradeExisting, upgradePatch != nil { return "Apply Upgrade" }
-            if studio.packStudioMode == .importRaycast, let imp = raycastImportResult {
+            if studio.packStudioMode == .upgradeExisting, studio.upgradePatch != nil { return "Apply Upgrade" }
+            if studio.packStudioMode == .importRaycast, let imp = studio.raycastImportResult {
                 return imp.patch != nil ? "Merge & Install" : "Install Extension"
             }
-            if studio.packStudioMode == .createNew, v3Synthesis != nil { return "Install Pack (v3)" }
+            if studio.packStudioMode == .createNew, studio.v3Synthesis != nil { return "Install Pack (v3)" }
         }
         if studio.target == .notchAction { return "Save & Pin to Notch" }
         return "Save & Install"
     }
 
-    @discardableResult
-    private func triggerPrimarySave() -> Bool {
-        if studio.target == .appPlugin {
-            switch studio.packStudioMode {
-            case .upgradeExisting:
-                if let patch = upgradePatch, let base = v3Registry.pack(id: patch.packID) {
-                    do {
-                        let updated = try DoraxPackV3EditorService.shared.applyPatch(patch, to: base)
-                        studio.statusMessage = "✓ Upgraded \(updated.name) to v\(updated.metadata.version)"
-                        upgradePatch = nil
-                        DynamicNotchState.shared.publishTransientToast(
-                            packID: updated.id,
-                            packName: updated.name,
-                            title: "Upgraded \(updated.name)",
-                            subtitle: "v\(updated.metadata.version) active",
-                            icon: updated.metadata.icon,
-                            tintHex: updated.metadata.appearance?.tint ?? "#34D399",
-                            durationSeconds: 3.0)
-                        return true
-                    } catch {
-                        studio.statusMessage = "Upgrade failed: \(error.localizedDescription)"
-                        return false
-                    }
-                }
-            case .importRaycast:
-                if let imported = raycastImportResult {
-                    if let patch = imported.patch, let base = v3Registry.pack(id: patch.packID) {
-                        do {
-                            let merged = try DoraxPackV3EditorService.shared.applyPatch(patch, to: base)
-                            studio.statusMessage = "✓ Merged into \(merged.name)"
-                            studio.raycastMergeTargetPackID = ""
-                            studio.raycastSourceText = ""
-                            raycastImportResult = nil
-                            DynamicNotchState.shared.publishTransientToast(
-                                packID: merged.id,
-                                packName: merged.name,
-                                title: "Merged into \(merged.name)",
-                                subtitle: "Ready in Global & App scopes",
-                                icon: merged.metadata.icon,
-                                tintHex: merged.metadata.appearance?.tint ?? "#34D399",
-                                durationSeconds: 3.0)
-                            return true
-                        } catch {
-                            studio.statusMessage = "Merge failed: \(error.localizedDescription)"
-                            return false
-                        }
-                    } else if let syn = imported.synthesis {
-                        do {
-                            let installed = try DoraxPackV3Builder.approveAndInstall(syn)
-                            studio.statusMessage = "✓ Installed \(installed.name) (.doraxpack v3)"
-                            studio.raycastMergeTargetPackID = ""
-                            studio.raycastSourceText = ""
-                            raycastImportResult = nil
-                            DynamicNotchState.shared.publishTransientToast(
-                                packID: installed.id,
-                                packName: installed.name,
-                                title: "Installed \(installed.name)",
-                                subtitle: ".doraxpack v3 ready",
-                                icon: installed.metadata.icon,
-                                tintHex: installed.metadata.appearance?.tint ?? "#34D399",
-                                durationSeconds: 3.0)
-                            return true
-                        } catch {
-                            studio.statusMessage = "Install failed: \(error.localizedDescription)"
-                            return false
-                        }
-                    }
-                }
-            case .createNew:
-                if let syn = v3Synthesis {
-                    do {
-                        let installed = try DoraxPackV3Builder.approveAndInstall(syn)
-                        studio.statusMessage = "✓ Installed \(installed.name) (.doraxpack v3)"
-                        v3Synthesis = nil
-                        DynamicNotchState.shared.publishTransientToast(
-                            packID: installed.id,
-                            packName: installed.name,
-                            title: "Installed \(installed.name)",
-                            subtitle: ".doraxpack v3 ready",
-                            icon: installed.metadata.icon,
-                            tintHex: installed.metadata.appearance?.tint ?? "#34D399",
-                            durationSeconds: 3.0)
-                        return true
-                    } catch {
-                        studio.statusMessage = "Install failed: \(error.localizedDescription)"
-                        return false
-                    }
-                }
-            }
-        }
-        return studio.saveCurrent()
-    }
+
 }

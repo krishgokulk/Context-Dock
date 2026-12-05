@@ -22,7 +22,7 @@ struct IntegrationsSettingsPage: View {
 
     @State private var selection = IntegrationSelectionState()
     @State private var query = ""
-    @State private var showBrowserInNarrowLayout = false
+    @State private var showBrowserInNarrowLayout = true
     @State private var pendingRemoval: AppIntegrationSummary?
     @State private var showComputerUseGrants = false
 
@@ -52,7 +52,7 @@ struct IntegrationsSettingsPage: View {
             GeometryReader { proxy in
                 // Below this width the two columns cannot both be read, so the browser
                 // collapses behind an explicit Back route rather than being clipped.
-                let isNarrow = proxy.size.width < 720
+                let isNarrow = proxy.size.width < 980
 
                 if isNarrow {
                     if showBrowserInNarrowLayout || selectedApp == nil && selection.scope == .apps {
@@ -97,12 +97,10 @@ struct IntegrationsSettingsPage: View {
             apply(newValue)
         }
         .onChange(of: selection.scope) { _, scope in
+            showBrowserInNarrowLayout = scope == .apps
             if scope == .global && selection.tab == .connections {
                 selection.tab = .overview
             }
-        }
-        .onChange(of: selection.selectedAppID) { _, _ in
-            showBrowserInNarrowLayout = false
         }
         .confirmationDialog(
             "Remove \(pendingRemoval?.appName ?? "") from Integrations?",
@@ -293,6 +291,7 @@ struct IntegrationsSettingsPage: View {
     private func apply(_ destination: IntegrationDestination) {
         if destination.bundleID != nil { query = "" }
         selection.apply(destination)
+        showBrowserInNarrowLayout = destination.bundleID == nil && destination.scope == .apps
     }
 
     // MARK: - Browser
@@ -304,7 +303,9 @@ struct IntegrationsSettingsPage: View {
         IntegrationBrowserView(
             scope: $selection.scope,
             query: $query,
-            selectedAppID: $selection.selectedAppID,
+            selectedAppID: Binding(
+                get: { selection.selectedAppID },
+                set: { selection.selectedAppID = $0; showBrowserInNarrowLayout = false }),
             apps: apps,
             global: global,
             onRemove: { pendingRemoval = $0 })

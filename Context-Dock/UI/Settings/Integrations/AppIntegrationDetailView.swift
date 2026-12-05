@@ -60,13 +60,19 @@ struct AppIntegrationDetailView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            Picker("Section", selection: appTabBinding) {
-                ForEach(AppDetailTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
+            ViewThatFits(in: .horizontal) {
+                Picker("Section", selection: appTabBinding) {
+                    ForEach(AppDetailTab.allCases) { tab in Text(tab.title).tag(tab) }
                 }
+                .pickerStyle(.segmented)
+                .fixedSize(horizontal: true, vertical: false)
+                Picker("Section", selection: appTabBinding) {
+                    ForEach(AppDetailTab.allCases) { tab in Text(tab.title).tag(tab) }
+                }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.segmented)
             .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .accessibilityLabel("Integration section")
@@ -105,8 +111,12 @@ struct AppIntegrationDetailView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.appName)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                     .font(.system(size: 18, weight: .semibold))
                 Text(summary.bundleID)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -124,12 +134,6 @@ struct AppIntegrationDetailView: View {
 
             }
 
-            Button {
-                selectedTab = .connections
-            } label: {
-                Label("Connections", systemImage: "link")
-            }
-            .buttonStyle(.bordered)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)

@@ -6,15 +6,36 @@ extension Notification.Name {
 
 struct AdvancedSettingsPage: View {
     @State private var showingAIDiagnostics = false
+    @State private var showingMenuCache = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
                 GlobalSearchIndexSettingsPanel()
 
-                RetrievalEvaluationCard()
+                CardSection(title: "Maintenance", systemImage: "wrench.and.screwdriver") {
+                    VStack(spacing: 0) {
+                        SettingsPageRow(icon: "internaldrive", iconColor: .blue, title: "Storage & Backups",
+                                        subtitle: "Export settings, manage local memory, and clear individual caches.") {
+                            Button("Open") { SettingsSearch.open(.dataStorage) }
+                                .accessibilityLabel("Open Storage and Backups")
+                        }
+                        Divider()
+                        SettingsPageRow(icon: "list.bullet.rectangle", iconColor: .orange, title: "Menu Cache",
+                                        subtitle: "Inspect cached app menus and refresh a selected app.") {
+                            Button("Inspect") { showingMenuCache = true }
+                        }
+                        Divider()
+                        SettingsPageRow(icon: "flask", iconColor: .purple, title: "Labs",
+                                        subtitle: "Experimental features and model policies.") {
+                            Button("Open") { SettingsSearch.open(.labs) }
+                                .accessibilityLabel("Open Labs")
+                        }
+                    }
+                }
 
-                DoraXMCPServerCard()
+                DisclosureGroup("Retrieval Diagnostics") { RetrievalEvaluationCard() }
+                DisclosureGroup("Local MCP Server") { DoraXMCPServerCard() }
 
                 // A compact row that opens the full, scrollable diagnostics in a sheet, so the
                 // long test/rate/QA surface does not crowd the automation split view below.
@@ -42,15 +63,24 @@ struct AdvancedSettingsPage: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-
-            Divider()
-
-            AutomationSettingsView(settingsPage: .advanced)
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(24)
         }
         .sheet(isPresented: $showingAIDiagnostics) {
             AIProviderDiagnosticsSheet(isPresented: $showingAIDiagnostics)
+        }
+        .sheet(isPresented: $showingMenuCache) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Menu Cache").font(.headline)
+                    Spacer()
+                    Button("Done") { showingMenuCache = false }
+                        .keyboardShortcut(.cancelAction)
+                }.padding()
+                Divider()
+                AutomationSettingsView(settingsPage: .advanced)
+            }
+            .frame(minWidth: 680, minHeight: 480)
         }
     }
 }

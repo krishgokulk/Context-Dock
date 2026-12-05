@@ -8,7 +8,7 @@ struct AppearanceSettingsPage: View {
         ScrollView {
             VStack(spacing: 20) {
                 CardSection(title: "Interface Style", systemImage: "sun.max.fill") {
-                    Picker("", selection: $settings.appearanceMode) {
+                    Picker("Interface Style", selection: $settings.appearanceMode) {
                         Text("System").tag("system")
                         Text("Light").tag("light")
                         Text("Dark").tag("dark")
@@ -18,6 +18,20 @@ struct AppearanceSettingsPage: View {
                     .padding(.vertical, 12)
                     .onChange(of: settings.appearanceMode) { _, mode in
                         applyAppearance(mode)
+                    }
+                }
+
+                CardSection(title: "Launcher Preview", systemImage: "eye") {
+                    SettingsPageRow(icon: "macwindow", iconColor: .accentColor,
+                                    title: "Preview Current Launcher",
+                                    subtitle: "Open the actual launcher with your current appearance and placement.") {
+                        Button("Show Launcher") {
+                            if settings.launcherPresentationMode == .centerScreen {
+                                CornerDockController.shared.showCentred()
+                            } else {
+                                CornerDockController.shared.showBottomGlobalContext()
+                            }
+                        }
                     }
                 }
 
@@ -181,7 +195,8 @@ struct AppearanceSettingsPage: View {
                     .padding(.vertical, 10)
                 }
             }
-            .padding(28)
+            .frame(maxWidth: 760)
+            .padding(24)
         }
         .onAppear {
             applyAppearance(settings.appearanceMode)

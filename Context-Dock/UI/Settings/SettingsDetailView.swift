@@ -59,13 +59,7 @@ struct SettingsDetailView: View {
         case .hotkeys:
             HotkeysSettingsPage()
         case .searchSources:
-            ScrollView {
-                CardSection(title: "Search Directories", systemImage: "folder.fill") {
-                    SearchDirectoriesListView().padding(.vertical, 12)
-                }
-                .frame(maxWidth: 720)
-                .padding(24)
-            }
+            SearchSourcesSettingsPage()
         case .dataStorage:
             DataStorageSettingsPage()
         case .updates:
@@ -106,7 +100,7 @@ struct SettingsPageHeader: View {
 
             Spacer()
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: contentWidth ?? .infinity)
         .frame(maxWidth: .infinity)

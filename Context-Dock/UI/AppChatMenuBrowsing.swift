@@ -1237,13 +1237,25 @@ extension AppChatPromptModel {
         if isInFileSubmode {
             _ = leaveFileSubmode()
         }
-        ExtensionStudioModel.shared.configure(
+        let configured = ExtensionStudioModel.shared.configure(
             initialTarget: target,
             contextFile: contextFile,
             bundleID: contextBundle,
             upgradePackID: upgradePackID,
             packStudioMode: packStudioMode
         )
+        if !configured {
+            let alert = NSAlert()
+            alert.messageText = "Keep editing your current draft?"
+            alert.informativeText = "Opening another item will replace the unsaved Studio draft."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard and Open")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            ExtensionStudioModel.shared.discardDraft()
+            ExtensionStudioModel.shared.configure(
+                initialTarget: target, contextFile: contextFile, bundleID: contextBundle,
+                upgradePackID: upgradePackID, packStudioMode: packStudioMode)
+        }
         let cmd = SystemCommandsRegistry.shared.commands.first(where: { $0.isStudioBoard })
             ?? SystemCommand(
                 name: "Create Extension",

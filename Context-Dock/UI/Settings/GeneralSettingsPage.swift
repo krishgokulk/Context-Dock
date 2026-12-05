@@ -50,7 +50,7 @@ struct GeneralSettingsPage: View {
                             title: "Always Float Dock",
                             subtitle: "Keep the dock visible after running actions — don't auto-hide on focus loss. Dismiss with Escape."
                         ) {
-                            Toggle("", isOn: $settings.alwaysFloatDock)
+                            Toggle("Always Float Dock", isOn: $settings.alwaysFloatDock)
                                 .labelsHidden()
                         }
                         Divider()
@@ -60,21 +60,21 @@ struct GeneralSettingsPage: View {
                             title: "Built-in Extensions",
                             subtitle: "Show first-party actions based on selection and frontmost app."
                         ) {
-                            Toggle("", isOn: $settings.enableContextAIExtensions)
+                            Toggle("Built-in Extensions", isOn: $settings.enableContextAIExtensions)
                                 .labelsHidden()
                         }
                     }
                 }
 
-                CardSection(title: "Layers", systemImage: "square.3.layers.3d.top.filled") {
+                CardSection(title: "Available Surfaces", systemImage: "square.3.layers.3d.top.filled") {
                     VStack(spacing: 0) {
                         SettingsPageRow(
                             icon: "rectangle.grid.1x2.fill",
                             iconColor: .indigo,
-                            title: "Context Dock",
-                            subtitle: "Enable frontmost-app action layer."
+                            title: "App Pet",
+                            subtitle: "Enable app-scoped actions in the shared Dock."
                         ) {
-                            Toggle("", isOn: $settings.enableLayer2)
+                            Toggle("App Pet", isOn: $settings.enableLayer2)
                                 .labelsHidden()
                         }
                         Divider()
@@ -84,7 +84,7 @@ struct GeneralSettingsPage: View {
                             title: "Media Dock",
                             subtitle: "Enable now-playing and media action layer."
                         ) {
-                            Toggle("", isOn: $settings.enableLayer3)
+                            Toggle("Media Dock", isOn: $settings.enableLayer3)
                                 .labelsHidden()
                         }
                         Divider()
@@ -94,7 +94,7 @@ struct GeneralSettingsPage: View {
                             title: "General Chat",
                             subtitle: "Allow system-wide AI workflows from dock layers."
                         ) {
-                            Toggle("", isOn: $settings.enableAIMode)
+                            Toggle("General Chat", isOn: $settings.enableAIMode)
                                 .labelsHidden()
                         }
                     }
@@ -108,7 +108,7 @@ struct GeneralSettingsPage: View {
                             title: "Clipboard-Aware Pills",
                             subtitle: "Surface actions from current clipboard content."
                         ) {
-                            Toggle("", isOn: $settings.clipboardAwarePills)
+                            Toggle("Clipboard-Aware Pills", isOn: $settings.clipboardAwarePills)
                                 .labelsHidden()
                         }
                     }
@@ -144,7 +144,8 @@ struct GeneralSettingsPage: View {
                     }
                 }
             }
-            .padding(28)
+            .frame(maxWidth: 760)
+            .padding(24)
         }
     }
 }

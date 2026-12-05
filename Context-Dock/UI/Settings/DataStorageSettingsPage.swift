@@ -296,11 +296,17 @@ private struct CacheRow: View {
                 .frame(minWidth: 56, alignment: .trailing)
 
             Button("Clear") {
-                onClear()
+                let alert = NSAlert()
+                alert.messageText = "Clear \(title)?"
+                alert.informativeText = "This removes the local \(title.lowercased()) data. Export a backup first if you need to keep it."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Clear \(title)")
+                if alert.runModal() == .alertSecondButtonReturn { onClear() }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .tint(.red)
+            .accessibilityLabel("Clear \(title)")
         }
         .padding(.vertical, 11)
     }

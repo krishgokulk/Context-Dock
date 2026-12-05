@@ -33,6 +33,7 @@ struct SystemCommand: Codable, Identifiable, Equatable {
     var valueScript: String
 
     init(
+        id: UUID = UUID(),
         name: String, icon: String, keywords: [String],
         scriptType: String, script: String, description: String = "",
         successTitle: String = "",
@@ -47,7 +48,7 @@ struct SystemCommand: Codable, Identifiable, Equatable {
         valueScript: String = "",
         enabled: Bool = true
     ) {
-        self.id             = UUID()
+        self.id             = id
         self.name           = name
         self.icon           = icon
         self.keywords       = keywords
@@ -261,6 +262,17 @@ final class SystemCommandsRegistry {
         Task { @MainActor in
             DoraXSpotlightIndexService.shared.scheduleRebuild(reason: "system-commands")
         }
+    }
+
+    /// Persist first, then publish, so a failed write never looks installed.
+    func install(_ command: SystemCommand) throws {
+        var updated = commands
+        if let index = updated.firstIndex(where: { $0.id == command.id }) { updated[index] = command }
+        else { updated.append(command) }
+        let data = try JSONEncoder().encode(updated)
+        UserDefaults.standard.set(data, forKey: storageKey)
+        commands = updated
+        Task { @MainActor in DoraXSpotlightIndexService.shared.scheduleRebuild(reason: "system-commands") }
     }
 
     func add(_ cmd: SystemCommand) {

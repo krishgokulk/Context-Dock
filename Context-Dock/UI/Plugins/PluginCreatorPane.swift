@@ -8,11 +8,12 @@ import SwiftUI
 
 @MainActor
 struct PluginCreatorPane: View {
+    @ObservedObject private var studio = ExtensionStudioModel.shared
     @ObservedObject private var registry = PluginRegistry.shared
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var chrome = GeneralChatWindowChromeState.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
-    @StateObject private var model = PluginCreatorModel(text: PluginCreatorPane.starter)
+    @ObservedObject private var model = ExtensionStudioModel.shared.pluginCreator
     @State private var saved: String?
     @State private var showOpenAPIInput = false
 
@@ -74,7 +75,7 @@ struct PluginCreatorPane: View {
                     .buttonStyle(.borderless)
                 Button("Save") { save() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!model.canSave)
+                    .disabled(!studio.canSaveManifest || studio.isSaving)
                     .help(model.canSave
                         ? "Write this plugin where the app reads it"
                         : "Fix the errors below first")
@@ -245,6 +246,13 @@ struct PluginCreatorPane: View {
 
     @ViewBuilder
     private var status: some View {
+        if studio.statusIsError, let error = studio.statusMessage {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 11)).foregroundStyle(.red)
+        } else if let error = model.saveError {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 11)).foregroundStyle(.red)
+        }
         if let saved {
             Label(saved, systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11)).foregroundStyle(.green)
@@ -476,17 +484,23 @@ struct PluginCreatorPane: View {
     // MARK: Actions
 
     private func open(_ manifest: PluginManifest?) {
+        if model.hasUnsavedChanges || ExtensionStudioModel.shared.hasUnsavedChanges {
+            let alert = NSAlert()
+            alert.messageText = "Discard the current manifest draft?"
+            alert.informativeText = "Your current edits will be replaced by the selected manifest."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard Draft")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         saved = nil
+        ExtensionStudioModel.shared.discardDraft()
+        ExtensionStudioModel.shared.target = .appPlugin
         model.open(manifest)
+        ExtensionStudioModel.shared.markManifestSaved()
     }
 
     private func save() {
-        do {
-            if try model.save() {
-                saved = "Saved. It is installed and searchable by name."
-            }
-        } catch {
-            saved = nil
-        }
+        if studio.saveManifest() { saved = "Saved. It is installed and searchable by name." }
+        else { saved = nil }
     }
 }
