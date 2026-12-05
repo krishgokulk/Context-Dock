@@ -109,7 +109,7 @@ enum ToolEffectTable {
         "read_page", "read_file", "read_selection", "read_tool_result", "read_url",
         "read_app_dictionary", "find_files", "find_capability", "find_route",
         "find_menu_command", "list_shortcuts", "verify_outcome", "ax_snapshot",
-        "get_today_events",
+        "get_today_events", "app_chat_history",
     ]
 
     /// Native tools that always change something. None of them can be `.none`.
@@ -261,8 +261,12 @@ enum ToolEffectTable {
         case "adapterAction": return capabilityEffect(id: route.payload, lookups: lookups)
         // Payload is "server\u{1}tool"; judge the tool name only, as ChatRouteResolver does.
         case "mcpTool":
+            let tool = route.payload.components(separatedBy: "\u{1}").last ?? route.payload
+            let hints = lookups.mcpAnnotations(tool)
             return mcpToolEffect(
-                name: route.payload.components(separatedBy: "\u{1}").last ?? route.payload)
+                name: tool,
+                readOnlyHint: hints.readOnlyHint,
+                destructiveHint: hints.destructiveHint)
         // A skill steers the model and the model route answers; neither runs anything itself.
         case "skill", "model": return .none
         default: return .reversible  // computerUse, and any kind added later

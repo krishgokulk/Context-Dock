@@ -184,5 +184,14 @@ struct ToolEffectTests {
         #expect(effect("r-skill") == .none)
         #expect(effect("r-cu") == .reversible)
         #expect(effect("not-offered") == .reversible)
+        #expect(ToolEffectTable.effect(toolName: "app_chat_history", arguments: [:]) == .none)
+
+        let annotatedLookups = ToolEffectTable.Lookups(
+            route: { $0 == "r-mcp-annotated" ? ("mcpTool", "safari\u{1}read_page") : nil },
+            mcpAnnotations: { $0 == "read_page" ? (readOnlyHint: false, destructiveHint: true) : (nil, nil) })
+        #expect(
+            ToolEffectTable.effect(
+                toolName: "run_route", arguments: ["route_id": "r-mcp-annotated"],
+                lookups: annotatedLookups) == .irreversible)
     }
 }

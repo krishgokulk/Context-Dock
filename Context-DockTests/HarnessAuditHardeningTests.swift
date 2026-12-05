@@ -5,6 +5,9 @@
 
 import Foundation
 import Testing
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 @testable import Context_Dock
 
@@ -391,4 +394,80 @@ struct HarnessAuditHardeningTests {
             query: "weekly updates", scope: .app(bundleId: "com.apple.notes"))
         #expect(block.contains("Draft weekly updates in 3 bullets"))
     }
+
+    // MARK: - Goldfish blockers: app_chat_history on read turns & on-device write/unattended gates
+
+    @Test func appChatHistoryIsNotRefusedOnReadOnlyTurn() async {
+        await TurnEffect.$current.withValue(.read) {
+            let result = await GeneralChatCapabilityHub.shared.execute(
+                #"{"capability":"app.chatHistory.read","query":"what did we discuss?"}"#,
+                scope: .general)
+            #expect(result.output != AgentToolRegistry.questionTurnRefusal)
+            #expect(result.output != AgentToolRegistry.surfaceReadsOnlyRefusal)
+        }
+    }
+
+    #if canImport(FoundationModels)
+    @Test func onDeviceWriteToolsRefuseReadOnlyTurnsAndUnattendedRuns() async throws {
+        guard #available(macOS 26.0, *) else { return }
+
+        let registry = AgentToolRegistry.shared
+        let readTurn = registry.beginTurn(
+            userText: ["what is running?"],
+            query: "what is running?",
+            effect: .read)
+        defer { registry.endTurn(readTurn) }
+        let readGate = OnDeviceTurnGate(turn: readTurn)
+
+        let shellTool = ShellCommandTool(gate: readGate)
+        let shellReadOut = try await shellTool.call(
+            arguments: .init(command: "touch /tmp/dorax-nonexistent"))
+        #expect(shellReadOut.contains(AgentToolRegistry.questionTurnRefusal))
+
+        let spawnTool = SpawnWorkerTool(gate: readGate)
+        var spawnArgs = SpawnWorkerTool.Arguments()
+        spawnArgs.command = "sleep 1"
+        spawnArgs.purpose = "test"
+        let spawnReadOut = try await spawnTool.call(arguments: spawnArgs)
+        #expect(spawnReadOut.contains(AgentToolRegistry.questionTurnRefusal))
+
+        let keysTool = SendKeysTool(gate: readGate)
+        var keysArgs = SendKeysTool.Arguments()
+        keysArgs.keys = "q"
+        let keysReadOut = try await keysTool.call(arguments: keysArgs)
+        #expect(keysReadOut.contains(AgentToolRegistry.questionTurnRefusal))
+
+        let composeTool = ComposeMessageTool(gate: readGate)
+        var composeArgs = ComposeMessageTool.Arguments()
+        composeArgs.recipient = "Alex"
+        composeArgs.body = "Hi"
+        let composeReadOut = try await composeTool.call(arguments: composeArgs)
+        #expect(composeReadOut.contains(AgentToolRegistry.questionTurnRefusal))
+
+        let (outputs, requested) = await AICapabilityApprovalCenter.withUnattendedRun {
+            let writeTurn = registry.beginTurn(
+                userText: ["run background task"],
+                query: "run background task",
+                effect: .write)
+            defer { registry.endTurn(writeTurn) }
+            let writeGate = OnDeviceTurnGate(turn: writeTurn)
+
+            let unattendedSpawn = SpawnWorkerTool(gate: writeGate)
+            let unattendedKeys = SendKeysTool(gate: writeGate)
+            let unattendedCompose = ComposeMessageTool(gate: writeGate)
+
+            let sOut = try? await unattendedSpawn.call(arguments: spawnArgs)
+            let kOut = try? await unattendedKeys.call(arguments: keysArgs)
+            let cOut = try? await unattendedCompose.call(arguments: composeArgs)
+            return (sOut ?? "", kOut ?? "", cOut ?? "")
+        }
+
+        #expect(outputs.0.contains("Did not start"))
+        #expect(outputs.1.contains("Did not send"))
+        #expect(outputs.2.contains("No message was started"))
+        #expect(requested.contains { $0.hasPrefix("command:sleep 1") })
+        #expect(requested.contains { $0.hasPrefix("command:send_keys:") })
+        #expect(requested.contains("ondevice:compose_message"))
+    }
+    #endif
 }

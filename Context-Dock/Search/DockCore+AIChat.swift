@@ -5756,7 +5756,7 @@ extension DockCore {
                     return await recoveredFromProtocolOnly(finalResponse, query: query)
                 }
 
-                let fallbackTurnEffect = await MainActor.run { TurnEffect.decideFromUserText(query) }
+                let fallbackTurnEffect = await MainActor.run { TurnEffect.decide(query) }
                 return try await TurnEffect.$current.withValue(fallbackTurnEffect) {
                 var loopHistory = history
                 var loopQuery = query

@@ -40,7 +40,9 @@ struct OnDeviceTurnGate: Sendable {
             userText: TurnUserText.current ?? [message],
             promptBlocks: [systemPrompt, message],
             startsPrivate: OutboundGate.isPrivateDataApp(bundleID: bundleId),
-            startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: bundleId)))
+            startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: bundleId),
+            query: message,
+            surfaceReadsOnly: TurnToolBudget.current?.surfaceReadsOnly ?? false))
     }
 
     func end(registry: AgentToolRegistry = .shared) { registry.endTurn(turn) }
@@ -225,6 +227,16 @@ struct ShellCommandTool: Tool {
     private let allowedExecutable: String?
     private let gate: OnDeviceTurnGate?
 
+    init(
+        recorder: OnDeviceToolRunRecorder? = nil,
+        allowedExecutable: String? = nil,
+        gate: OnDeviceTurnGate? = nil
+    ) {
+        self.recorder = recorder
+        self.allowedExecutable = allowedExecutable
+        self.gate = gate
+    }
+
     fileprivate init(
         axContext: AXContext,
         recorder: OnDeviceToolRunRecorder? = nil,
@@ -249,6 +261,11 @@ struct ShellCommandTool: Tool {
             !Self.isCommand(command, forExecutable: allowedExecutable)
         {
             return "❌ This scope may only run \(allowedExecutable) commands. Do not substitute another CLI."
+        }
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(toolName: "run_command", arguments: ["command": command])
+        }) {
+            return "❌ Did not run: \(refusal)"
         }
         if let held = await gate?.check(toolName: "run_command", arguments: ["command": command]) {
             return "❌ Did not run: \(held)"
@@ -357,13 +374,24 @@ struct SpawnWorkerTool: Tool {
             return "❌ This scope may only run \(allowedExecutable) commands. Do not substitute another CLI."
         }
 
+        let purpose = arguments.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedPurpose = purpose.isEmpty ? "On-device AI worker" : purpose
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(
+                toolName: "spawn_worker",
+                arguments: ["command": command, "purpose": resolvedPurpose])
+        }) {
+            return "❌ Did not start: \(refusal)"
+        }
         if let held = await gate?.check(toolName: "spawn_worker", arguments: ["command": command]) {
             return "❌ Did not start: \(held)"
         }
-        let purpose = arguments.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (approved, denialReason) = await TerminalAIBridge.shared.authorizeBackgroundCommand(
+            command, purpose: resolvedPurpose)
+        guard approved else { return "❌ Did not start: \(denialReason)" }
         let workerID = await TerminalCommandExecutor.shared.spawnWorker(
             command: command,
-            purpose: purpose.isEmpty ? "On-device AI worker" : purpose
+            purpose: resolvedPurpose
         )
         return "✅ Worker started: \(workerID)"
     }
@@ -402,9 +430,20 @@ struct SendKeysTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         let keys = arguments.keys
         guard !keys.isEmpty else { return "❌ No keys provided." }
+        if keys.contains(where: { "⌘⌥⌃⇧".contains($0) }) {
+            return "❌ Did not send: send_keys types into the terminal panel, where modifier keys do not exist."
+        }
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(toolName: "send_keys", arguments: ["keys": keys])
+        }) {
+            return "❌ Did not send: \(refusal)"
+        }
         if let held = await gate?.check(toolName: "send_keys", arguments: ["keys": keys]) {
             return "❌ Did not send: \(held)"
         }
+        let (approved, denialReason) = await TerminalAIBridge.shared.authorizeSendKeys(
+            keys, purpose: "On-device AI keystrokes")
+        guard approved else { return "❌ Did not send: \(denialReason)" }
         return await TerminalCommandExecutor.shared.sendKeys(keys)
     }
 }
@@ -1084,10 +1123,22 @@ struct ComposeMessageTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(
+                toolName: "compose_message", arguments: ["recipient": arguments.recipient])
+        }) {
+            return "❌ No message was started: \(refusal)"
+        }
         if let held = await gate?.check(
             toolName: "compose_message", arguments: ["recipient": arguments.recipient])
         {
             return "❌ No message was started: \(held)"
+        }
+        if await MainActor.run(body: { AICapabilityApprovalCenter.refusesEveryApprovalUnattended }) {
+            await MainActor.run {
+                AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:compose_message")
+            }
+            return "❌ No message was started: Unattended runs cannot approve changes."
         }
         return await MessagesAutomation.composeMessage(
             to: arguments.recipient, body: arguments.body)
@@ -1185,6 +1236,11 @@ struct CLIAdapterTool: Tool {
         let verbClass = CLIVerbClassifier.classify(
             args, learnedPaths: learnedPaths, binary: cliCommand)
         if !args.isEmpty, verbClass.requiresApproval {
+            if let refusal = await MainActor.run(body: {
+                gate?.writeRefusal(toolName: "run_command", arguments: ["command": fullCommand])
+            }) {
+                return "❌ \(cliCommand) did not run: \(refusal)"
+            }
             guard await askRunApproval(fullCommand: fullCommand, verbClass: verbClass) else {
                 let kind = verbClass == .outbound ? "send" : "write"
                 return "❌ \(cliCommand) did not run: the \(kind) was not approved."

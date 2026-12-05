@@ -535,9 +535,9 @@ final class AppAdapterManager: ObservableObject {
 
     /// Click a verified app menu item by its menu path — the route the scoped/general AI
     /// chat uses to actually DO things (Minimize, New Tab, Export…) instead of narrating.
-    /// Safe items run immediately; destructive-sounding paths (Close, Quit, Delete…) prompt
-    /// once, and approving one remembers it ("allow always") so it runs unattended next time.
-    /// Ask before a destructive menu command, once, and remember the answer.
+    /// Safe items run immediately; destructive-sounding paths (Close, Quit, Delete…) require
+    /// per-action owner approval on every call (never auto-approved as "allow always") and are
+    /// refused during unattended runs.
     ///
     /// This lived inside `runMenuPath`, which meant it was consent belonging to one way of
     /// clicking a menu rather than to menu clicks. Anything that reached a menu item by
