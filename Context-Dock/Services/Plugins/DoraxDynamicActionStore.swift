@@ -66,6 +66,10 @@ final class DoraxDynamicActionStore: ObservableObject {
 
     @Published private(set) var actionsByPack: [String: [DoraxDynamicAction]] = [:]
     @Published private(set) var fetchedAtByPack: [String: Date] = [:]
+    /// Per-action user visibility overrides (`"<packID>::<actionID>" -> visibility`).
+    @Published private(set) var visibilityOverrides: [String: DoraxDynamicActionVisibility] = [:]
+    /// Actions explicitly hidden by the user from Settings (`"<packID>::<actionID>"`).
+    @Published private(set) var hiddenActionKeys: Set<String> = []
 
     private var inFlightPackIDs: Set<String> = []
     private let runner = PluginScriptRunner()
@@ -82,7 +86,63 @@ final class DoraxDynamicActionStore: ObservableObject {
         self.persistToDisk = persistToDisk
         if persistToDisk {
             loadPersistedCatalogs()
+            loadUserOverrides()
         }
+    }
+
+    // MARK: - User Visibility & Hide Overrides (Settings ▸ Apps & Integrations)
+
+    static func overrideKey(packID: String, actionID: String) -> String {
+        "\(packID)::\(actionID)"
+    }
+
+    func effectiveVisibility(for action: DoraxDynamicAction, packID: String) -> DoraxDynamicActionVisibility {
+        visibilityOverrides[Self.overrideKey(packID: packID, actionID: action.id)] ?? action.visibility
+    }
+
+    func isHidden(actionID: String, packID: String) -> Bool {
+        hiddenActionKeys.contains(Self.overrideKey(packID: packID, actionID: actionID))
+    }
+
+    func setVisibilityOverride(
+        _ visibility: DoraxDynamicActionVisibility?,
+        for actionID: String,
+        packID: String
+    ) {
+        let key = Self.overrideKey(packID: packID, actionID: actionID)
+        if let visibility {
+            visibilityOverrides[key] = visibility
+            hiddenActionKeys.remove(key)
+        } else {
+            visibilityOverrides.removeValue(forKey: key)
+        }
+        if persistToDisk { saveUserOverrides() }
+    }
+
+    func setActionHidden(_ hidden: Bool, for actionID: String, packID: String) {
+        let key = Self.overrideKey(packID: packID, actionID: actionID)
+        if hidden {
+            hiddenActionKeys.insert(key)
+        } else {
+            hiddenActionKeys.remove(key)
+        }
+        if persistToDisk { saveUserOverrides() }
+    }
+
+    /// All dynamic actions discovered for packs targeting `bundleID` (used by Settings ▸ Apps & Integrations).
+    func actions(
+        forBundleID bundleID: String,
+        packs: [DoraxPackV2]? = nil
+    ) -> [(pack: DoraxPackV2, action: DoraxDynamicAction)] {
+        guard !bundleID.isEmpty else { return [] }
+        let sourcePacks = packs ?? DoraxPackV3Registry.shared.packs
+        var out: [(pack: DoraxPackV2, action: DoraxDynamicAction)] = []
+        for pack in sourcePacks where pack.metadata.effectiveScope.matchesBundleID(bundleID) {
+            for action in actionsByPack[pack.id] ?? [] {
+                out.append((pack: pack, action: action))
+            }
+        }
+        return out
     }
 
     // MARK: - Test / Preview Seams
@@ -282,8 +342,10 @@ final class DoraxDynamicActionStore: ObservableObject {
                 : GlobalResultSection.commands
 
             for action in actions {
+                guard !isHidden(actionID: action.id, packID: pack.id) else { continue }
+                let visibility = effectiveVisibility(for: action, packID: pack.id)
                 // Visibility gate
-                switch action.visibility {
+                switch visibility {
                 case .global:
                     break
                 case .contextual:
@@ -299,11 +361,12 @@ final class DoraxDynamicActionStore: ObservableObject {
                 let score: Int
                 if q.isEmpty {
                     // Empty query in frontmost scope: show top global & contextual actions cleanly.
-                    guard isFrontmostPack, action.visibility != .paletteOnly else { continue }
-                    score = (action.visibility == .global ? 400 : 250) + (action.enabled ? 50 : -200)
+                    guard isFrontmostPack, visibility != .paletteOnly else { continue }
+                    score = (visibility == .global ? 400 : 250) + (action.enabled ? 50 : -200)
                 } else {
                     let matchScore = Self.scoreAction(
                         action,
+                        effectiveVisibility: visibility,
                         pack: pack,
                         rawQuery: q,
                         effectiveQuery: effectiveQuery,
@@ -312,7 +375,7 @@ final class DoraxDynamicActionStore: ObservableObject {
                     guard matchScore > 0 else { continue }
                     var total = matchScore
                     if isFrontmostPack { total += 120 }
-                    if action.visibility == .global { total += 40 }
+                    if visibility == .global { total += 40 }
                     if !action.enabled { total -= 250 }
                     score = total
                 }
@@ -338,6 +401,7 @@ final class DoraxDynamicActionStore: ObservableObject {
 
     private nonisolated static func scoreAction(
         _ action: DoraxDynamicAction,
+        effectiveVisibility: DoraxDynamicActionVisibility,
         pack: DoraxPackV2,
         rawQuery: String,
         effectiveQuery: String,
@@ -352,7 +416,7 @@ final class DoraxDynamicActionStore: ObservableObject {
 
         // User typed only the app/pack name (e.g. "rex") → surface top global/contextual items
         if queryNamesPack && effectiveQuery.isEmpty {
-            return action.visibility == .global ? 320 : 180
+            return effectiveVisibility == .global ? 320 : 180
         }
 
         if title == search || title == rawQuery { return 1000 }
@@ -603,12 +667,38 @@ final class DoraxDynamicActionStore: ObservableObject {
             at: cacheDirectory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
         else { return }
         let decoder = JSONDecoder()
-        for url in files where url.pathExtension == "json" {
+        for url in files where url.pathExtension == "json" && url.lastPathComponent != "_overrides.json" {
             guard let data = try? Data(contentsOf: url),
                   let persisted = try? decoder.decode(PersistedDynamicActionCatalog.self, from: data)
             else { continue }
             actionsByPack[persisted.packID] = persisted.actions
             fetchedAtByPack[persisted.packID] = persisted.fetchedAt
+        }
+    }
+
+    private struct PersistedUserOverrides: Codable {
+        var visibility: [String: DoraxDynamicActionVisibility]
+        var hidden: [String]
+    }
+
+    private func loadUserOverrides() {
+        let fileURL = cacheDirectory.appendingPathComponent("_overrides.json")
+        guard let data = try? Data(contentsOf: fileURL),
+              let saved = try? JSONDecoder().decode(PersistedUserOverrides.self, from: data)
+        else { return }
+        visibilityOverrides = saved.visibility
+        hiddenActionKeys = Set(saved.hidden)
+    }
+
+    private func saveUserOverrides() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let fileURL = cacheDirectory.appendingPathComponent("_overrides.json")
+        let payload = PersistedUserOverrides(
+            visibility: visibilityOverrides,
+            hidden: Array(hiddenActionKeys).sorted())
+        if let data = try? JSONEncoder().encode(payload) {
+            try? data.write(to: fileURL, options: .atomic)
         }
     }
 

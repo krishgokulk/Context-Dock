@@ -15,6 +15,8 @@ struct AppIntegrationCapabilitiesView: View {
     @ObservedObject private var solvedSkillStore = SolvedSkillStore.shared
     @ObservedObject private var packageManager = TerminalPackageManager.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
+    @ObservedObject private var packRegistry = DoraxPackV3Registry.shared
+    @ObservedObject private var dynamicActionStore = DoraxDynamicActionStore.shared
 
     @State private var editingSkill: AdapterSkill?
     @State private var showLiveMenus = false
@@ -26,7 +28,9 @@ struct AppIntegrationCapabilitiesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 statusAndHealthHeader
+                AppIntegrationPacksSection(bundleID: summary.bundleID, appName: summary.appName)
                 capabilitiesSection
+                AppIntegrationLiveActionsSection(bundleID: summary.bundleID, appName: summary.appName)
                 discoveredCLIsSection
                 liveMenuSection
                 skillsSection
@@ -34,6 +38,9 @@ struct AppIntegrationCapabilitiesView: View {
             }
             .frame(maxWidth: 760, alignment: .leading)
             .padding(20)
+        }
+        .onAppear {
+            dynamicActionStore.refreshIfStale(forBundleID: summary.bundleID)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(item: $editingSkill) { skill in
@@ -438,20 +445,30 @@ struct AppIntegrationCapabilitiesView: View {
             query: "",
             maxResults: 40)
             .filter { $0.isLeaf && !$0.path.isEmpty }
+        let shadowed = dynamicActionStore.shadowedMenuPaths(
+            for: summary.bundleID, packs: packRegistry.packs)
+        let packPreconditions = packRegistry.packs
+            .filter { $0.metadata.effectiveScope.matchesBundleID(summary.bundleID) }
+            .flatMap { $0.metadata.menuPreconditions ?? [] }
+        let upgradedCount = leaves.filter { item in
+            Self.isMenuShadowed(item, by: shadowed)
+        }.count
 
         if !leaves.isEmpty {
             DisclosureGroup(
                 isExpanded: $showLiveMenus,
                 content: {
                     VStack(spacing: 0) {
-                        ForEach(Array(leaves.prefix(20).enumerated()), id: \.offset) { index, item in
+                        ForEach(Array(leaves.prefix(25).enumerated()), id: \.offset) { index, item in
                             if index > 0 { Divider() }
                             let pathText = item.path.joined(separator: " ▸ ")
                             let isWrite = Self.looksMutating(item.title)
+                            let isUpgraded = Self.isMenuShadowed(item, by: shadowed)
+                            let preconditionHint = Self.preconditionHint(for: item, rules: packPreconditions)
                             HStack(spacing: 8) {
-                                Image(systemName: "filemenu.and.selection")
+                                Image(systemName: isUpgraded ? "bolt.horizontal.fill" : "filemenu.and.selection")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(isUpgraded ? .indigo : .secondary)
                                     .frame(width: 18)
                                 Text(item.title)
                                     .font(.system(size: 11.5, weight: .medium))
@@ -460,6 +477,22 @@ struct AppIntegrationCapabilitiesView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                 Spacer()
+                                if isUpgraded {
+                                    Text("Via CLI")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.indigo)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Color.indigo.opacity(0.14), in: Capsule())
+                                        .help("Upgraded by \(summary.appName)'s headless pack — runs via CLI instead of clicking the AX menu tree")
+                                } else if let hint = preconditionHint {
+                                    Text(hint)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                                }
                                 Text(isWrite ? "Write" : "Read")
                                     .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundStyle(isWrite ? .orange : .green)
@@ -485,12 +518,46 @@ struct AppIntegrationCapabilitiesView: View {
                             .foregroundStyle(.secondary)
                         Text("Live Menu Commands · \(leaves.count)")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("Discovered automatically from \(summary.appName)'s menu bar")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                        if upgradedCount > 0 {
+                            Text("\(upgradedCount) upgraded to headless CLI · \(leaves.count - upgradedCount) menu-only")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Discovered automatically from \(summary.appName)'s menu bar")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 })
         }
+    }
+
+    private static func isMenuShadowed(_ item: AXMenuItem, by shadowed: Set<String>) -> Bool {
+        guard !shadowed.isEmpty else { return false }
+        let full = DoraxDynamicActionStore.normalizeMenuPath(item.path.joined(separator: " > "))
+        if shadowed.contains(full) { return true }
+        if item.path.count >= 2 {
+            let tail2 = DoraxDynamicActionStore.normalizeMenuPath(item.path.suffix(2).joined(separator: " > "))
+            if shadowed.contains(tail2) { return true }
+        }
+        return false
+    }
+
+    private static func preconditionHint(
+        for item: AXMenuItem,
+        rules: [DoraxMenuPrecondition]
+    ) -> String? {
+        let title = item.title.replacingOccurrences(of: "…", with: "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for rule in rules {
+            let needle = rule.menuMatch.replacingOccurrences(of: "…", with: "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !needle.isEmpty, title == needle || title.contains(needle) {
+                return rule.reason
+            }
+        }
+        if ["copy", "cut", "delete", "look up"].contains(title) {
+            return "Needs selection"
+        }
+        return nil
     }
 
     // MARK: - Skills

@@ -403,4 +403,45 @@ struct RexDynamicActionsAndSmartMenusTests {
         let setting = try #require(parsed.first { $0.id == "rex.client.client.settings.theme" })
         #expect(setting.visibility == .paletteOnly)
     }
+
+    @Test("Per-action visibility overrides promote contextual commands to Global and hiding removes them")
+    @MainActor
+    func visibilityOverrideAndHiding() {
+        let store = DoraxDynamicActionStore(persistToDisk: false)
+        let pack = makeRexPack()
+        let splitRight = DoraxDynamicAction(
+            id: "rex.client.pane.split.right",
+            title: "Split Pane Right",
+            category: "Pane",
+            keywords: ["split", "right"],
+            visibility: .contextual,
+            enabled: true,
+            runArgv: ["rex", "do", "pane.split.right"])
+        store.setActions([splitRight], forPackID: pack.id)
+
+        // Initially contextual: does NOT match bare "split" when Safari is frontmost
+        #expect(store.matchingActions(
+            query: "split", frontmostBundleID: "com.apple.Safari",
+            isGlobalContext: true, packs: [pack]).isEmpty)
+
+        // Promote to Global from Settings -> now appears in bare Global Context!
+        store.setVisibilityOverride(.global, for: splitRight.id, packID: pack.id)
+        #expect(store.effectiveVisibility(for: splitRight, packID: pack.id) == .global)
+        let promoted = store.matchingActions(
+            query: "split", frontmostBundleID: "com.apple.Safari",
+            isGlobalContext: true, packs: [pack])
+        #expect(promoted.map(\.action.id) == [splitRight.id])
+
+        // Per-bundle Settings inspector lookup sees the action
+        #expect(store.actions(forBundleID: "com.superlogical.rex", packs: [pack]).count == 1)
+
+        // Hide action -> suppressed from both Global Context and App Scope
+        store.setActionHidden(true, for: splitRight.id, packID: pack.id)
+        #expect(store.matchingActions(
+            query: "split", frontmostBundleID: "com.superlogical.rex",
+            isGlobalContext: false, packs: [pack]).isEmpty)
+        #expect(store.matchingActions(
+            query: "split", frontmostBundleID: "com.apple.Safari",
+            isGlobalContext: true, packs: [pack]).isEmpty)
+    }
 }
