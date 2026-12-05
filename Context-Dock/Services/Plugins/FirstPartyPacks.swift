@@ -57,7 +57,7 @@ enum FirstPartyPacks {
 
     /// The expected first-party pack IDs, for validation.
     static let expectedPackIDs: Set<String> = [
-        "finder", "safari", "mail", "iina", "antigravity"
+        "finder", "safari", "mail", "iina", "antigravity", "rex"
     ]
 
     // MARK: - Private

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ops",
+    "name": "Ops (Read-Only)",
+    "description": "Inspect Rex sessions, hosts, actions, and terminal output without running commands.",
+    "system_prompt_append": "Stay strictly read-only: use rex ls --json, rex hosts list --json, rex actions --json, and rex capture only.",
+    "is_default": true
+  },
+  {
+    "id": "runner",
+    "name": "Runner",
+    "description": "Create sessions, split panes, and run commands in Rex with explicit approval.",
+    "system_prompt_append": "You may propose rex new, rex run, rex split, and rex do actions; always ask approval before sending commands to a terminal.",
+    "is_default": false
+  }
+]

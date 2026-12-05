@@ -95,6 +95,27 @@ enum FrontmostMenuMatcher {
         return deduped
     }
 
+    /// Drops raw AX menu items that are upgraded/shadow-replaced by a native headless `.doraxpack`
+    /// action (e.g. Rex's `rex do pane.split.right` replacing `Pane > Split Pane Right`) so the
+    /// launcher never shows duplicate rows or clicks UI when a faster Data Lane path exists.
+    static func excludingShadowedPaths(
+        _ items: [AXMenuItem],
+        shadowedPaths: Set<String>
+    ) -> [AXMenuItem] {
+        guard !shadowedPaths.isEmpty else { return items }
+        let normalizedShadow = Set(shadowedPaths.map(DoraxDynamicActionStore.normalizeMenuPath))
+        return items.filter { item in
+            let full = DoraxDynamicActionStore.normalizeMenuPath(item.path.joined(separator: " > "))
+            if normalizedShadow.contains(full) { return false }
+            // Also match trailing 2-segment path (e.g. "File > New Tab") when root app name is prefixed.
+            if item.path.count >= 2 {
+                let tail2 = DoraxDynamicActionStore.normalizeMenuPath(item.path.suffix(2).joined(separator: " > "))
+                if normalizedShadow.contains(tail2) { return false }
+            }
+            return true
+        }
+    }
+
     // MARK: - Policy
 
     /// Is this row worth showing at all — enabled, or reachable another way?
