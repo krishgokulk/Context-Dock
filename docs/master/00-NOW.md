@@ -10,7 +10,9 @@
 
 ## In progress
 
-- **Settings interiors, Creator parity and hand-check completion:** draft PR #530 (`codex/finish-agent-hand-check`), following merged #522. Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable record identities, save errors, responsive interiors and safe live-check tooling. Latest combined tests and signed UI checks are pending. Local development profiles expired 2026-12-05; renew them in Xcode before the canonical signed launch. Owner authorized completion and merge of this work, explicitly excluding the ongoing **Antigravity Subscription App Capabilities** task. Privacy/FDA/browser work is already incorporated in #522 and must not be reapplied.
+Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
+
+- **Settings interiors, Creator parity and hand-check completion:** draft PR #530 (`codex/finish-agent-hand-check`), following merged #522. Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable record identities, save errors, responsive interiors and safe live-check tooling. Full CI and 47 affected local regression tests passed; independent review has no remaining blockers. Renewed profiles allowed the canonical signed launch. All eight Settings pages were inspected in dark mode, with representative light-mode checks; Creator draft handoff and discard confirmation were verified in both hosts. The full local gate passed: `./scripts/check.sh --full`, 4,056 tests passed, zero failed or skipped. Screenshot publication awaits specific approval. Owner authorized completion and merge of this work, explicitly excluding the ongoing **Antigravity Subscription App Capabilities** task. Privacy/FDA/browser work is already incorporated in #522 and is preserved in an archived dirty worktree; it must not be reapplied.
 
 ## Queued (next)
 
