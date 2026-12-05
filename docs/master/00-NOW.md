@@ -10,16 +10,26 @@
 
 ## In progress
 
-- **Settings redesign and Creator parity:** draft PR #522 (`codex/settings-redesign`). See the [sidebar and Connections design](../superpowers/specs/2026-12-03-settings-redesign.md) and the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md). The first interior changes and guided Studio host are implemented. Debug check passed. Remaining interior work, Creator save parity and owner hand checks are open.
+- None (`#504`–`#509` and `PR #522` Settings redesign merged into `general-chat-agent`; harness audit & hardening branch `claude/harness-audit-hardening` ready for PR review/merge).
 
 ## Queued (next)
 
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
-- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → **#504** (`ready`, read-only decided per turn and refused in `dispatch`) → **#506** (`ready`, whole-word classifiers) → #507 (enforce existing budget wall-clock + 200k-token cap) → #509 (Pet memory Settings list). Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
-- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) done; #36 B3 Developer ID deferred to next month; remaining B-items: **#40 B7 Accessibility** → **#38 B5 Receipts & history** → **#39 B6 Feedback** → **#41 B8 Crash reporting**.
+- **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PR #527) — all merged; **2026-12-04 Harness Audit & Hardening** (`claude/harness-audit-hardening`, [HARNESS_AUDIT_2026-12-04.md](../architecture/HARNESS_AUDIT_2026-12-04.md)) complete and ready for review/merge. Follow-ups `M2` (remaining singletons) and `L2` (`TurnDriver` over `runToolLoop`) deferred post-1.0.
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510/#522), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) done; #36 B3 Developer ID deferred to next month; remaining B-items: **#40 B7 Accessibility** → **#38 B5 Receipts & history** → **#39 B6 Feedback** → **#41 B8 Crash reporting**.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
+
+**2026-12-04 Harness Audit & Hardening (`claude/harness-audit-hardening`, `99a7be6a`, ready for PR against `general-chat-agent`):**
+- Full remediation of all C1–C5, H1–H12, M1, M3–M10, and L1 findings plus zero-context Goldfish review blockers: restored `suppliedTurnID` on `DoraXMCPServer.callToolUnbudgeted` (unblocking HEAD compilation); gated `spawn_worker`/`send_keys` (including `OnDeviceToolBridge` + `CLIAdapterTool` + `ComposeMessageTool`); enforced `UnattendedRun`, `PrivateContextPolicy`, and `OutboundGate` across external MCP & all approval centers; hardened `GeneralChatCapabilityHub`, `AppScopedChatService`, `ClaudeCodeCLIService`, `CodexCLIService`, `AntigravityCLIService`, and streamed OpenAI `usage` tokens; added `app_chat_history` to `ToolEffectTable.readTools`; tightened shell/MCP acronym+annotation/whole-word classifiers & Pet memory `deleteFact`/ID stability; enforced `TurnDriverReplayTests` (`19` cases) and added `HarnessAuditHardeningTests` (`14` cases). Report: [docs/architecture/HARNESS_AUDIT_2026-12-04.md](../architecture/HARNESS_AUDIT_2026-12-04.md).
+
+**Reconciled merges on `general-chat-agent` (`#504`, `#506`, `#507`, `#509`, `#35` redesign):**
+- **Task #507 (PR #526, `a304f9d8`):** Enforce `TaskRunStore.Budget` wall-clock, 200k-token cap, and CLI watchdog.
+- **Task #509 (PR #527, `01ac28fb`):** Add Pet memory Settings list and workspace fact methods.
+- **Task #35 follow-up (PR #522, `0df131e8`):** Settings redesign and Creator parity.
+- **Task #506 (PR #525, `f2650d9c`):** One word-splitter (`DataLane.words`) for single-word intent checks + `route_source` in trace.
+- **Task #504 (PR #523, `57f6bf4e`):** One read-only gate enforced by the executor across all paths.
 
 **feat(ai,settings): Antigravity Subscription provider via `agy` CLI (PR #521, 2026-12-02):**
 - Added `AIProvider.antigravitySubscription` (`AntigravityCLIService.swift`) running Google Antigravity's `agy` CLI directly on the user's Antigravity subscription (no API key or proxy), using an isolated `0o700` temp directory, stripped API/host env, `--sandbox --disable-slash-commands --output-format stream-json --print=<prompt>`, and live `agy models` discovery.
