@@ -1,8 +1,12 @@
 # Settings interiors and extension creator parity
 
-Status: implementation started on the Settings branch. The full verification checklist below remains open. Preserve the eight-section sidebar and app-scoped Connections delivered in draft PR #522. This is the next design pass on the content and workflows, subject to the existing work order.
+Status: completion under verification in draft PR #530. The sidebar, Connections and initial Studio host shipped in merged PR #522. Keep the eight-section sidebar and existing preference keys; the checklist below remains the acceptance contract.
 
 ## Implementation status
+
+Follow-up #530 shares generated payloads and the manifest model across both Creator hosts, coordinates saves, keeps command/selection IDs, surfaces persistence errors, refuses incomplete mode fallthrough, and guards replacement during asynchronous work. It reuses canonical command execution and migrates Notch pins on rename. Settings work addresses narrow integration detail, source/action navigation, displayed-key shortcut search, named Advanced sections, launcher preview and targeted maintenance confirmation/results. Safe hand-check tooling uses General Chat by default and captures the exact app-reported Corner window.
+
+Verification: independent code review found no remaining blockers in the reviewed save/handoff paths. Latest combined offline tests are running; fresh signed UI checks remain open because development profiles expired 2026-12-05. Earlier six-case tooling state checks and tooling-only CI passed; those do not establish full Creator parity or the redesigned interiors' final visual quality.
 
 First slice on draft PR #522: General uses one Launch at Login row; version information remains in About and Updates. Standard Settings headers align to the content rail. AI Providers opens details without changing the active provider and exposes a separate Set as Default action. The full window's Creator now hosts the guided Studio used by the Corner, with an Advanced Manifest Editor entry point for compatibility.
 
