@@ -353,6 +353,16 @@ nonisolated final class TurnRecorder: Sendable {
         }
     }
 
+    /// The stop reason recorded for this turn, if any.
+    var lastStopReason: String? {
+        state.withLock { $0.stopReason }
+    }
+
+    var isBudgetStop: Bool {
+        guard let reason = lastStopReason else { return false }
+        return reason == "wall_clock" || reason == "token_limit"
+    }
+
     /// Records why the turn's tool loop stopped early (e.g. "no_progress", "step_limit", "refusal", "wall_clock", "token_limit").
     func noteStopReason(_ reason: String) {
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)

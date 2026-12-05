@@ -129,14 +129,19 @@ enum AntigravityCLIService {
     nonisolated static func subscriptionArguments(
         prompt: String,
         model: String?,
-        timeoutSeconds: Int = 120
+        timeoutSeconds: Int = 120,
+        readOnly: Bool = false
     ) -> [String] {
+        let clampedTimeout = timeoutSeconds <= 0 ? 0 : max(1, timeoutSeconds)
         var args = [
             "--output-format", "stream-json",
             "--disable-slash-commands",
             "--sandbox",
-            "--print-timeout", "\(max(1, timeoutSeconds))s",
+            "--print-timeout", "\(clampedTimeout)s",
         ]
+        if readOnly {
+            args += ["--mode", "plan"]
+        }
         if let model, !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             args += ["--model", model.trimmingCharacters(in: .whitespacesAndNewlines)]
         }
@@ -299,10 +304,14 @@ enum AntigravityCLIService {
         history: [ChatMessage] = [],
         model: String? = nil,
         timeout: TimeInterval? = nil,
+        refusesChanges: Bool = false,
         onProgress: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
         guard let binary = binaryPath() else { throw Failure.notInstalled }
         let effectiveTimeout = timeout ?? TimeInterval(AppSettings.shared.turnWallClockLimitSeconds)
+        let isReadOnly = refusesChanges
+            || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+            || TurnEffect.decideForCLITurn() == .read
         return try await TurnRecorder.run(provider: AIProvider.antigravitySubscription.rawValue) {
             let runBody: () async throws -> String = {
                 let directory = try neutralDirectory()
@@ -319,7 +328,8 @@ enum AntigravityCLIService {
                 let args = subscriptionArguments(
                     prompt: fullPrompt,
                     model: model,
-                    timeoutSeconds: Int(effectiveTimeout.rounded(.up)))
+                    timeoutSeconds: 0,
+                    readOnly: isReadOnly)
 
                 do {
                     let result = try await CLIProcess.run(

@@ -196,4 +196,27 @@ struct TurnDriverReplayTests {
         #expect(outcome.refused == ["window_control"])
         #expect(outcome.ran.isEmpty)
     }
+
+    // MARK: - Substring-trap classifiers (#506 follow-up)
+
+    @Test func substringTrapsDoNotMisfireIntoDataRouterTimerOrTaskPlan() {
+        #expect(ReadOnlyDataRouter.domain(for: "academy notes") == nil)
+        #expect(ReadOnlyDataRouter.domain(for: "target email") == nil)
+        #expect(DockCore.parseOnDeviceTimerSeconds("what does alarmist mean in 5 seconds?") == nil)
+
+        let curlPlan = FrontmostAppTaskPlan.make(
+            query: "what is curl?", bundleId: "com.apple.Safari", appName: "Safari")
+        #expect(!curlPlan.allowedToolNames.contains("read_page"))
+        #expect(!curlPlan.allowedToolNames.contains("read_url"))
+    }
+
+    @Test func substringTrapQuestionRunsWithAnswerFocusAndRefusesWrites() async {
+        let outcome = await TurnDriver().run(
+            query: "what does alarmist mean in 5 seconds?",
+            rounds: [[DriverCall(name: "window_control", arguments: ["action": "minimize"])]])
+        #expect(outcome.preModelRoute == nil)
+        #expect(outcome.focusByRound == [.answer])
+        #expect(!outcome.listed.contains("window_control"))
+        #expect(outcome.refused == ["window_control"])
+    }
 }

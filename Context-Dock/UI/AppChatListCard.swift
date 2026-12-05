@@ -882,7 +882,9 @@ struct AppChatListCard: View {
     /// A command the app really has: its name, the menu it lives under, and its shortcut —
     /// the three things that say this is the app's own command and not a paraphrase of one.
     private func commandRow(_ item: AXMenuItem, isFocused: Bool) -> some View {
-        HStack(spacing: 10) {
+        let availability = model.menuAvailability(for: item)
+        let isRunnable = availability.isRunnableNow
+        return HStack(spacing: 10) {
             MenuRowIcon(item: item, bundleID: model.appBundleID)
                 .fluidIconZoom(isFocused: isFocused)
             VStack(alignment: .leading, spacing: 1) {
@@ -898,11 +900,19 @@ struct AppChatListCard: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
+            if let badge = availability.badgeText, !badge.isEmpty {
+                Text(badge)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
+            }
             if let shortcut = item.shortcutDisplay {
                 Text(shortcut)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-            } else if isFocused {
+            } else if isFocused, isRunnable {
                 // No real shortcut to show in its place, so this row — focused, about to
                 // run on Return — said nothing at all about what Return would do to it.
                 Image(systemName: "return")
@@ -913,8 +923,15 @@ struct AppChatListCard: View {
         .padding(.horizontal, 16)
         .frame(height: AppChatListMetrics.rowHeight)
         .fluidSelection(isSelected: isFocused, namespace: selectionSpace, cornerRadius: 8, paddingHorizontal: 8)
+        .opacity(isRunnable ? 1 : 0.45)
         .contentShape(Rectangle())
-        .onTapGesture { model.runMenuItem(item) }
+        .onTapGesture {
+            if isRunnable {
+                model.runMenuItem(item)
+            } else if let reason = availability.badgeText {
+                AppToast.show(reason, icon: "exclamationmark.triangle", tint: .orange)
+            }
+        }
     }
 
     /// "Code > File" — the app, then the menu the row sits in.
@@ -1374,7 +1391,11 @@ struct AppChatListCard: View {
                 } else {
                     let badgeImage: NSImage? = {
                         if !pill.sourceBundleId.isEmpty,
-                           isAppScopedCommand || pill.rankingKind == "doraxPackV3Contextual" || pill.rankingKind == "globalCommand"
+                           isAppScopedCommand
+                            || pill.rankingKind == "doraxPackV3Contextual"
+                            || pill.rankingKind == "doraxDynamicAction"
+                            || pill.rankingKind == "doraxDynamicActionContextual"
+                            || pill.rankingKind == "globalCommand"
                         {
                             return appIconImage(for: pill.sourceBundleId)
                         }
@@ -1420,6 +1441,16 @@ struct AppChatListCard: View {
                 }
             }
             Spacer(minLength: 4)
+            if let status = pill.menuStatusBadge, !status.isEmpty,
+               (!pill.isEnabled || status.hasPrefix("Needs "))
+            {
+                Text(status)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
+            }
             if isShowMore {
                 EmptyView()
             } else if isFocused {

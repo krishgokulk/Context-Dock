@@ -98,19 +98,16 @@ enum UnifiedIntentClassifier {
 
     // MARK: - Web Research Detection
 
-    private static let webSignals: [String] = [
-        " vs ", " versus ", " latest ", " news ", " price ", " weather ",
-        " stock ", " review ", " reddit ", " stackoverflow ",
+    private static let webSignals: Set<String> = [
+        "vs", "versus", "latest", "news", "price", "weather",
+        "stock", "review", "reddit", "stackoverflow",
     ]
 
     private static func isWebResearch(_ lower: String) -> Bool {
-        for signal in webSignals {
-            if lower.contains(signal) { return true }
-            let trimmed = signal.trimmingCharacters(in: .whitespaces)
-            if lower.hasPrefix(trimmed + " ") || lower.hasSuffix(" " + trimmed) { return true }
-        }
-        if lower.hasPrefix("search ") || lower.hasPrefix("google ") { return true }
-        return false
+        let words = DataLane.words(in: lower)
+        let wordSet = Set(words)
+        if !wordSet.isDisjoint(with: webSignals) { return true }
+        return words.first == "search" || words.first == "google"
     }
 
     // MARK: - Scoring Adjustments

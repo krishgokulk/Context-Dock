@@ -59,8 +59,18 @@ extension AppChatPromptModel {
         let section = GlobalResultSection.contextualActionsTitle(forApp: appName)
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        // 1. `.doraxpack` v3 frontmost App & Web-App (`domains`) contextual commands + hook suggestions.
+        // 1. `.doraxpack` v3 frontmost App & Web-App (`domains`) contextual commands + dynamic actions + hook suggestions.
         var v3ContextualAndHookItems: [AppChatRow] = []
+        DoraxDynamicActionStore.shared.refreshIfStale(forBundleID: bundleID)
+        let contextualDynamic = DoraxDynamicActionStore.shared.matchingActions(
+            query: typed,
+            frontmostBundleID: bundleID,
+            isGlobalContext: false,
+            limit: trimmed.isEmpty ? 4 : 8)
+        for bound in contextualDynamic {
+            v3ContextualAndHookItems.append(makeDynamicActionRow(bound))
+        }
+
         let activeBrowserURL = DoraxContextBridge.activeBrowserURL(for: frontApp)
         let contextualV3 = DoraxPackV3Registry.shared.contextualCommands(
             frontmostBundleID: bundleID,
@@ -194,20 +204,24 @@ extension AppChatPromptModel {
             }
         }
 
-        // Frontmost app menu commands from capability cache (or AX menu scrape)
+        // Frontmost app menu commands from capability cache (or AX menu scrape),
+        // excluding raw AX menus already upgraded by native headless pack actions.
         let cachedMenus = AppMenuCapabilityCache.shared.menuItems(for: frontApp, maxResults: 400)
-        let menuSource: [AXMenuItem]
+        let rawMenuSource: [AXMenuItem]
         if !cachedMenus.isEmpty {
-            menuSource = cachedMenus
+            rawMenuSource = cachedMenus
         } else if AXIsProcessTrusted() {
             let live = AXMenuReader.shared.liveAXMenuItems(for: frontApp.processIdentifier, maxDepth: 5)
             if !live.isEmpty {
                 AppMenuCapabilityCache.shared.store(items: live, for: frontApp)
             }
-            menuSource = live
+            rawMenuSource = live
         } else {
-            menuSource = []
+            rawMenuSource = []
         }
+        let shadowedPaths = DoraxDynamicActionStore.shared.shadowedMenuPaths(for: bundleID)
+        let menuSource = FrontmostMenuMatcher.excludingShadowedPaths(
+            rawMenuSource, shadowedPaths: shadowedPaths)
 
         let filteredMenus: [AXMenuItem] = {
             if trimmed.isEmpty {
@@ -238,7 +252,22 @@ extension AppChatPromptModel {
             }
         }()
 
-        for item in filteredMenus.prefix(6) {
+        let availabilityCtx = MenuAvailabilityContext.capture(for: frontApp)
+        let packPreconditions = packMenuPreconditions(forBundleID: bundleID)
+        let menuCandidates = Array(filteredMenus.prefix(6)).map { item -> (AXMenuItem, ActionAvailability) in
+            let liveProbe = trimmed.isEmpty
+                ? nil
+                : AXMenuReader.shared.probeMenuItemState(path: item.path, pid: frontApp.processIdentifier)?.isEnabled
+            let avail = MenuAvailabilityEvaluator.evaluate(
+                item: item,
+                context: availabilityCtx,
+                packPreconditions: packPreconditions,
+                liveProbeEnabled: liveProbe)
+            return (item, avail)
+        }
+        let orderedMenuCandidates = MenuAvailabilityEvaluator.partitionByAvailability(menuCandidates) { $0.1 }
+
+        for (item, availability) in orderedMenuCandidates {
             if items.contains(where: { $0.title.lowercased() == item.title.lowercased() }) {
                 continue
             }
@@ -259,6 +288,8 @@ extension AppChatPromptModel {
             pill.menuPath = item.path
             pill.menuItemImage = item.image
             pill.keyboardShortcutLabel = item.shortcutDisplay
+            pill.isEnabled = availability.isRunnableNow
+            pill.menuStatusBadge = availability.badgeText
             items.append(.dock(pill))
         }
 
@@ -313,6 +344,25 @@ extension AppChatPromptModel {
         )
 
         var rows: [AppChatRow] = []
+        // Background dynamic pack actions (e.g. Rex `init.lua` commands & live sessions) searchable
+        // globally even when the target app is not frontmost or closed.
+        let contextualDynIDs = Set(
+            DoraxDynamicActionStore.shared.matchingActions(
+                query: trimmed,
+                frontmostBundleID: frontBundle,
+                isGlobalContext: false,
+                limit: 8
+            ).map(\.id)
+        )
+        let globalDynamic = DoraxDynamicActionStore.shared.matchingActions(
+            query: trimmed,
+            frontmostBundleID: frontBundle,
+            isGlobalContext: true,
+            limit: 8)
+        for bound in globalDynamic where !contextualDynIDs.contains(bound.id) {
+            rows.append(makeDynamicActionRow(bound))
+        }
+
         let matches = DoraxPackV3Registry.shared.globalSearchCommands(
             query: trimmed, excludingContextualIDs: contextualIDs)
         for bound in matches.prefix(8) {
@@ -753,5 +803,102 @@ extension AppChatPromptModel {
         }
         guard let url = targetFileSubmodeURL() else { return false }
         return enterFileSubmode(url: url, kind: .preview)
+    }
+
+    // MARK: - Dynamic Pack Actions & Smart Menu Availability
+
+    func makeDynamicActionRow(_ bound: DoraxBoundDynamicAction) -> AppChatRow {
+        let appBundle = bound.pack.metadata.effectiveScope.apps.first ?? ""
+        var pill = DockPill(
+            id: "dorax-dyn-\(bound.id)",
+            name: bound.action.title,
+            icon: bound.action.icon ?? "terminal",
+            badge: bound.displaySubtitle,
+            execute: { [weak self] in self?.invokeDynamicAction(bound) }
+        )
+        pill.sourceBundleId = appBundle
+        pill.sourceAppName = bound.pack.name
+        pill.resultSection = bound.sectionTitle
+        pill.rankingKind = bound.isContextual ? "doraxDynamicActionContextual" : "doraxDynamicAction"
+        pill.isEnabled = bound.action.enabled
+        pill.menuStatusBadge = bound.statusBadge
+        pill.keyboardShortcutLabel = bound.action.shortcut
+        pill.rankingScore = Double(bound.score)
+        return .dock(pill)
+    }
+
+    func invokeDynamicAction(_ bound: DoraxBoundDynamicAction) {
+        if !bound.action.enabled {
+            AppToast.show(
+                bound.action.disabledReason ?? "Action is not available right now",
+                icon: "exclamationmark.triangle",
+                tint: .orange)
+            return
+        }
+        // Parameterized actions (e.g. Go to Tab, Split Pane, Import Theme) reuse DoraX's inline form sheet.
+        if bound.action.hasRequiredArgs {
+            let formCmd = DoraxDynamicActionStore.transientFormCommand(for: bound)
+            let formBound = DoraxBoundCommand(
+                pack: bound.pack,
+                command: formCmd,
+                sectionTitle: bound.pack.name,
+                isContextual: bound.isContextual)
+            scopeIntoV3Command(formBound)
+            return
+        }
+
+        query = ""
+        updateGlobalTyping(for: "")
+        Task { @MainActor in
+            let result = await DoraxDynamicActionStore.shared.execute(bound)
+            switch result {
+            case .success:
+                DockActionFeedback.showResult(
+                    "Ran \(bound.action.title)",
+                    icon: bound.action.icon ?? "checkmark.circle.fill",
+                    success: true,
+                    subject: bound.pack.name,
+                    bundleID: bound.pack.metadata.effectiveScope.apps.first)
+            case .failure(let err):
+                AppToast.show(
+                    err.message,
+                    icon: "exclamationmark.triangle",
+                    tint: .orange)
+            }
+        }
+    }
+
+    func packMenuPreconditions(forBundleID bundleID: String) -> [DoraxMenuPrecondition] {
+        guard !bundleID.isEmpty else { return [] }
+        return DoraxPackV3Registry.shared.packs
+            .filter { $0.metadata.effectiveScope.matchesBundleID(bundleID) }
+            .flatMap { $0.metadata.menuPreconditions ?? [] }
+    }
+
+    /// Evaluates availability for an App Scope menu row (`AppChatRow.command`) using live
+    /// preconditions and running-app state so grayed-out menus show why they are disabled.
+    func menuAvailability(for item: AXMenuItem) -> ActionAvailability {
+        let targetApp: NSRunningApplication? = {
+            if item.sourcePID != 0,
+               let byPID = NSRunningApplication(processIdentifier: item.sourcePID),
+               !byPID.isTerminated
+            {
+                return byPID
+            }
+            if !appBundleID.isEmpty {
+                return NSWorkspace.shared.runningApplications.first {
+                    $0.bundleIdentifier == appBundleID && !$0.isTerminated
+                }
+            }
+            return nil
+        }()
+        let ctx = MenuAvailabilityContext.capture(for: targetApp)
+        let bundle = targetApp?.bundleIdentifier ?? appBundleID
+        let rules = packMenuPreconditions(forBundleID: bundle)
+        return MenuAvailabilityEvaluator.evaluate(
+            item: item,
+            context: ctx,
+            packPreconditions: rules,
+            liveProbeEnabled: nil)
     }
 }

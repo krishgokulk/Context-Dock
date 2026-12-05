@@ -586,7 +586,13 @@ final class AgentToolRegistry {
     /// Stable identity of the operation, excluding model-authored prose that cannot alter it.
     static func callSignature(name: String, arguments: [String: Any]) -> String {
         let signatureArguments = arguments.filter { key, _ in
-            !(name == "run_capability" && key == "explanation")
+            if name == "run_capability" && key == "explanation" { return false }
+            if (name == "run_command" || name == "spawn_worker" || name == "send_keys")
+                && key == "purpose"
+            {
+                return false
+            }
+            return true
         }
         if JSONSerialization.isValidJSONObject(signatureArguments),
             let data = try? JSONSerialization.data(
@@ -884,6 +890,14 @@ final class AgentToolRegistry {
         // #504: One read-only gate enforced at execution time for every tool. A read turn or
         // read-only surface refuses any tool call whose effect changes state.
         let effectiveState = context.turn.flatMap { stateByTurn[$0] }
+        if context.turn != nil && effectiveState == nil
+            && effect(of: name, arguments: arguments).changesSomething
+        {
+            return AgentToolResult(
+                success: false,
+                output: "This turn has ended; start it again.",
+                displayCommand: "\(name) (refused: turn ended)")
+        }
         let turnEffect = effectiveState?.effect ?? TurnEffect.current ?? TurnEffect.decide(context.userRequest)
         let surfaceReadsOnly = effectiveState?.surfaceReadsOnly ?? (TurnToolBudget.current?.surfaceReadsOnly ?? false)
         if let refusal = readOnlyRefusal(
@@ -900,7 +914,7 @@ final class AgentToolRegistry {
         // Private reads (selection, page, clipboard, Calendar, Mail, Contacts, MCP) are not
         // returned to a cloud model unless the user allowed it.
         if let withheld = PrivateContextPolicy.toolGate(
-            toolName: name, arguments: arguments, provider: context.provider)
+            toolName: name, arguments: arguments, provider: context.provider ?? effectiveState?.provider)
         {
             return AgentToolResult(
                 success: false, output: withheld, displayCommand: "\(name) (withheld)")
@@ -1711,6 +1725,14 @@ final class AgentToolRegistry {
                     output: "spawn_worker requires 'command' and 'purpose'.",
                     displayCommand: "spawn_worker(invalid)")
             }
+            let (approved, denialReason) = await TerminalAIBridge.shared.authorizeBackgroundCommand(
+                command, purpose: purpose)
+            guard approved else {
+                return AgentToolResult(
+                    success: false,
+                    output: denialReason,
+                    displayCommand: "spawn_worker(\(command)) — blocked")
+            }
             let workerID = await TerminalCommandExecutor.shared.spawnWorker(
                 command: command, purpose: purpose)
             return AgentToolResult(
@@ -1753,6 +1775,16 @@ final class AgentToolRegistry {
                         + "a Mac app. Use run_menu_command for an app's own commands, and say "
                         + "plainly if what was asked needs an app you cannot reach.",
                     displayCommand: "send_keys(\(keys)) — not a terminal key")
+            }
+            let purpose = (arguments["purpose"] as? String ?? "Send keys to active terminal")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let (approved, denialReason) = await TerminalAIBridge.shared.authorizeSendKeys(
+                keys, purpose: purpose.isEmpty ? "Send keys to active terminal" : purpose)
+            guard approved else {
+                return AgentToolResult(
+                    success: false,
+                    output: denialReason,
+                    displayCommand: "send_keys — blocked")
             }
             let output = await TerminalCommandExecutor.shared.sendKeys(keys)
             // A TUI needs a moment to react before the next call lands.

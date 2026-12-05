@@ -80,12 +80,15 @@ struct AppIntegrationResourcesView: View {
     @ObservedObject private var mcpManager = MCPServerManager.shared
     @ObservedObject private var packageManager = TerminalPackageManager.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
+    @ObservedObject private var packRegistry = DoraxPackV3Registry.shared
+    @ObservedObject private var dynamicActionStore = DoraxDynamicActionStore.shared
 
     @State private var editingSkill: AdapterSkill?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
+                packsAndCatalogsSection
                 skillsSection
                 cliSection
                 mcpSection
@@ -106,6 +109,55 @@ struct AppIntegrationResourcesView: View {
     }
 
     // MARK: - Sections
+
+    private var packsAndCatalogsSection: some View {
+        let matchingPacks = packRegistry.packs.filter {
+            $0.metadata.effectiveScope.matchesBundleID(summary.bundleID)
+        }
+        return IntegrationResourceSection(
+            title: "Installed Packs & Live Catalogs",
+            icon: "shippingbox.fill",
+            count: matchingPacks.count,
+            emptyMessage: "No .doraxpack bundles target \(summary.appName) yet.",
+            items: matchingPacks
+        ) { pack in
+            let isUserPack = pack.folderURL.path.contains("/Application Support/Context-Dock/plugins/")
+            let liveCount = dynamicActionStore.actions(forPackID: pack.id).count
+            let catalogs = pack.metadata.actionCatalogs?.count ?? 0
+            let surfaces = pack.metadata.effectiveScope.surfaces
+                .map { $0 == "appPet" ? "App Pet" : $0.capitalized }
+                .joined(separator: ", ")
+            let detail = "\(isUserPack ? "User Pack" : "Built-in Pack") · v\(pack.metadata.version)"
+                + (liveCount > 0 ? " · \(liveCount) live actions" : (catalogs > 0 ? " · \(catalogs) catalog" : ""))
+                + (surfaces.isEmpty ? "" : " · \(surfaces)")
+            return HStack(spacing: 10) {
+                Image(systemName: pack.metadata.icon)
+                    .font(.system(size: 13))
+                    .foregroundStyle(isUserPack ? .purple : .indigo)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pack.name)
+                        .font(.system(size: 12, weight: .medium))
+                    Text(detail)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if catalogs > 0 {
+                    Button {
+                        dynamicActionStore.refreshIfNeeded(pack: pack, force: true)
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                            .font(.system(size: 10.5))
+                    }
+                    .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+    }
 
     private var skillsSection: some View {
         IntegrationResourceSection(

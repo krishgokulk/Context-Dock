@@ -12,7 +12,7 @@
 
 Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 
-No further queue task has started. **#40 B7 Accessibility is next** after PR #530. Antigravity Subscription App Capabilities remains excluded from this completion task.
+Harness audit hardening + Rex dynamic actions/smart menus integration: [PR #531](https://github.com/krishgokulk/Context-Dock/pull/531), owner requested commit/merge/launch on 2026-12-05. Signed build and `check.sh` passed; authoritative final CI/merge state is on the PR. **#40 B7 Accessibility is next**; it has not started.
 
 ## Queued (next)
 
@@ -23,9 +23,14 @@ No further queue task has started. **#40 B7 Accessibility is next** after PR #53
 
 ## Hand-check queue
 
+- **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
+- **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
+
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Rex dynamic actions and smart menus (2026-12-05, PR #531):** existing commits `7d4e8f17` and `053cc03d` provide dynamic pack action catalogs, headless Rex pack, menu availability, per-app Installed Packs/Live App Actions and Via CLI badges. Combined with harness commits through `80542724`; current Settings/Creator fixes from #530 are retained.
 
 **Task #35 follow-up (PR #530): Settings interiors, Creator parity and safe hand-check tooling (2026-12-05):**
 - Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable command/selection identities, failure preservation, busy guards, canonical capability execution and Notch-pin migration on rename.
@@ -37,6 +42,15 @@ No further queue task has started. **#40 B7 Accessibility is next** after PR #53
 **Task #509 (PRs #527, #529): Pet memory Settings list + collapsible UX (2026-12-04):**
 - Added **Pet & Global Memory** in **Settings ▸ Advanced ▸ Storage & Backups** (`PetMemorySettingsSection.swift`, `DataStorageSettingsPage.swift`, `SettingsSearch.swift`) with collapsed-by-default scopes (`Dora (General Chat)`, per-Pet `PetMemoryRecord`s, and Combined Chat workspaces), live search filtering (`Filter memories…`), 8-row pagination (`Show all N memories…`), confirm/edit/pin/delete, per-group `Clear`, and collapsible **Markdown Memory** files.
 - Added `deleteWorkspaceFact`, `editWorkspaceFact`, `clearRecords`, `clearWorkspaceFacts`, `listStoredPetIDs`, and `loadAllWorkspaceMemories` in `AppPetMemory.swift`, `loadGlobalFacts`, `deleteFact`, and `clearGlobalFacts` in `MarkdownMemoryStore.swift`, and prompt-deletion/prefix-invalidation tests in `PetMemorySettingsTests.swift`.
+**2026-12-04 Harness Audit & Hardening (`claude/harness-audit-hardening`, through `80542724`, integrated in PR #531):**
+- Full remediation of all C1–C5, H1–H12, M1, M3–M10, and L1 findings plus zero-context Goldfish review blockers: restored `suppliedTurnID` on `DoraXMCPServer.callToolUnbudgeted` (unblocking HEAD compilation); gated `spawn_worker`/`send_keys` (including `OnDeviceToolBridge` + `CLIAdapterTool` + `ComposeMessageTool`); enforced `UnattendedRun`, `PrivateContextPolicy`, and `OutboundGate` across external MCP & all approval centers; hardened `GeneralChatCapabilityHub`, `AppScopedChatService`, `ClaudeCodeCLIService`, `CodexCLIService`, `AntigravityCLIService`, and streamed OpenAI `usage` tokens; added `app_chat_history` to `ToolEffectTable.readTools`; tightened shell/MCP acronym+annotation/whole-word classifiers & Pet memory `deleteFact`/ID stability; enforced `TurnDriverReplayTests` (`19` cases) and added `HarnessAuditHardeningTests` (`14` cases). Report: [docs/architecture/HARNESS_AUDIT_2026-12-04.md](../architecture/HARNESS_AUDIT_2026-12-04.md).
+
+**Reconciled merges on `general-chat-agent` (`#504`, `#506`, `#507`, `#509`, `#35` redesign):**
+- **Task #507 (PR #526, `a304f9d8`):** Enforce `TaskRunStore.Budget` wall-clock, 200k-token cap, and CLI watchdog.
+- **Task #509 (PR #527, `01ac28fb`):** Add Pet memory Settings list and workspace fact methods.
+- **Task #35 follow-up (PR #522, `0df131e8`):** Settings redesign and Creator parity.
+- **Task #506 (PR #525, `f2650d9c`):** One word-splitter (`DataLane.words`) for single-word intent checks + `route_source` in trace.
+- **Task #504 (PR #523, `57f6bf4e`):** One read-only gate enforced by the executor across all paths.
 
 **feat(ai,settings): Antigravity Subscription provider via `agy` CLI (PR #521, 2026-12-02):**
 - Added `AIProvider.antigravitySubscription` (`AntigravityCLIService.swift`) running Google Antigravity's `agy` CLI directly on the user's Antigravity subscription (no API key or proxy), using an isolated `0o700` temp directory, stripped API/host env, `--sandbox --disable-slash-commands --output-format stream-json --print=<prompt>`, and live `agy models` discovery.
@@ -914,7 +928,7 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
 3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · #40 B7 Accessibility · #38 B5 Receipts & history · #39 B6 Feedback · #41 B8 Crash reporting + usage counts (opt-in).
-4. **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md` §6, PR #511): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → **#504** (`ready`) → **#506** (`ready`) → #507 → #509. Before the remaining B-items (owner-delegated 2026-12-01).
+4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. Next queue item remains #40.
 5. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
@@ -935,6 +949,8 @@ Also open: cloud sessions must never merge their own PR (#114 merged before revi
 - #224, #210, #194 — merged without a hand check on the owner's word, 2026-10-11 (none was `Hand check: required`).
 
 ## Hand-check queue
+
+- **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
 
 - (none waiting; #175's injection test passed with #187 on 2026-10-06)
 

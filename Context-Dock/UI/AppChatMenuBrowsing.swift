@@ -220,17 +220,21 @@ extension AppChatPromptModel {
                         && windowLayoutTitles.contains(row.title.lowercased())
                 }
             }
-            // Prefer unified `.doraxpack` v3 commands over legacy commands with the same title.
+            // Prefer unified `.doraxpack` v3 commands and dynamic pack actions over legacy/AX menu rows with the same title.
+            let v3PreferredKinds: Set<String> = [
+                "doraxPackV3", "doraxPackV3Contextual",
+                "doraxDynamicAction", "doraxDynamicActionContextual",
+            ]
             let v3Titles: Set<String> = Set(rows.compactMap { row in
                 guard case .dock(let pill) = row,
-                      pill.rankingKind == "doraxPackV3" || pill.rankingKind == "doraxPackV3Contextual"
+                      v3PreferredKinds.contains(pill.rankingKind)
                 else { return nil }
                 return pill.name.lowercased()
             })
             if !v3Titles.isEmpty {
                 rows.removeAll { row in
                     if case .dock(let pill) = row,
-                       pill.rankingKind == "doraxPackV3" || pill.rankingKind == "doraxPackV3Contextual"
+                       v3PreferredKinds.contains(pill.rankingKind)
                     {
                         return false
                     }
@@ -306,6 +310,34 @@ extension AppChatPromptModel {
             let scoped = globalResultSource.scopedResults?(typed, appBundleID, appName),
             !scoped.isEmpty {
             rows = scoped.map(AppChatRow.dock)
+            if !appBundleID.isEmpty, !isCLIScope {
+                DoraxDynamicActionStore.shared.refreshIfStale(forBundleID: appBundleID)
+                let dynMatches = DoraxDynamicActionStore.shared.matchingActions(
+                    query: typed,
+                    frontmostBundleID: appBundleID,
+                    isGlobalContext: false,
+                    limit: typed.isEmpty ? 6 : 12)
+                if !dynMatches.isEmpty {
+                    let shadowed = DoraxDynamicActionStore.shared.shadowedMenuPaths(for: appBundleID)
+                    let dynTitles = Set(dynMatches.map { $0.action.title.lowercased() })
+                    rows.removeAll { row in
+                        guard case .dock(let pill) = row else { return false }
+                        if dynTitles.contains(pill.name.lowercased()) { return true }
+                        if !pill.menuPath.isEmpty {
+                            let full = DoraxDynamicActionStore.normalizeMenuPath(pill.menuPath.joined(separator: " > "))
+                            if shadowed.contains(full) { return true }
+                        }
+                        return false
+                    }
+                    rows.insert(contentsOf: dynMatches.map { makeDynamicActionRow($0) }, at: 0)
+                    rows = MenuAvailabilityEvaluator.partitionByAvailability(rows) { row in
+                        if case .dock(let pill) = row {
+                            return pill.isEnabled ? .available : .unavailable(reason: pill.menuStatusBadge ?? "Unavailable now")
+                        }
+                        return .available
+                    }
+                }
+            }
             // An app stepped into from Global learns as its own list does (S5).
             if let learned = pickMemory.favourite(in: rows, query: typed, scope: pickScope) {
                 rows.removeAll { $0.id == learned.id }
@@ -316,12 +348,37 @@ extension AppChatPromptModel {
             syncListPhase()
             return
         }
+        // Dynamic pack actions (e.g. Rex's init.lua + 230+ Command Palette actions) shadow-replace
+        // duplicate raw AX menu items and lead in the app's own scope.
+        let shadowedMenuPaths = DoraxDynamicActionStore.shared.shadowedMenuPaths(for: appBundleID)
+        let unshadowedMenus = FrontmostMenuMatcher.excludingShadowedPaths(
+            allMenuItems, shadowedPaths: shadowedMenuPaths)
+
         rows = AppChatRowRanker.rank(
-            commands: allMenuItems,
+            commands: unshadowedMenus,
             actions: adapterActions,
             query: typed,
             limit: Self.menuRowLimit,
             policy: isGlobalScope ? .globalContext : .cornerAppChat)
+
+        if !appBundleID.isEmpty, !isCLIScope {
+            DoraxDynamicActionStore.shared.refreshIfStale(forBundleID: appBundleID)
+            let dynMatches = DoraxDynamicActionStore.shared.matchingActions(
+                query: typed,
+                frontmostBundleID: appBundleID,
+                isGlobalContext: false,
+                limit: typed.isEmpty ? 6 : 12)
+            if !dynMatches.isEmpty {
+                let dynTitles = Set(dynMatches.map { $0.action.title.lowercased() })
+                rows.removeAll { row in
+                    if case .command(let item) = row {
+                        return dynTitles.contains(item.title.lowercased())
+                    }
+                    return false
+                }
+                rows.insert(contentsOf: dynMatches.map { makeDynamicActionRow($0) }, at: 0)
+            }
+        }
         // The dock lets someone scoped into one app type a different app's name and switch
         // straight to it, without backing out to Global Context first — the same running-app
         // row `pillIcons()` already offers when the field is empty, just reachable through
@@ -373,6 +430,18 @@ extension AppChatPromptModel {
         rows = rows.filter { row in
             guard case .command(let item) = row else { return true }
             return seenCommands.insert(item.title.lowercased()).inserted
+        }
+        // Keep runnable commands ahead of grayed-out/unavailable menu rows while preserving
+        // relative relevance order inside each group.
+        rows = MenuAvailabilityEvaluator.partitionByAvailability(rows) { [self] row in
+            switch row {
+            case .command(let item):
+                return menuAvailability(for: item)
+            case .dock(let pill):
+                return pill.isEnabled ? .available : .unavailable(reason: pill.menuStatusBadge ?? "Unavailable now")
+            default:
+                return .available
+            }
         }
 
         // Finder: the files and folders of its front window — the Desktop when none is

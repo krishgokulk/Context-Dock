@@ -10,6 +10,22 @@ struct MCPTool: Identifiable, Hashable {
     let name: String
     let description: String
     let inputSchema: [String: Any]
+    let readOnlyHint: Bool?
+    let destructiveHint: Bool?
+
+    init(
+        name: String,
+        description: String,
+        inputSchema: [String: Any],
+        readOnlyHint: Bool? = nil,
+        destructiveHint: Bool? = nil
+    ) {
+        self.name = name
+        self.description = description
+        self.inputSchema = inputSchema
+        self.readOnlyHint = readOnlyHint
+        self.destructiveHint = destructiveHint
+    }
 
     static func == (lhs: MCPTool, rhs: MCPTool) -> Bool { lhs.name == rhs.name }
     func hash(into hasher: inout Hasher) { hasher.combine(name) }
@@ -108,11 +124,15 @@ actor MCPClient {
         else { throw MCPClientError.rpcError("Invalid tools/list response") }
         tools = list.compactMap { entry in
             guard let name = entry["name"] as? String else { return nil }
+            let annotations = entry["annotations"] as? [String: Any]
             return MCPTool(
                 name: name,
                 description: (entry["description"] as? String) ?? "",
-                inputSchema: (entry["inputSchema"] as? [String: Any]) ?? [:])
+                inputSchema: (entry["inputSchema"] as? [String: Any]) ?? [:],
+                readOnlyHint: annotations?["readOnlyHint"] as? Bool,
+                destructiveHint: annotations?["destructiveHint"] as? Bool)
         }
+        MCPToolSafety.recordAnnotations(for: tools)
         return tools.count
     }
 

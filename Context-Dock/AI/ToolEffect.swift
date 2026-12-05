@@ -100,6 +100,8 @@ enum ToolEffectTable {
         var menuPathIsDestructive: ([String]) -> Bool = { _ in true }
         /// The existing shell gates' verdict on one command line.
         var shellEffect: (String) -> ToolEffect = { _ in .reversible }
+        /// Optional cached MCP server annotations for a tool name.
+        var mcpAnnotations: (String) -> (readOnlyHint: Bool?, destructiveHint: Bool?) = { _ in (nil, nil) }
     }
 
     /// Native tools that only read, search or list.
@@ -107,7 +109,7 @@ enum ToolEffectTable {
         "read_page", "read_file", "read_selection", "read_tool_result", "read_url",
         "read_app_dictionary", "find_files", "find_capability", "find_route",
         "find_menu_command", "list_shortcuts", "verify_outcome", "ax_snapshot",
-        "get_today_events",
+        "get_today_events", "app_chat_history",
     ]
 
     /// Native tools that always change something. None of them can be `.none`.
@@ -175,12 +177,18 @@ enum ToolEffectTable {
         case "run_menu_command":
             return menuEffect(path: arguments["path"], lookups: lookups)
         case "run_command":
-            return lookups.shellEffect(string(arguments["command"]))
+            let base = lookups.shellEffect(string(arguments["command"]))
+            return (arguments["requires_approval"] as? Bool == true) ? max(.reversible, base) : base
         case "spawn_worker":
             // A process left running is a change even when its command only reads.
             return max(.reversible, lookups.shellEffect(string(arguments["command"])))
         case "run_mcp_tool":
-            return mcpToolEffect(name: string(arguments["tool"]))
+            let tool = string(arguments["tool"])
+            let hints = lookups.mcpAnnotations(tool)
+            return mcpToolEffect(
+                name: tool,
+                readOnlyHint: hints.readOnlyHint,
+                destructiveHint: hints.destructiveHint)
         case "run_route":
             return routeEffect(id: string(arguments["route_id"]), lookups: lookups)
         default:
@@ -230,10 +238,17 @@ enum ToolEffectTable {
         return lookups.menuPathIsDestructive(parts) ? .irreversible : .reversible
     }
 
-    /// Server annotations (`readOnlyHint`, `destructiveHint`) are not read yet; when they
-    /// are, they may only make this stricter (spec §4.2).
-    static func mcpToolEffect(name: String) -> ToolEffect {
-        MCPToolSafety.classify(name: name) == .read ? .none : .reversible
+    /// Combines name classification with untrusted server annotations (`readOnlyHint`,
+    /// `destructiveHint`): annotations can only make the verdict stricter, never looser (spec §4.2).
+    static func mcpToolEffect(
+        name: String,
+        readOnlyHint: Bool? = nil,
+        destructiveHint: Bool? = nil
+    ) -> ToolEffect {
+        if destructiveHint == true { return .irreversible }
+        return MCPToolSafety.classify(
+            name: name, readOnlyHint: readOnlyHint, destructiveHint: destructiveHint) == .read
+            ? .none : .reversible
     }
 
     static func routeEffect(id: String, lookups: Lookups) -> ToolEffect {
@@ -246,8 +261,12 @@ enum ToolEffectTable {
         case "adapterAction": return capabilityEffect(id: route.payload, lookups: lookups)
         // Payload is "server\u{1}tool"; judge the tool name only, as ChatRouteResolver does.
         case "mcpTool":
+            let tool = route.payload.components(separatedBy: "\u{1}").last ?? route.payload
+            let hints = lookups.mcpAnnotations(tool)
             return mcpToolEffect(
-                name: route.payload.components(separatedBy: "\u{1}").last ?? route.payload)
+                name: tool,
+                readOnlyHint: hints.readOnlyHint,
+                destructiveHint: hints.destructiveHint)
         // A skill steers the model and the model route answers; neither runs anything itself.
         case "skill", "model": return .none
         default: return .reversible  // computerUse, and any kind added later
@@ -297,7 +316,8 @@ extension AgentToolRegistry {
                 return ToolEffectTable.shellEffect(
                     command, classification: TerminalCommandClassifier.shared.classify(command),
                     argvAllowed: argvAllowed)
-            })
+            },
+            mcpAnnotations: { MCPToolSafety.cachedAnnotations(for: $0) })
     }
 
     /// Whether this call changes something, and how much. See `ToolEffectTable`.

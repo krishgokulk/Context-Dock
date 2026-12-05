@@ -1,0 +1,131 @@
+{
+  "format_version": 2,
+  "schema_version": 3,
+  "id": "rex",
+  "name": "Rex",
+  "version": "3.0.0",
+  "icon": "terminal.fill",
+  "description": "Drive Rex sessions, tabs, panes, custom init.lua actions, and its full Command Palette headlessly from Global Context or when Rex is frontmost.",
+  "bundle_id": "com.superlogical.rex",
+  "scope": {
+    "surfaces": ["global", "appPet"],
+    "apps": ["com.superlogical.rex"],
+    "domains": []
+  },
+  "appearance": {
+    "tint": "#6366F1",
+    "glow": "soft"
+  },
+  "permissions": ["context:frontmost", "cli:execute"],
+  "keywords": ["rex", "terminal", "multiplexer", "session", "sessions", "tab", "tabs", "pane", "panes", "split", "lua", "ssh", "antigravity"],
+  "action_catalogs": [
+    {
+      "id": "rex-live-catalog",
+      "script": "commands/catalog.py",
+      "refresh_seconds": 25,
+      "timeout_seconds": 4,
+      "surfaces": ["global", "appPet"]
+    }
+  ],
+  "menu_preconditions": [
+    {
+      "menu_match": "Close Tab",
+      "requires": "window",
+      "reason": "No open Rex window"
+    },
+    {
+      "menu_match": "Split",
+      "requires": "window",
+      "reason": "No open Rex window"
+    },
+    {
+      "menu_match": "Copy",
+      "requires": "selection",
+      "reason": "Select text first"
+    }
+  ],
+  "commands": [
+    {
+      "id": "sessions",
+      "title": "Rex Sessions & Tabs",
+      "subtitle": "Inspect live Rex sessions, hosts, and custom init.lua actions",
+      "icon": "rectangle.stack.fill",
+      "mode": "list",
+      "keywords": ["rex", "sessions", "tabs", "workspaces", "hosts"],
+      "script": "commands/list-sessions.py",
+      "filter_options": ["All", "Sessions", "Custom Actions"],
+      "refresh_seconds": 15,
+      "timeout_seconds": 5,
+      "cache_ttl_seconds": 8,
+      "safety": "read"
+    },
+    {
+      "id": "all-commands",
+      "title": "Rex All Commands",
+      "subtitle": "Search all 230+ Rex Command Palette actions, settings, and init.lua scripts",
+      "icon": "command.square.fill",
+      "mode": "list",
+      "keywords": ["rex", "palette", "commands", "actions", "settings", "shortcuts"],
+      "script": "commands/list-all-commands.py",
+      "filter_options": ["All", "Custom", "Session", "Tab", "Pane", "View", "Settings"],
+      "refresh_seconds": 30,
+      "timeout_seconds": 5,
+      "cache_ttl_seconds": 15,
+      "safety": "read"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "rex.sessions",
+      "name": "List Rex Sessions",
+      "intent": "List active Rex terminal sessions as JSON.",
+      "triggers": ["rex sessions", "list rex sessions", "active terminal sessions"],
+      "type": "shell",
+      "script": "rex ls --json",
+      "safety": "read"
+    },
+    {
+      "id": "rex.hosts",
+      "name": "List Rex Hosts",
+      "intent": "List local and saved remote Rex hosts as JSON.",
+      "triggers": ["rex hosts", "remote hosts"],
+      "type": "shell",
+      "script": "rex hosts list --json",
+      "safety": "read"
+    },
+    {
+      "id": "rex.actions",
+      "name": "List Rex Actions",
+      "intent": "List custom init.lua and server actions available in Rex.",
+      "triggers": ["rex actions", "rex commands", "rex lua"],
+      "type": "shell",
+      "script": "rex actions --json",
+      "safety": "read"
+    },
+    {
+      "id": "rex.read_pane",
+      "name": "Read Rex Terminal Pane",
+      "intent": "Capture screen text from a Rex terminal block (may hold private output).",
+      "triggers": ["read rex pane", "capture terminal", "terminal output"],
+      "type": "shell",
+      "script": "rex capture",
+      "safety": "read"
+    },
+    {
+      "id": "rex.new_session",
+      "name": "Create Rex Session",
+      "intent": "Create a new Rex terminal session headlessly.",
+      "triggers": ["new rex session", "create rex session"],
+      "type": "shell",
+      "script": "rex new",
+      "safety": "write"
+    }
+  ],
+  "cli_tools": [
+    {
+      "name": "rex",
+      "binary": "rex",
+      "description": "Superlogical Rex terminal multiplexer CLI (local Unix socket, headless)."
+    }
+  ]
+}

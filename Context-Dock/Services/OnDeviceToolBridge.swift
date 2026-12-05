@@ -40,7 +40,9 @@ struct OnDeviceTurnGate: Sendable {
             userText: TurnUserText.current ?? [message],
             promptBlocks: [systemPrompt, message],
             startsPrivate: OutboundGate.isPrivateDataApp(bundleID: bundleId),
-            startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: bundleId)))
+            startsUntrusted: OutboundGate.isThirdPartyContentApp(bundleID: bundleId),
+            query: message,
+            surfaceReadsOnly: TurnToolBudget.current?.surfaceReadsOnly ?? false))
     }
 
     func end(registry: AgentToolRegistry = .shared) { registry.endTurn(turn) }
@@ -48,7 +50,7 @@ struct OnDeviceTurnGate: Sendable {
     /// nil when the call may go ahead; otherwise what to tell the model instead. Nothing ran.
     /// `toolName` and `arguments` are in the registry's vocabulary (`run_command`, ...).
     func check(
-        toolName: String, arguments: [String: String], registry: AgentToolRegistry = .shared
+        toolName: String, arguments: [String: Any], registry: AgentToolRegistry = .shared
     ) async -> String? {
         guard let target = OutboundGate.target(
             toolName: toolName, arguments: arguments, lookups: registry.outboundLookups)
@@ -57,6 +59,60 @@ struct OnDeviceTurnGate: Sendable {
             target: target,
             what: AgentToolRegistry.outboundDescription(name: toolName, arguments: arguments),
             turn: turn, chatScope: nil)?.output
+    }
+
+    @MainActor
+    func writeRefusal(
+        toolName: String = "operate_app",
+        arguments: [String: Any] = [:],
+        registry: AgentToolRegistry = .shared
+    ) -> String? {
+        guard let state = registry.turnState(for: turn) else { return nil }
+        return registry.readOnlyRefusal(
+            toolName: toolName,
+            arguments: arguments,
+            turnEffect: state.effect,
+            surfaceReadsOnly: state.surfaceReadsOnly
+        )
+    }
+
+    @MainActor
+    func authorizeCapabilityWrite(
+        id: String,
+        input: [String: String],
+        registry: AgentToolRegistry = .shared
+    ) async -> String? {
+        if let refusal = writeRefusal(
+            toolName: "run_capability", arguments: ["capability_id": id], registry: registry)
+        {
+            return refusal
+        }
+        if let held = await check(
+            toolName: "run_capability",
+            arguments: ["capability_id": id, "input": input],
+            registry: registry)
+        {
+            return held
+        }
+        if AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:\(id)")
+            return "Unattended runs cannot approve changes."
+        }
+        if let capability = CapabilityRegistry.shared.capability(id: id),
+            capability.riskLevel != .low
+        {
+            let plan = AIActionPlan(
+                capability: id,
+                input: input,
+                explanation: "Requested by on-device assistant"
+            )
+            let approved = await AICapabilityApprovalCenter.shared.requestApproval(
+                plan: plan, capability: capability, context: .none)
+            if !approved {
+                return "Cancelled by user."
+            }
+        }
+        return nil
     }
 
     /// A read of the user's data finished. `untrusted`: other people wrote it (mail,
@@ -135,16 +191,22 @@ struct AdapterActionTool: Tool {
     struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
+        if let refusal = await gate?.writeRefusal(
+            toolName: "run_adapter_action", arguments: ["action_id": action.id])
+        {
+            return "❌ \(action.name) did not run: \(refusal)"
+        }
         if let held = await gate?.check(
             toolName: "run_adapter_action", arguments: ["action_id": action.id])
         {
             return "❌ \(action.name) did not run: \(held)"
         }
+        let query = await MainActor.run { TurnUserText.current?.last ?? "" }
         let (success, output) = await AppAdapterManager.shared.execute(
             action,
             context: axContext,
             targetBundleId: bundleId,
-            query: ""
+            query: query
         )
         return success
             ? (output.isEmpty ? "✅ \(action.name) completed." : output)
@@ -164,6 +226,16 @@ struct ShellCommandTool: Tool {
     private let recorder: OnDeviceToolRunRecorder?
     private let allowedExecutable: String?
     private let gate: OnDeviceTurnGate?
+
+    init(
+        recorder: OnDeviceToolRunRecorder? = nil,
+        allowedExecutable: String? = nil,
+        gate: OnDeviceTurnGate? = nil
+    ) {
+        self.recorder = recorder
+        self.allowedExecutable = allowedExecutable
+        self.gate = gate
+    }
 
     fileprivate init(
         axContext: AXContext,
@@ -189,6 +261,11 @@ struct ShellCommandTool: Tool {
             !Self.isCommand(command, forExecutable: allowedExecutable)
         {
             return "❌ This scope may only run \(allowedExecutable) commands. Do not substitute another CLI."
+        }
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(toolName: "run_command", arguments: ["command": command])
+        }) {
+            return "❌ Did not run: \(refusal)"
         }
         if let held = await gate?.check(toolName: "run_command", arguments: ["command": command]) {
             return "❌ Did not run: \(held)"
@@ -297,13 +374,24 @@ struct SpawnWorkerTool: Tool {
             return "❌ This scope may only run \(allowedExecutable) commands. Do not substitute another CLI."
         }
 
+        let purpose = arguments.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedPurpose = purpose.isEmpty ? "On-device AI worker" : purpose
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(
+                toolName: "spawn_worker",
+                arguments: ["command": command, "purpose": resolvedPurpose])
+        }) {
+            return "❌ Did not start: \(refusal)"
+        }
         if let held = await gate?.check(toolName: "spawn_worker", arguments: ["command": command]) {
             return "❌ Did not start: \(held)"
         }
-        let purpose = arguments.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (approved, denialReason) = await TerminalAIBridge.shared.authorizeBackgroundCommand(
+            command, purpose: resolvedPurpose)
+        guard approved else { return "❌ Did not start: \(denialReason)" }
         let workerID = await TerminalCommandExecutor.shared.spawnWorker(
             command: command,
-            purpose: purpose.isEmpty ? "On-device AI worker" : purpose
+            purpose: resolvedPurpose
         )
         return "✅ Worker started: \(workerID)"
     }
@@ -342,9 +430,20 @@ struct SendKeysTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         let keys = arguments.keys
         guard !keys.isEmpty else { return "❌ No keys provided." }
+        if keys.contains(where: { "⌘⌥⌃⇧".contains($0) }) {
+            return "❌ Did not send: send_keys types into the terminal panel, where modifier keys do not exist."
+        }
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(toolName: "send_keys", arguments: ["keys": keys])
+        }) {
+            return "❌ Did not send: \(refusal)"
+        }
         if let held = await gate?.check(toolName: "send_keys", arguments: ["keys": keys]) {
             return "❌ Did not send: \(held)"
         }
+        let (approved, denialReason) = await TerminalAIBridge.shared.authorizeSendKeys(
+            keys, purpose: "On-device AI keystrokes")
+        guard approved else { return "❌ Did not send: \(denialReason)" }
         return await TerminalCommandExecutor.shared.sendKeys(keys)
     }
 }
@@ -674,6 +773,11 @@ struct ExecuteAppMenuPathTool: Tool {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !trimmedPath.isEmpty else { return "❌ No app menu path provided." }
+        if let refusal = await gate?.writeRefusal(
+            toolName: "run_menu_command", arguments: ["path": trimmedPath])
+        {
+            return "❌ Did not run: \(refusal)"
+        }
         if let held = await gate?.check(
             toolName: "run_menu_command", arguments: ["path": trimmedPath.joined(separator: " > ")])
         {
@@ -703,6 +807,12 @@ struct ExecuteAppMenuPathTool: Tool {
 
         guard validation.isEnabled else {
             return "⚠️ \(appName) menu is currently disabled: \(trimmedPath.joined(separator: " > ")). Change the app state and try again."
+        }
+
+        guard await AppAdapterManager.shared.ensureMenuConsent(
+            path: validation.path, targetBundleId: bundleId, appName: appName)
+        else {
+            return "❌ Cancelled: user did not approve destructive menu command."
         }
 
         let result = await MenuExecutionCoordinator.shared.executeVerifiedMenuAction(
@@ -780,11 +890,23 @@ struct ExecuteAppMenuIntentTool: Tool {
             return "⚠️ \(appName) menu is currently disabled: \(match.path.joined(separator: " > "))."
         }
 
+        if let refusal = await gate?.writeRefusal(
+            toolName: "run_menu_command", arguments: ["path": match.path])
+        {
+            return "❌ Did not run: \(refusal)"
+        }
+
         if let held = await gate?.check(
             toolName: "run_menu_command",
             arguments: ["path": match.path.joined(separator: " > ")])
         {
             return "❌ Did not run: \(held)"
+        }
+
+        guard await AppAdapterManager.shared.ensureMenuConsent(
+            path: match.path, targetBundleId: bundleId, appName: appName)
+        else {
+            return "❌ Cancelled: user did not approve destructive menu command."
         }
 
         let result = await MenuExecutionCoordinator.shared.executeVerifiedMenuAction(
@@ -1001,10 +1123,22 @@ struct ComposeMessageTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
+        if let refusal = await MainActor.run(body: {
+            gate?.writeRefusal(
+                toolName: "compose_message", arguments: ["recipient": arguments.recipient])
+        }) {
+            return "❌ No message was started: \(refusal)"
+        }
         if let held = await gate?.check(
             toolName: "compose_message", arguments: ["recipient": arguments.recipient])
         {
             return "❌ No message was started: \(held)"
+        }
+        if await MainActor.run(body: { AICapabilityApprovalCenter.refusesEveryApprovalUnattended }) {
+            await MainActor.run {
+                AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:compose_message")
+            }
+            return "❌ No message was started: Unattended runs cannot approve changes."
         }
         return await MessagesAutomation.composeMessage(
             to: arguments.recipient, body: arguments.body)
@@ -1102,6 +1236,11 @@ struct CLIAdapterTool: Tool {
         let verbClass = CLIVerbClassifier.classify(
             args, learnedPaths: learnedPaths, binary: cliCommand)
         if !args.isEmpty, verbClass.requiresApproval {
+            if let refusal = await MainActor.run(body: {
+                gate?.writeRefusal(toolName: "run_command", arguments: ["command": fullCommand])
+            }) {
+                return "❌ \(cliCommand) did not run: \(refusal)"
+            }
             guard await askRunApproval(fullCommand: fullCommand, verbClass: verbClass) else {
                 let kind = verbClass == .outbound ? "send" : "write"
                 return "❌ \(cliCommand) did not run: the \(kind) was not approved."
@@ -1360,8 +1499,12 @@ final class OnDeviceToolSession {
         recorder: OnDeviceToolRunRecorder? = nil,
         gate: OnDeviceTurnGate
     ) -> [any Tool] {
+        let turnState = AgentToolRegistry.shared.turnState(for: gate.turn)
+        let blocksWrites = (turnState?.effect == .read) || (turnState?.surfaceReadsOnly ?? false)
+
         // For cli:// adapter scopes, only expose shell tool — no app menu / AX tools needed.
         if let cliCmd = cliAdapterCommand(for: bundleId) {
+            if blocksWrites { return [] }
             return [
                 ShellCommandTool(
                     axContext: axContext, recorder: recorder, allowedExecutable: cliCmd,
@@ -1389,35 +1532,40 @@ final class OnDeviceToolSession {
                 appName: resolvedAppName,
                 processIdentifier: resolvedPID
             ),
-            ExecuteAppMenuIntentTool(
-                bundleId: bundleId,
-                appName: resolvedAppName,
-                processIdentifier: resolvedPID,
-                gate: gate
-            ),
-            ExecuteAppMenuPathTool(
-                bundleId: bundleId,
-                appName: resolvedAppName,
-                gate: gate
-            ),
             ResolveMetadataTool(gate: gate),
-            ShellCommandTool(axContext: axContext, recorder: recorder, gate: gate),
-            SpawnWorkerTool(gate: gate),
-            StartNotchTimerTool(),
-            SendKeysTool(gate: gate),
             // Vision tools
             OCRTool(gate: gate),
             ScreenCaptureTool(gate: gate),
-            // EventKit — available in all app contexts and global chat
+            // EventKit — read tools
             GetCalendarEventsTool(gate: gate),
-            AddCalendarEventTool(gate: gate),
             GetRemindersTool(gate: gate),
-            AddReminderTool(gate: gate),
             SearchContactsTool(gate: gate),
             SearchPhotosTool(gate: gate),
             SearchNotesTool(gate: gate),
-            CreateNoteTool(gate: gate),
         ]
+        if !blocksWrites {
+            let writeTools: [any Tool] = [
+                ExecuteAppMenuIntentTool(
+                    bundleId: bundleId,
+                    appName: resolvedAppName,
+                    processIdentifier: resolvedPID,
+                    gate: gate
+                ),
+                ExecuteAppMenuPathTool(
+                    bundleId: bundleId,
+                    appName: resolvedAppName,
+                    gate: gate
+                ),
+                ShellCommandTool(axContext: axContext, recorder: recorder, gate: gate),
+                SpawnWorkerTool(gate: gate),
+                StartNotchTimerTool(),
+                SendKeysTool(gate: gate),
+                AddCalendarEventTool(gate: gate),
+                AddReminderTool(gate: gate),
+                CreateNoteTool(gate: gate),
+            ]
+            baseTools.append(contentsOf: writeTools)
+        }
 
         if bundleId == "com.apple.mail" {
             baseTools.append(SearchMailTool(gate: gate))
@@ -1427,10 +1575,12 @@ final class OnDeviceToolSession {
         if bundleId == "com.apple.MobileSMS" {
             baseTools.append(SearchMessagesTool(gate: gate))
             baseTools.append(GetMessagesConversationSnapshotTool(gate: gate))
-            baseTools.append(ComposeMessageTool(gate: gate))
+            if !blocksWrites {
+                baseTools.append(ComposeMessageTool(gate: gate))
+            }
         }
 
-        let adapterActions = AppAdapterManager.shared.actions(for: bundleId)
+        let adapterActions = blocksWrites ? [] : AppAdapterManager.shared.actions(for: bundleId)
         var adapterTools: [any Tool] = adapterActions.map { action in
             // CLI tool actions get a parameterized tool so the model can pass subcommands/flags.
             // All other action types use the self-contained AdapterActionTool.

@@ -140,6 +140,9 @@ extension AIProviderService {
         {
             return (false, stopped.output)
         }
+        if let budgetMessage = await TaskRunStore.shared.reserveToolCall(name, token: turn) {
+            return (false, budgetMessage)
+        }
         let (success, output) = await L2ExtensionManager.shared.execute(toolName: name, arguments: arguments)
         await registry.taint.record(
             toolName: name, arguments: arguments, output: output, succeeded: success, turn: turn)
@@ -189,7 +192,10 @@ extension AIProviderService {
             contextPrompt: contextPrompt, message: message,
             history: history, imageAttachments: imageAttachments, recorder: recorder)
 
-        let allTools = await AgentToolRegistry.shared.schemas(format: adapter.toolFormat, turn: turn) + customTools
+        let turnState = await AgentToolRegistry.shared.turnState(for: turn)
+        let isReadOnlyTurn = (turnState?.effect == .read) || (turnState?.surfaceReadsOnly == true)
+        let allTools = await AgentToolRegistry.shared.schemas(format: adapter.toolFormat, turn: turn)
+            + (isReadOnlyTurn ? [] : customTools)
         onStatus?("Found \(allTools.count) available tools; choosing the best route…")
         recorder?.noteModel(adapter.model)
         // noteToolsSent is called per-round after focus filtering (E7a); prompt section size
