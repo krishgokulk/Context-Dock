@@ -25,7 +25,10 @@ final class AIPrivacyApprovalCenter: ObservableObject {
     private init() {}
 
     func request(provider: AIProvider, context: UserContext) async -> Bool {
-        await withCheckedContinuation { continuation in
+        let activeRunID = TaskRunStore.activeRunID
+        TaskRunStore.shared.pauseClock(runID: activeRunID)
+        defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
+        return await withCheckedContinuation { continuation in
             expiryTask?.cancel()
             pending = PendingApproval(
                 provider: provider,

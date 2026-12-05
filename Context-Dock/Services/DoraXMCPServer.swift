@@ -1033,8 +1033,8 @@ final class DoraXMCPServer: ObservableObject {
         // user did not write (untrusted).
         switch name {
         case "dorax_frontmost_app", "dorax_selection", "dorax_screenshot", "dorax_browser_tabs",
-            "dorax_find_files", "look", "read_data", "context_dock_look", "context_dock_read_data",
-            "dorax_read_data":
+            "dorax_find_files", "look", "dorax_look", "read_data", "context_dock_look",
+            "context_dock_read_data", "dorax_read_data":
             // E1c: a CLI turn still holding its own fetch or shell does not get the user's data;
             // it is stopped and run again without them, and then this read goes ahead.
             if let turn, ClaudeCodeCLIService.stopBeforePrivateRead(turnID: turn.id) {
@@ -1043,7 +1043,7 @@ final class DoraXMCPServer: ObservableObject {
             }
             let isDirectPrivateRead =
                 name != "read_data" && name != "context_dock_read_data" && name != "dorax_read_data"
-            let isMenuLook = (name == "look" || name == "context_dock_look")
+            let isMenuLook = (name == "look" || name == "context_dock_look" || name == "dorax_look")
                 && (arguments["mode"] as? String ?? "elements").lowercased() == "menus"
             if isDirectPrivateRead && !isMenuLook {
                 let mcpProvider = registry.turnState(for: turn)?.provider ?? .claudeCode

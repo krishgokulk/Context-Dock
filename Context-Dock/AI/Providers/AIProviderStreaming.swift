@@ -301,6 +301,9 @@ enum AIProviderStreaming {
         }
         var streamingBody = body
         streamingBody["stream"] = true
+        var streamOptions = streamingBody["stream_options"] as? [String: Any] ?? [:]
+        streamOptions["include_usage"] = true
+        streamingBody["stream_options"] = streamOptions
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -321,9 +324,13 @@ enum AIProviderStreaming {
         var toolCalls: [Int: PartialToolCall] = [:]
         var announced = Set<Int>()
         var finishReason: String?
+        var usage: OpenAIToolResponse.Usage?
 
         for try await line in try await eventLines(for: request, label: "provider") {
             guard let payload = jsonPayload(of: line) else { continue }
+            if let parsedUsage = parseOpenAIUsage(from: payload) {
+                usage = parsedUsage
+            }
             guard let choice = (payload["choices"] as? [[String: Any]])?.first else { continue }
             finishReason = choice["finish_reason"] as? String ?? finishReason
             guard let delta = choice["delta"] as? [String: Any] else { continue }
@@ -375,7 +382,19 @@ enum AIProviderStreaming {
                         content: text.isEmpty ? nil : text,
                         tool_calls: calls.isEmpty ? nil : calls),
                     finish_reason: finishReason)
-            ])
+            ],
+            usage: usage)
+    }
+
+    static func parseOpenAIUsage(from payload: [String: Any]) -> OpenAIToolResponse.Usage? {
+        guard let raw = payload["usage"] as? [String: Any] else { return nil }
+        let details = (raw["prompt_tokens_details"] as? [String: Any]).map {
+            OpenAIToolResponse.PromptTokensDetails(cached_tokens: $0["cached_tokens"] as? Int)
+        }
+        return OpenAIToolResponse.Usage(
+            prompt_tokens: raw["prompt_tokens"] as? Int,
+            completion_tokens: raw["completion_tokens"] as? Int,
+            prompt_tokens_details: details)
     }
 
     // MARK: - Transport

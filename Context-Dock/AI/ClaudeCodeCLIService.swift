@@ -477,16 +477,19 @@ enum ClaudeCodeCLIService {
         // tabs) is held against that turn alone, and ends with it. See OutboundGate.
         var mcpConfigPath: String?
         var cliTurn: AgentTurnToken?
-        var ownsTurn = false
-        if UserDefaults.standard.bool(forKey: DoraXMCPServer.enabledKey) {
-            let registry = AgentToolRegistry.shared
-            let turn: AgentTurnToken
-            if let shared = ClaudeCodeChat.turn, registry.liveTurn(id: shared.id.uuidString) != nil {
-                // A loop that runs DoraX capabilities between CLI passes already holds this
-                // conversation's taint; a fresh record would have forgotten what it read.
-                turn = shared
-                registry.markLiveCLITurn(turn, isLive: true)
-            } else {
+            var ownsTurn = false
+            var registeredSharedTurn = false
+            if UserDefaults.standard.bool(forKey: DoraXMCPServer.enabledKey) {
+                let registry = AgentToolRegistry.shared
+                let turn: AgentTurnToken
+                if let shared = ClaudeCodeChat.turn, registry.liveTurn(id: shared.id.uuidString) != nil {
+                    // A loop that runs DoraX capabilities between CLI passes already holds this
+                    // conversation's taint; a fresh record would have forgotten what it read.
+                    turn = shared
+                    registry.markLiveCLITurn(turn, isLive: true)
+                    TaskRunStore.shared.registerTurn(turn)
+                    registeredSharedTurn = true
+                } else {
                 let bundleID = AgentToolRegistry.scopedBundleID(for: scope)
                 let earlier = sessionTaint(scope)
                 turn = registry.beginTurn(
@@ -524,6 +527,7 @@ enum ClaudeCodeCLIService {
                     registry.endTurn(cliTurn)
                 } else {
                     registry.markLiveCLITurn(cliTurn, isLive: false)
+                    if registeredSharedTurn { TaskRunStore.shared.unregisterTurn(cliTurn) }
                 }
                 if let mcpConfigPath { try? FileManager.default.removeItem(atPath: mcpConfigPath) }
             }
@@ -532,8 +536,11 @@ enum ClaudeCodeCLIService {
         let activeRunID = TaskRunStore.activeRunID
         var watchdogTask: Task<Void, Never>?
         var timedOutByWatchdog = false
-        let onLaunch: (Process) -> Void = { process in
-            if let cliTurn { setStop(cliTurn.id) { process.terminate() } }
+        let onLaunch: (@Sendable () -> Void) -> Void = { _ in }
+        var stopControl: RunControl?
+        let registerLaunch: (RunControl, Process) -> Void = { control, process in
+            stopControl = control
+            if let cliTurn { setStop(cliTurn.id) { control.stop(timedOut: false) } }
             watchdogTask = Task {
                 while !Task.isCancelled && process.isRunning {
                     guard let state = await TaskRunStore.shared.remainingWallClock(runID: activeRunID)
@@ -543,7 +550,7 @@ enum ClaudeCodeCLIService {
                             timedOutByWatchdog = true
                             recorder?.noteStopReason("wall_clock")
                         }
-                        process.terminate()
+                        control.stop(timedOut: true)
                         return
                     }
                     let sleepDuration: Duration = state.isPaused
@@ -553,6 +560,8 @@ enum ClaudeCodeCLIService {
                 }
             }
         }
+        _ = onLaunch
+        _ = stopControl
         defer { watchdogTask?.cancel() }
         // The turn's activity record, read here in the turn's task: the line handler runs
         // on the pipe's thread, where the task-local is not visible. A turn that records
@@ -573,7 +582,7 @@ enum ClaudeCodeCLIService {
             var failure: String?
             _ = try await run(
                 binary: binary, arguments: arguments, workingDirectory: directory,
-                onLaunch: onLaunch,
+                onLaunch: registerLaunch,
                 onLine: { line in
                     for event in CLIActivityEvent.claudeCode(streamLine: line) {
                         activity?.apply(event)
@@ -603,7 +612,7 @@ enum ClaudeCodeCLIService {
 
         let output = try await run(
             binary: binary, arguments: arguments, workingDirectory: directory,
-            onLaunch: onLaunch)
+            onLaunch: registerLaunch)
         if stopped() { return .restartWithoutOutboundTools }
         if timedOutByWatchdog {
             throw Failure.failed(
@@ -658,66 +667,138 @@ enum ClaudeCodeCLIService {
 
     // MARK: - Process
 
+    private final class RunControl: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var processGroup: pid_t?
+        private var cancelled = false
+
+        func launch(_ process: Process) throws {
+            lock.lock()
+            defer { lock.unlock() }
+            if cancelled { throw CancellationError() }
+            self.process = process
+            try process.run()
+            let pid = process.processIdentifier
+            if getpgid(pid) == pid { processGroup = pid }
+        }
+
+        func stop(cancelled: Bool = false, timedOut: Bool = false) {
+            _ = timedOut
+            lock.lock()
+            self.cancelled = self.cancelled || cancelled
+            let running = process
+            let group = processGroup
+            lock.unlock()
+            if let group { kill(-group, SIGTERM) }
+            else if let running, running.isRunning { running.terminate() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if let group { kill(-group, SIGKILL) }
+                else if let running, running.isRunning { kill(running.processIdentifier, SIGKILL) }
+            }
+        }
+
+        var wasCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+    }
+
     private static func run(
         binary: String, arguments: [String], workingDirectory: URL? = nil,
-        /// Handed the process once it starts, so the caller can stop it.
-        onLaunch: ((Process) -> Void)? = nil,
+        /// Handed the process + control once it starts, so the caller can stop it.
+        onLaunch: ((RunControl, Process) -> Void)? = nil,
         onLine: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: binary)
-            process.arguments = arguments
-            // Somewhere neutral when it is only answering: the CLI reads project settings from
-            // its working directory, and a chat answer should not depend on which folder DoraX
-            // happened to be launched from. When it holds tools, the folder is the point.
-            process.currentDirectoryURL =
-                workingDirectory ?? FileManager.default.temporaryDirectory
+        let control = RunControl()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let resumeLock = NSLock()
+                var resumed = false
+                let finish: (Result<String, Error>) -> Void = { result in
+                    resumeLock.lock()
+                    guard !resumed else {
+                        resumeLock.unlock()
+                        return
+                    }
+                    resumed = true
+                    resumeLock.unlock()
+                    continuation.resume(with: result)
+                }
 
-            process.environment = CLIChildEnvironment.make()
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: binary)
+                process.arguments = arguments
+                // Somewhere neutral when it is only answering: the CLI reads project settings from
+                // its working directory, and a chat answer should not depend on which folder DoraX
+                // happened to be launched from. When it holds tools, the folder is the point.
+                process.currentDirectoryURL =
+                    workingDirectory ?? FileManager.default.temporaryDirectory
 
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
+                process.environment = CLIChildEnvironment.make()
+                process.standardInput = FileHandle.nullDevice
 
-            guard let onLine else {
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+
+                guard let onLine else {
+                    process.terminationHandler = { _ in
+                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                        if control.wasCancelled {
+                            finish(.failure(CancellationError()))
+                        } else {
+                            finish(.success(String(data: data, encoding: .utf8) ?? ""))
+                        }
+                    }
+                    do {
+                        try control.launch(process)
+                        onLaunch?(control, process)
+                    } catch {
+                        let mapped: Error = (error is CancellationError)
+                            ? CancellationError()
+                            : Failure.failed(error.localizedDescription)
+                        finish(.failure(mapped))
+                    }
+                    return
+                }
+
+                // NDJSON arrives in whatever chunks the pipe delivers, which is not whole lines.
+                // The tail is held back until its newline turns up, or a half-written object would
+                // fail to parse and the step it described would never be shown.
+                let buffer = LineBuffer()
+                pipe.fileHandleForReading.readabilityHandler = { handle in
+                    let data = handle.availableData
+                    guard !data.isEmpty else { return }
+                    for line in buffer.append(data) {
+                        Task { @MainActor in onLine(line) }
+                    }
+                }
                 process.terminationHandler = { _ in
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    for line in buffer.drain() {
+                        Task { @MainActor in onLine(line) }
+                    }
+                    if control.wasCancelled {
+                        finish(.failure(CancellationError()))
+                    } else {
+                        finish(.success(buffer.transcript))
+                    }
                 }
                 do {
-                    try process.run()
-                    onLaunch?(process)
+                    try control.launch(process)
+                    onLaunch?(control, process)
                 } catch {
-                    continuation.resume(throwing: Failure.failed(error.localizedDescription))
-                }
-                return
-            }
-
-            // NDJSON arrives in whatever chunks the pipe delivers, which is not whole lines.
-            // The tail is held back until its newline turns up, or a half-written object would
-            // fail to parse and the step it described would never be shown.
-            let buffer = LineBuffer()
-            pipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                guard !data.isEmpty else { return }
-                for line in buffer.append(data) {
-                    Task { @MainActor in onLine(line) }
+                    let mapped: Error = (error is CancellationError)
+                        ? CancellationError()
+                        : Failure.failed(error.localizedDescription)
+                    finish(.failure(mapped))
                 }
             }
-            process.terminationHandler = { _ in
-                pipe.fileHandleForReading.readabilityHandler = nil
-                for line in buffer.drain() {
-                    Task { @MainActor in onLine(line) }
-                }
-                continuation.resume(returning: buffer.transcript)
-            }
-            do {
-                try process.run()
-                onLaunch?(process)
-            } catch {
-                continuation.resume(throwing: Failure.failed(error.localizedDescription))
-            }
+        } onCancel: {
+            control.stop(cancelled: true)
         }
     }
 

@@ -1764,8 +1764,9 @@ enum AppScopedChatService {
         // "test it", "save that as X", "run X" are about the user's own project rather than
         // about an app's capabilities, so they are recognised before route resolution —
         // there is no menu item or MCP tool that means "build what I'm working on".
-        if let intent = WorkbenchIntent.intent(in: query) {
+        if !Self.queryBlocksWrites(query), let intent = WorkbenchIntent.intent(in: query) {
             log.notice("stage: workbench intent")
+            TurnRecorder.current?.noteRouteSource(.rule)
             let outcome = await WorkbenchIntent.handle(intent, scope: scope)
             return Answer(
                 text: outcome.text, toolChips: outcome.chips,
@@ -1790,6 +1791,7 @@ enum AppScopedChatService {
                 skill, filled: filled, scope: scope, query: query)
             {
                 log.notice("stage: saved skill")
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return answer
             }
         }
@@ -1932,7 +1934,7 @@ enum AppScopedChatService {
                 for: query, bundleId: bundleId, appName: routingAppName)
             // Questions may use genuine read-only data integrations, but never screen-driving
             // menu commands or writes. A menu click is not a way to find out what a menu lists.
-            let permitted = TurnEffect.decide(query) == .read
+            let permitted = Self.queryBlocksWrites(query)
                 || ScopedRecordRead.matches(query: query, bundleId: bundleId)
                 ? resolvedRoutes.filter { $0.isReadOnly && !$0.kind.takesTheScreen }
                 : resolvedRoutes
@@ -1965,6 +1967,7 @@ enum AppScopedChatService {
                 bundleId: bundleId, query: query),
                 let route = routes.first(where: { $0.kind == preferred })
             {
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return try await execute(
                     route: route, query: query, history: history, scope: scope,
                     appName: appName, attachments: attachments,
@@ -2012,6 +2015,7 @@ enum AppScopedChatService {
             }
             // A single read-only invocation is just the answer: run it and report.
             if routes.count == 1, let route = routes.first, route.isReadOnly {
+                TurnRecorder.current?.noteRouteSource(.rule)
                 return try await execute(
                     route: route, query: query, history: history, scope: scope,
                     appName: appName, attachments: attachments,

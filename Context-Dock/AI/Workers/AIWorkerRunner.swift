@@ -57,6 +57,7 @@ enum AIWorkerRunner {
                 // than as something the model is asked to respect.
                 access: .research,
                 workingDirectory: task.authority.allowedPaths.first,
+                refusesChanges: true,
                 onProgress: onProgress)
             return answer
         } catch {

@@ -5623,10 +5623,11 @@ extension DockCore {
                         }
                     )
 
+                    let stoppedByBudget = TurnRecorder.current?.isBudgetStop == true
                     // Verification. The app knows which tools ran; the model does not get to
                     // assert otherwise. An answer claiming completed work when nothing
                     // executed is corrected against that record, once.
-                    if AgentAnswerVerifier.claimsUnperformedWork(
+                    if !stoppedByBudget, AgentAnswerVerifier.claimsUnperformedWork(
                         answer: finalResponse, executed: executed) {
                         await MainActor.run { setGeneralAIProgress("Checking that actually happened…") }
                         let correction = AgentAnswerVerifier.correctionPrompt(
@@ -5649,7 +5650,7 @@ extension DockCore {
                         finalResponse = corrected
                         executed += correctionExecuted
                     }
-                    if AgentAnswerVerifier.claimsUnverifiedWork(
+                    if !stoppedByBudget, AgentAnswerVerifier.claimsUnverifiedWork(
                         answer: finalResponse, executed: executed)
                     {
                         await MainActor.run { setGeneralAIProgress("Verifying the result…") }
@@ -5673,7 +5674,7 @@ extension DockCore {
                         finalResponse = verified
                         executed += verificationExecuted
                     }
-                    if AgentAnswerVerifier.explicitVerificationIsMissingOrMismatched(
+                    if !stoppedByBudget, AgentAnswerVerifier.explicitVerificationIsMissingOrMismatched(
                         query: query, executed: executed)
                     {
                         await MainActor.run {
@@ -5686,7 +5687,7 @@ extension DockCore {
                             executed.append(verification.receipt)
                         }
                     }
-                    if AgentAnswerVerifier.explicitExecutionIsMissing(
+                    if !stoppedByBudget, AgentAnswerVerifier.explicitExecutionIsMissing(
                         query: query, executed: executed)
                     {
                         await MainActor.run {
@@ -5751,6 +5752,8 @@ extension DockCore {
                     return await recoveredFromProtocolOnly(finalResponse, query: query)
                 }
 
+                let fallbackTurnEffect = await MainActor.run { TurnEffect.decideFromUserText(query) }
+                return try await TurnEffect.$current.withValue(fallbackTurnEffect) {
                 var loopHistory = history
                 var loopQuery = query
                 var toolChips: [String] = memoryToolChips
@@ -5836,6 +5839,7 @@ extension DockCore {
                     aiMode.pendingToolChips = toolChips
                 }
                 return await recoveredFromProtocolOnly(finalAnswer, query: query)
+                }
             }
             await MainActor.run { aiMode.loadingStatus = nil }
         }
