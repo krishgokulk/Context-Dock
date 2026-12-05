@@ -30,10 +30,15 @@ enum MCPToolSafety {
     ///
     /// Past participles after a read verb are filters, not actions ("list_shared_drives"), so
     /// only base and third-person forms count; no inflection is generated.
-    nonisolated static func classify(name: String) -> Risk {
+    nonisolated static func classify(
+        name: String,
+        readOnlyHint: Bool? = nil,
+        destructiveHint: Bool? = nil
+    ) -> Risk {
         let words = nameWords(name)
         guard let first = words.first else { return .unknown }
         if isChangeVerb(first) || words.contains(where: isUnambiguousChange) { return .write }
+        if destructiveHint == true || readOnlyHint == false { return .write }
         return readVerbs.contains(first) ? .read : .unknown
     }
 
@@ -74,24 +79,51 @@ enum MCPToolSafety {
         matches(word, in: unambiguousChangeVerbs) || matches(word, in: leadingOnlyChangeVerbs)
     }
 
-    /// "getIssue_by-ID" → ["get", "issue", "by", "id"].
+    /// "getIssue_by-ID" → ["get", "issue", "by", "id"]; "getURLDelete" → ["get", "url", "delete"].
     nonisolated static func nameWords(_ name: String) -> [String] {
+        let chars = Array(name)
         var spaced = ""
-        var previous: Character?
-        for character in name {
-            if let previous, character.isUppercase, previous.isLowercase || previous.isNumber {
-                spaced.append(" ")
+        for i in chars.indices {
+            let ch = chars[i]
+            if i > 0, ch.isUppercase {
+                let prev = chars[i - 1]
+                let nextIsLower = (i + 1 < chars.count) && chars[i + 1].isLowercase
+                if prev.isLowercase || prev.isNumber || (prev.isUppercase && nextIsLower) {
+                    spaced.append(" ")
+                }
             }
-            spaced.append(character)
-            previous = character
+            spaced.append(ch)
         }
         return spaced.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
     }
 
+    private nonisolated static let annotationsLock = NSLock()
+    private nonisolated(unsafe) static var annotationsCache: [String: (readOnlyHint: Bool?, destructiveHint: Bool?)] = [:]
+
+    nonisolated static func recordAnnotations(for tools: [MCPTool]) {
+        annotationsLock.lock()
+        defer { annotationsLock.unlock() }
+        for tool in tools where tool.readOnlyHint != nil || tool.destructiveHint != nil {
+            let existing = annotationsCache[tool.name]
+            let mergedReadOnly: Bool? = (existing?.readOnlyHint == false || tool.readOnlyHint == false)
+                ? false : (tool.readOnlyHint ?? existing?.readOnlyHint)
+            let mergedDestructive: Bool? = (existing?.destructiveHint == true || tool.destructiveHint == true)
+                ? true : (tool.destructiveHint ?? existing?.destructiveHint)
+            annotationsCache[tool.name] = (mergedReadOnly, mergedDestructive)
+        }
+    }
+
+    nonisolated static func cachedAnnotations(for name: String) -> (readOnlyHint: Bool?, destructiveHint: Bool?) {
+        annotationsLock.lock()
+        defer { annotationsLock.unlock() }
+        return annotationsCache[name] ?? (nil, nil)
+    }
+
     nonisolated static func isClearlyReadOnly(name: String) -> Bool {
-        classify(name: name) == .read
+        let hints = cachedAnnotations(for: name)
+        return classify(name: name, readOnlyHint: hints.readOnlyHint, destructiveHint: hints.destructiveHint) == .read
     }
 
     /// What to tell a model that named a tool the server does not have, or one that is not

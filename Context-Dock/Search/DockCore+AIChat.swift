@@ -2348,7 +2348,8 @@ extension DockCore {
     /// Returns nil when the query is not a timer request or no duration is found (#188).
     static func parseOnDeviceTimerSeconds(_ query: String) -> Int? {
         let lower = query.lowercased().trimmingCharacters(in: .whitespaces)
-        guard lower.contains("timer") || lower.contains("countdown") || lower.contains("alarm")
+        let words = DataLane.wordSet(in: query)
+        guard words.contains("timer") || words.contains("countdown") || words.contains("alarm")
             || lower.range(of: #"\bremind\b.*\bin\b"#, options: .regularExpression) != nil
         else { return nil }
         let pattern = #"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|seconds?|secs?)\b"#
@@ -4497,9 +4498,9 @@ extension DockCore {
 
     @MainActor
     private func structuredSafariTabs(for query: String, bundleID: String) -> [BrowserTabAction] {
-        let lower = query.lowercased()
+        let words = DataLane.wordSet(in: query)
         guard bundleID == "com.apple.Safari" || bundleID.hasPrefix("com.apple.Safari.WebApp"),
-            lower.contains("tab")
+            words.contains("tab") || words.contains("tabs")
         else { return [] }
         return ContextDetector.shared.getAllSafariTabs().prefix(40).map {
             BrowserTabAction(
@@ -4511,14 +4512,17 @@ extension DockCore {
     private func isSafariPageLinkReadQuery(_ query: String, bundleID: String) -> Bool {
         guard bundleID == "com.apple.Safari" || bundleID.hasPrefix("com.apple.Safari.WebApp")
         else { return false }
-        let lower = query.lowercased()
-        let asksForLinks = lower.contains("link") || lower.contains("urls on")
-        let reads = [
+        let words = DataLane.words(in: query)
+        let wordSet = Set(words)
+        let asksForLinks = wordSet.contains("link") || wordSet.contains("links")
+            || DataLane.containsPhrase(["urls", "on"], in: words)
+        let readWords: Set<String> = [
             "show", "list", "find", "extract", "what", "which", "contain", "contains",
-            "has", "have", "any", "are there", "is there", "does", "tell me"
-        ].contains {
-            lower.contains($0)
-        }
+            "has", "have", "any", "does",
+        ]
+        let readPhrases: [[String]] = [["are", "there"], ["is", "there"], ["tell", "me"]]
+        let reads = !wordSet.isDisjoint(with: readWords)
+            || readPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
         return asksForLinks && reads
     }
 

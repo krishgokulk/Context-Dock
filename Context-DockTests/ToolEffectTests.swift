@@ -29,14 +29,11 @@ struct ToolEffectTests {
         #expect(missing.isEmpty, "no effect entry for: \(missing.sorted())")
     }
 
-    /// `callTool` also accepts these unlisted aliases (DoraXMCPServer.swift).
+    /// `callTool` accepts every name and alias in `DoraXMCPServer.acceptedToolNames`.
     @Test func everyAliasTheMCPServerAcceptsHasAnEffect() {
-        let aliases = [
-            "look", "context_dock_look", "dorax_look", "do", "context_dock_do", "dorax_do",
-            "script", "context_dock_script", "dorax_script", "read_data",
-            "context_dock_read_data", "dorax_read_data", "ask", "context_dock_ask",
-        ]
-        for name in aliases {
+        let accepted = DoraXMCPServer.acceptedToolNames
+        #expect(!accepted.isEmpty)
+        for name in accepted {
             #expect(ToolEffectTable.isClassified(toolName: name), "\(name)")
         }
         #expect(ToolEffectTable.effect(toolName: "dorax_look", arguments: [:]) == .none)

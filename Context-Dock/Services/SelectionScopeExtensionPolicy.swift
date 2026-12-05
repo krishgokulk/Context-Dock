@@ -68,9 +68,9 @@ enum SelectionScopeExtensionPolicy {
         guard !ext.isBuiltIn else { return false }
         if !ext.requiresPermissions.isEmpty || ext.requiresInternet { return true }
         switch ext.scriptType {
-        case .applescript, .javascript:
+        case .applescript, .javascript, .python, .swift:
             return true
-        case .bash, .python, .swift:
+        case .bash:
             break
         }
         let script = (ext.scriptContent ?? "").lowercased()
@@ -78,8 +78,13 @@ enum SelectionScopeExtensionPolicy {
             "rm ", "mv ", "cp ", "mkdir", "touch ", "ditto ", "zip ", "sips ",
             "ffmpeg", "open ", "osascript", "curl ", "wget ", "scp ", "rsync ",
             "pbcopy", "mailto:", "messages", "send ", "trash",
+            "python", "perl ", "ruby ", "node ", "swift ", "nc ", "ncat ",
+            "eval ", "exec ", "tee ", "chmod ", "chown ", "dd ", "kill ", "pkill ",
+            "launchctl", "sqlite3", "defaults write",
         ]
-        return sideEffectTokens.contains { script.contains($0) }
+        if sideEffectTokens.contains(where: { script.contains($0) }) { return true }
+        // Redirection outside quoted strings or command substitution writes files or runs subcommands.
+        return script.contains(">") || script.contains("$(") || script.contains("`")
     }
 
     static func approvalSummary(_ ext: ILExtension) -> String {

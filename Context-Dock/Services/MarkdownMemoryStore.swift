@@ -238,11 +238,18 @@ final class MarkdownMemoryStore {
     func deleteFact(_ fact: MarkdownMemoryFact) -> Bool {
         guard let markdown = try? String(contentsOf: fact.fileURL, encoding: .utf8) else { return false }
         var lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard fact.lineIndex >= 0, fact.lineIndex < lines.count else { return false }
-        let targetTrimmed = lines[fact.lineIndex].trimmingCharacters(in: .whitespaces)
-        guard targetTrimmed == "- \(fact.fact)" || targetTrimmed.hasPrefix("- ") else { return false }
+        let expected = "- \(fact.fact)"
+        let matchedIndex: Int?
+        if fact.lineIndex >= 0, fact.lineIndex < lines.count,
+           lines[fact.lineIndex].trimmingCharacters(in: .whitespaces) == expected
+        {
+            matchedIndex = fact.lineIndex
+        } else {
+            matchedIndex = lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == expected }
+        }
+        guard let deleteIndex = matchedIndex else { return false }
 
-        var endIndex = fact.lineIndex + 1
+        var endIndex = deleteIndex + 1
         if endIndex < lines.count,
            lines[endIndex].trimmingCharacters(in: .whitespaces).contains("<!-- dorax-provenance")
         {
@@ -256,7 +263,7 @@ final class MarkdownMemoryStore {
                 }
             }
         }
-        lines.removeSubrange(fact.lineIndex..<endIndex)
+        lines.removeSubrange(deleteIndex..<endIndex)
         let updated = lines.joined(separator: "\n")
         do {
             try updated.write(to: fact.fileURL, atomically: true, encoding: .utf8)
