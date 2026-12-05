@@ -492,8 +492,8 @@ struct PluginCreatorPane: View {
             alert.addButton(withTitle: "Discard Draft")
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
+        guard ExtensionStudioModel.shared.discardDraft() else { return }
         saved = nil
-        ExtensionStudioModel.shared.discardDraft()
         ExtensionStudioModel.shared.target = .appPlugin
         model.open(manifest)
         ExtensionStudioModel.shared.markManifestSaved()

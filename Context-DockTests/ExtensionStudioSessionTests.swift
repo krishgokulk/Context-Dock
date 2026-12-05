@@ -107,4 +107,32 @@ struct ExtensionStudioSessionTests {
         #expect(!ShortcutSettingsSearch.matches("option r", in: "Refresh Context Menus ⌘R"))
         #expect(ShortcutSettingsSearch.conflicts([("First", "⌘R"), ("Second", "⌘R"), ("Unset", "Not Set")]) == ["⌘R: First, Second"])
     }
+
+    @Test func anInFlightOperationPreventsDiscardOrOpeningAnotherItem() {
+        let model = ExtensionStudioModel(persistCommand: { _ in }, persistSelection: { _ in })
+        model.name = "In-flight draft"
+        model.isSynthesizingV3 = true
+        #expect(!model.discardDraft())
+        model.open(command: SystemCommand(name: "Other", icon: "star", keywords: [], scriptType: "bash", script: "echo other"))
+        #expect(model.name == "In-flight draft")
+        #expect(model.isSynthesizingV3)
+        model.isSynthesizingV3 = false
+        #expect(model.discardDraft())
+    }
+
+    @Test func generatedPackCannotMarkUnappliedManifestEditsAsSaved() {
+        let model = ExtensionStudioModel(persistCommand: { _ in }, persistSelection: { _ in })
+        let folder = URL(fileURLWithPath: "/tmp/dorax-unused-session-fixture")
+        let metadata = DoraxPackMetadata(formatVersion: 3, id: "session-fixture", name: "Fixture")
+        let pack = DoraxPackV2(metadata: metadata, agentInstructions: nil, modes: [], skills: [], scripts: [], pageScripts: [], folderURL: folder)
+        let review = DoraxPackV3ReviewSummary(packID: metadata.id, packName: metadata.name, targetLabel: "Fixture", domains: [], contextFieldsRead: [], networkHosts: [], hookSummaries: [], diagnostics: [], dryRunOutput: nil, dryRunError: nil, stagedFolderURL: folder)
+        model.target = .appPlugin
+        model.v3Synthesis = DoraxPackV3SynthesisResult(pack: pack, review: review, packJSONText: "reviewed manifest")
+        model.pluginCreator.text = "edited manifest"
+        #expect(!model.canSaveCurrent)
+        #expect(!model.saveCurrent())
+        #expect(model.statusIsError)
+        #expect(model.hasUnsavedChanges)
+        #expect(model.pluginCreator.text == "edited manifest")
+    }
 }

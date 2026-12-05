@@ -1919,11 +1919,11 @@ private struct WindowExtensionCreator: View {
                 Spacer()
                 Button("Show in Launcher") {
                     let studio = ExtensionStudioModel.shared
+                    CornerDockController.shared.showCentred()
                     CornerDockController.shared.prompt.openExtensionStudio(
                         target: studio.target, contextBundleID: studio.targetBundleID,
                         upgradePackID: studio.selectedUpgradePackID.isEmpty ? nil : studio.selectedUpgradePackID,
                         packStudioMode: studio.packStudioMode)
-                    CornerDockController.shared.showCentred()
                 }
                 Button(showsManifest ? "Show Extension Studio" : "Advanced Manifest Editor") {
                     showsManifest.toggle()

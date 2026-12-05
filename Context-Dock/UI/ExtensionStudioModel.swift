@@ -71,12 +71,17 @@ final class ExtensionStudioModel: ObservableObject {
          raycastImportResult?.patch?.updatedPackJSON ?? ""].joined(separator: "\u{0}")
     }
 
+    var isBusy: Bool {
+        isGeneratingAI || isSynthesizingV3 || isProposingUpgrade || isImportingRaycast
+            || isTesting || pluginCreator.isDrafting || pluginCreator.isBuildingPack || pluginCreator.isRunning
+    }
+
     var hasUnsavedChanges: Bool { fingerprint != cleanFingerprint }
     private func markSaved() { cleanFingerprint = fingerprint }
     func markManifestSaved() { markSaved() }
 
     var canSaveCurrent: Bool {
-        guard !isGeneratingAI, !isSynthesizingV3, !isProposingUpgrade, !isImportingRaycast, !pluginCreator.isDrafting, !pluginCreator.isBuildingPack else { return false }
+        guard !isBusy else { return false }
         if target == .appPlugin {
             switch packStudioMode {
             case .upgradeExisting:
@@ -87,9 +92,12 @@ final class ExtensionStudioModel: ObservableObject {
                 if let patch = imported.patch {
                     return !patch.hasBlockingErrors && DoraxPackV3Registry.shared.pack(id: patch.packID) != nil
                 }
-                return imported.synthesis != nil
+                return imported.synthesis.map { !$0.review.hasBlockingErrors } ?? false
             case .createNew:
-                return v3Synthesis != nil || canSaveManifest
+                if let synthesis = v3Synthesis {
+                    return !synthesis.review.hasBlockingErrors && pluginCreator.text == synthesis.packJSONText
+                }
+                return canSaveManifest
 
             }
         }
@@ -129,7 +137,9 @@ final class ExtensionStudioModel: ObservableObject {
         return false
     }
 
-    func discardDraft() {
+    @discardableResult
+    func discardDraft() -> Bool {
+        guard !isBusy, !isSaving else { return fail("Wait for the current operation before replacing this draft.") }
         target = .globalCommand
         packStudioMode = .createNew
         name = ""; icon = "sparkles"; keywordsText = ""; fileFilterText = ""
@@ -144,10 +154,11 @@ final class ExtensionStudioModel: ObservableObject {
         commandID = UUID(); selectionID = UUID()
         originalCommand = nil; originalSelection = nil
         markSaved()
+        return true
     }
 
     func open(command: SystemCommand) {
-        discardDraft()
+        guard discardDraft() else { return }
         originalCommand = command
         commandID = command.id
         name = command.name; icon = command.icon; keywordsText = command.keywords.joined(separator: ", ")
@@ -157,7 +168,7 @@ final class ExtensionStudioModel: ObservableObject {
     }
 
     func open(selection: UserSelectionExtensionItem) {
-        discardDraft()
+        guard discardDraft() else { return }
         target = .selectionExtension
         originalSelection = selection; selectionID = selection.id
         name = selection.name; icon = selection.icon; fileFilterText = selection.fileExtensions.joined(separator: ", ")
@@ -179,6 +190,10 @@ final class ExtensionStudioModel: ObservableObject {
             || (upgradePackID != nil && upgradePackID != selectedUpgradePackID)
             || (explicitMode != nil && explicitMode != packStudioMode)
             || (bundleID != nil && bundleID != targetBundleID)
+            || (contextFile != nil && contextFile != previewContextFileURL)
+        guard !changesIntent || (!isBusy && !isSaving) else {
+            return fail("Wait for the current operation before opening another item.")
+        }
         guard !hasUnsavedChanges || !changesIntent else {
             return fail("Your draft is still open. Keep editing it, or discard it before opening another item.")
         }
@@ -212,7 +227,7 @@ final class ExtensionStudioModel: ObservableObject {
     /// to synthesize a complete command, selection extension, `.doraxpack` v2/v3 plugin, or Notch action.
     func generateWithAI(prompt rawPrompt: String) async {
         let description = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !description.isEmpty, !isGeneratingAI else { return }
+        guard !description.isEmpty, !isBusy else { return }
         isGeneratingAI = true
         statusMessage = nil
         statusIsError = false
@@ -303,6 +318,7 @@ final class ExtensionStudioModel: ObservableObject {
     }
 
     func runDryTest() async {
+        guard !isBusy else { return }
         isTesting = true
         defer { isTesting = false }
 
@@ -547,6 +563,9 @@ final class ExtensionStudioModel: ObservableObject {
         statusIsError = false
         defer { isSaving = false }
         guard canSaveCurrent else {
+            if let synthesis = v3Synthesis, pluginCreator.text != synthesis.packJSONText {
+                return fail("The manifest changed after generation. Regenerate and review the pack before installing; your edits are still here.")
+            }
             return fail(target == .appPlugin && packStudioMode != .createNew
                 ? "Generate and review the selected pack operation before saving."
                 : "Enter a name and content, or fix the manifest diagnostics before saving.")

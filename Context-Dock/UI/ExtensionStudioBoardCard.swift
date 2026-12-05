@@ -292,6 +292,7 @@ struct ExtensionStudioBoardCard: View {
     private var isWindowHosted: Bool { prompt == nil }
 
     private func replaceDraft(_ action: () -> Void) {
+        guard !studio.isBusy, !studio.isSaving else { return }
         if studio.hasUnsavedChanges {
             let alert = NSAlert()
             alert.messageText = "Discard the current Studio draft?"
@@ -313,7 +314,7 @@ struct ExtensionStudioBoardCard: View {
             alert.addButton(withTitle: "Discard and Close")
             switch alert.runModal() {
             case .alertFirstButtonReturn: break
-            case .alertThirdButtonReturn: studio.discardDraft()
+            case .alertThirdButtonReturn: guard studio.discardDraft() else { return }
             default: return
             }
         }
@@ -388,6 +389,7 @@ struct ExtensionStudioBoardCard: View {
                             Text(target.title).tag(target)
                         }
                     }
+                    .disabled(studio.isBusy || studio.isSaving)
                     TextField("Describe what to build", text: $studio.windowQuery)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(generateFromWindow)
@@ -401,6 +403,7 @@ struct ExtensionStudioBoardCard: View {
             HStack(alignment: .top, spacing: 0) {
                 leftEditorColumn
                     .frame(width: 356)
+                    .disabled(studio.isBusy || studio.isSaving)
                 Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
                 rightPreviewColumn
                     .frame(maxWidth: .infinity)
@@ -431,6 +434,7 @@ struct ExtensionStudioBoardCard: View {
             guard let prompt else { return }
             syncHeaderBar()
             ScopedListKeyBridge.shared.stepHeaderMode = { delta in
+                guard !studio.isBusy else { return false }
                 let all = ExtensionStudioTarget.allCases
                 guard let idx = all.firstIndex(of: studio.target) else { return false }
                 if delta > 0 {
@@ -461,6 +465,12 @@ struct ExtensionStudioBoardCard: View {
                 return studio.saveCurrent()
             }
         }
+        .onChange(of: pluginCreator.text) { _, text in
+            if let synthesis = studio.v3Synthesis, text != synthesis.packJSONText {
+                studio.statusIsError = true
+                studio.statusMessage = "Manifest changed. Regenerate and review before installing; your edits are preserved."
+            }
+        }
         .onChange(of: studio.target) { _, _ in syncHeaderBar() }
         .onChange(of: studio.isGeneratingAI) { _, _ in syncHeaderBar() }
         .onDisappear {
@@ -481,8 +491,9 @@ struct ExtensionStudioBoardCard: View {
             selectedFilter: studio.target.title,
             isRefreshing: studio.isGeneratingAI,
             placeholder: "Describe what to build (↵)",
-            onBack: { _ = prompt.leaveScopeForGlobal() },
+            onBack: { closeStudio() },
             onSelectFilter: { chosen in
+                guard !studio.isBusy else { return }
                 if let match = ExtensionStudioTarget.allCases.first(where: { $0.title == chosen }) {
                     withAnimation(FluidMotion.selectionGlide) {
                         studio.target = match
@@ -557,8 +568,9 @@ struct ExtensionStudioBoardCard: View {
                             }
                             Spacer(minLength: 4)
                             Button {
+                                guard !studio.isBusy else { return }
+                                studio.isSynthesizingV3 = true
                                 Task {
-                                    studio.isSynthesizingV3 = true
                                     let activeURL = DoraxContextBridge.activeBrowserURL(for: activeBrowserApp)
                                     let res = await DoraxPackV3Builder.buildForTarget(
                                         bundleID: activeAppBundleID,
@@ -587,8 +599,9 @@ struct ExtensionStudioBoardCard: View {
                                 ForEach(DoraxPackV3Template.allCases) { tpl in
                                     Button {
                                         studio.selectedV3Template = tpl
+                                        guard !studio.isBusy else { return }
+                                        studio.isSynthesizingV3 = true
                                         Task {
-                                            studio.isSynthesizingV3 = true
                                             let activeURL = DoraxContextBridge.activeBrowserURL(for: activeBrowserApp)
                                             let res = await DoraxPackV3Builder.buildForTarget(
                                                 bundleID: activeAppBundleID,
@@ -955,18 +968,10 @@ struct ExtensionStudioBoardCard: View {
 
                         // 4. One-Click Install
                         HStack(spacing: 8) {
-                            Button("Install Pack (.doraxpack v3)") {
-                                do {
-                                    let installed = try DoraxPackV3Builder.approveAndInstall(syn)
-                                    studio.statusMessage = "Installed \(installed.name) (.doraxpack v3)"
-                                    studio.v3Synthesis = nil
-                                } catch {
-                                    studio.statusMessage = "Install failed: \(error.localizedDescription)"
-                                }
-                            }
+                            Button("Install Pack (.doraxpack v3)") { _ = studio.saveCurrent() }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
-                            .disabled(syn.review.hasBlockingErrors)
+                            .disabled(!studio.canSaveCurrent || studio.isSaving)
 
                             Button("Dismiss") { studio.v3Synthesis = nil }
                                 .buttonStyle(.bordered)
