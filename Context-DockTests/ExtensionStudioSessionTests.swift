@@ -150,4 +150,21 @@ struct ExtensionStudioSessionTests {
         #expect(!model.saveManifest())
         #expect(model.previewContextFileURL == fixture)
     }
+
+    @Test func renamingPinnedCapabilityPreservesAppScopeOrderAndPersistence() throws {
+        let suite = "dorax.studio-pins.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pins = NotchPinStore(userDefaultsSuite: suite)
+        pins.toggle("first", for: "fixture.one")
+        pins.toggle("old", for: "fixture.one")
+        pins.toggle("last", for: "fixture.one")
+        pins.toggle("old", for: "fixture.two")
+        pins.toggle("new", for: "fixture.two")
+        pins.replaceCapabilityID("old", with: "new")
+        #expect(pins.pinnedIDs(for: "fixture.one") == ["first", "new", "last"])
+        #expect(pins.pinnedIDs(for: "fixture.two") == ["new"])
+        #expect(Set(pins.pins.keys) == ["fixture.one", "fixture.two"])
+        #expect(NotchPinStore(userDefaultsSuite: suite).pins == pins.pins)
+    }
 }

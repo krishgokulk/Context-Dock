@@ -484,10 +484,12 @@ final class ExtensionStudioModel: ObservableObject {
             )
             cmd.name = cleanName; cmd.icon = resolvedIcon; cmd.keywords = kws.isEmpty ? [cleanName.lowercased()] : kws
             cmd.scriptType = scriptType; cmd.script = scriptOrPrompt
+            let previousCapabilityID = originalCommand.map { GlobalCommandCapabilities.capabilityID(for: $0) }
             do {
                 if let commandPersistence { try commandPersistence(cmd) }
                 else { try SystemCommandsRegistry.shared.install(cmd) }
             } catch { return fail("Save failed: \(error.localizedDescription)") }
+            originalCommand = cmd
             if commandPersistence != nil {
                 statusMessage = "Saved \(cleanName)"
                 return true
@@ -496,6 +498,8 @@ final class ExtensionStudioModel: ObservableObject {
 
             // Use the same interpreter, effects, and approvals as Global Context.
             let capID = GlobalCommandCapabilities.capabilityID(for: cmd)
+            if let previousCapabilityID { NotchPinStore.shared.replaceCapabilityID(previousCapabilityID, with: capID) }
+            NotchPinStore.shared.replaceCapabilityID("user.syscmd.\(cmd.id.uuidString)", with: capID)
             CapabilityRegistry.shared.refreshGlobalCommands()
             NotificationCenter.default.post(name: .globalSearchIndexRebuildRequested, object: nil)
 
