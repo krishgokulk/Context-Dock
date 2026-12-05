@@ -109,7 +109,7 @@ final class ExtensionStudioModel: ObservableObject {
     }
 
     var canSaveManifest: Bool {
-        guard target == .appPlugin, !pluginCreator.isDrafting, !pluginCreator.isBuildingPack else { return false }
+        guard target == .appPlugin, !isBusy else { return false }
         if let data = pluginCreator.text.data(using: .utf8),
            let meta = try? JSONDecoder().decode(DoraxPackMetadata.self, from: data), meta.isV3 {
             return DoraxPackV3Registry.shared.pack(id: meta.id) != nil
@@ -125,8 +125,10 @@ final class ExtensionStudioModel: ObservableObject {
         statusIsError = false
         defer { isSaving = false }
         let saved = saveDraft()
-        if saved { markSaved() }
-        else { statusIsError = true }
+        if saved {
+            v3Synthesis = nil
+            markSaved()
+        } else { statusIsError = true }
         return saved
     }
 
@@ -199,7 +201,7 @@ final class ExtensionStudioModel: ObservableObject {
         }
         let wasClean = !hasUnsavedChanges
         target = initialTarget
-        previewContextFileURL = contextFile
+        if let contextFile { previewContextFileURL = contextFile }
         statusMessage = nil
         statusIsError = false
         if let upgradePackID, !upgradePackID.isEmpty {
@@ -492,44 +494,8 @@ final class ExtensionStudioModel: ObservableObject {
             }
             SystemCommandsRegistryObserver.shared.reload()
 
-            // Register in CapabilityRegistry so it can ALSO run directly from Dynamic Notch!
-            let capID = "user.syscmd.\(cmd.id.uuidString)"
-            let targetBid = target == .globalCommand || targetBundleID.isEmpty ? "global" : targetBundleID
-            let capability = AICapability(
-                id: capID,
-                title: cleanName,
-                appBundleID: targetBid == "global" ? nil : targetBid,
-                inputSchema: AICapabilityInputSchema(fields: []),
-                riskLevel: .low,
-                runsWithoutAdapter: true,
-                executor: { _ in
-                    if scriptType == "url" {
-                        let rawURL = cmd.script.replacingOccurrences(of: "{query}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let u = URL(string: rawURL) {
-                            await MainActor.run { NSWorkspace.shared.open(u) }
-                        }
-                        return AICapabilityExecutionResult(success: true, output: "Opened \(cleanName)")
-                    } else if scriptType == "aiPrompt" {
-                        let reply = (try? await PanelAssistant.ask(
-                            cmd.script,
-                            title: cleanName,
-                            subtitle: "Notch Action",
-                            extraPrompt: "Be concise.",
-                            history: [],
-                            provider: AppSettings.shared.selectedAIProvider
-                        )) ?? "Completed \(cleanName)"
-                        return AICapabilityExecutionResult(success: true, output: String(reply.prefix(240)))
-                    } else {
-                        let process = Process()
-                        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                        process.arguments = ["-lc", cmd.script]
-                        process.standardInput = FileHandle.nullDevice
-                        try? process.run()
-                        return AICapabilityExecutionResult(success: true, output: "Ran \(cleanName)")
-                    }
-                }
-            )
-            CapabilityRegistry.shared.register(capability)
+            // Use the same interpreter, effects, and approvals as Global Context.
+            let capID = GlobalCommandCapabilities.capabilityID(for: cmd)
             CapabilityRegistry.shared.refreshGlobalCommands()
             NotificationCenter.default.post(name: .globalSearchIndexRebuildRequested, object: nil)
 

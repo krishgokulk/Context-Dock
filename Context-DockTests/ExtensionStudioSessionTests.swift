@@ -135,4 +135,19 @@ struct ExtensionStudioSessionTests {
         #expect(model.hasUnsavedChanges)
         #expect(model.pluginCreator.text == "edited manifest")
     }
+
+    @Test func hostHandoffPreservesSelectionFixtureAndBusySaveIsRefused() {
+        let model = ExtensionStudioModel(persistCommand: { _ in }, persistSelection: { _ in })
+        let fixture = URL(fileURLWithPath: "/tmp/dorax-selection-fixture.txt")
+        #expect(model.configure(initialTarget: .selectionExtension, contextFile: fixture))
+        model.name = "Fixture"
+        model.scriptOrPrompt = "Summarize {text}"
+        #expect(model.configure(initialTarget: .selectionExtension))
+        #expect(model.previewContextFileURL == fixture)
+        model.target = .appPlugin
+        model.isSynthesizingV3 = true
+        #expect(!model.canSaveManifest)
+        #expect(!model.saveManifest())
+        #expect(model.previewContextFileURL == fixture)
+    }
 }

@@ -37,6 +37,7 @@ struct PluginCreatorPane: View {
         HSplitView {
             editor
                 .frame(minWidth: 320, idealWidth: 460)
+                .disabled(studio.isBusy || studio.isSaving)
             preview
                 .frame(minWidth: 320)
         }

@@ -1928,7 +1928,7 @@ private struct WindowExtensionCreator: View {
                 Button(showsManifest ? "Show Extension Studio" : "Advanced Manifest Editor") {
                     showsManifest.toggle()
                 }
-                .disabled(!showsManifest && studio.target != .appPlugin)
+                .disabled(studio.isBusy || studio.isSaving || (!showsManifest && studio.target != .appPlugin))
                 .help("The advanced manifest editor edits App Plugin drafts.")
             }
             .padding(.horizontal, 14)
