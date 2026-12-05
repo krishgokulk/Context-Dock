@@ -79,3 +79,5 @@ Never: merge a PR or enable auto-merge, even after the owner says a check passed
 edit `docs/master/00-NOW.md` or `MEMORY.md`; run `scripts/ship.sh`. If an issue is unclear or
 needs an owner decision, comment the question, label it `needs-owner` (remove `in-progress`), and
 stop.
+
+On the Mac, use `./scripts/hand-check.sh --no-build` for baseline live checks and window captures, then run feature-specific checks. Inspect screenshots; baseline success does not verify the feature. Use General Chat by default; scope only to an explicitly selected, already running app holding no private context.

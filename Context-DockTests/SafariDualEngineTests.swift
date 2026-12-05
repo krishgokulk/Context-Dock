@@ -278,33 +278,25 @@ struct SafariExtensionCommandBridgeTimeoutTests {
     @Test("awaitResult returns nil and bridge throws timedOut when no result file appears",
          .timeLimit(.minutes(1)))
     func timeoutWhenNoResultFile() async {
-        // Verify that the bridge correctly times out when the extension doesn't reply.
-        // We can't invoke `run()` (private) or trigger a real AX click without Safari,
-        // so we validate the timeout constant is set to a sane non-zero value.
         #expect(SafariExtensionCommandBridge.defaultTimeout > 0)
         #expect(SafariExtensionCommandBridge.defaultTimeout <= 30)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let bridge = SafariExtensionCommandBridge()
+        #expect(await bridge.awaitResult(at: url, timeout: 0.01) == nil)
     }
 
     @Test("awaitResult reads a pre-written result file within timeout")
     func awaitResultReadsFileWhenPresent() async throws {
-        let requestId = UUID().uuidString
-        guard let url = SafariBridgeKey.resultURL(requestId: requestId) else {
-            return // Can't test without container — skip gracefully.
-        }
-
-        // Write the expected result before the poller checks.
-        let bridgeDir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: bridgeDir, withIntermediateDirectories: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("result.json")
         let body: [String: Any] = ["ok": true, "result": "hello from page"]
         let data = try JSONSerialization.data(withJSONObject: body)
         try data.write(to: url, options: .atomic)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        // We can't call the private awaitResult directly; verify the file is readable
-        // by the same polling logic the bridge uses.
-        let readBack = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
-        #expect(readBack?["ok"] as? Bool == true)
-        #expect(readBack?["result"] as? String == "hello from page")
+        let bridge = SafariExtensionCommandBridge()
+        #expect(await bridge.awaitResult(at: url, timeout: 1) == "hello from page")
+        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test("BridgeError.sensitiveURL carries the block message")

@@ -1911,14 +1911,25 @@ private struct EmbeddedPreviewPanel: View {
 private struct WindowExtensionCreator: View {
     @ObservedObject private var chrome = GeneralChatWindowChromeState.shared
     @State private var showsManifest = false
+    @ObservedObject private var studio = ExtensionStudioModel.shared
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
+                Button("Show in Launcher") {
+                    let studio = ExtensionStudioModel.shared
+                    CornerDockController.shared.showCentred()
+                    CornerDockController.shared.prompt.openExtensionStudio(
+                        target: studio.target, contextBundleID: studio.targetBundleID,
+                        upgradePackID: studio.selectedUpgradePackID.isEmpty ? nil : studio.selectedUpgradePackID,
+                        packStudioMode: studio.packStudioMode)
+                }
                 Button(showsManifest ? "Show Extension Studio" : "Advanced Manifest Editor") {
                     showsManifest.toggle()
                 }
+                .disabled(studio.isBusy || studio.isSaving || (!showsManifest && studio.target != .appPlugin))
+                .help("The advanced manifest editor edits App Plugin drafts.")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)

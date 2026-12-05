@@ -21,7 +21,10 @@ final class PluginCreatorModel: ObservableObject {
     @Published private(set) var previewManifest: PluginManifest?
     @Published private(set) var diagnostics: [PluginDiagnostic] = []
     /// The plugin this was opened on, when it was opened on one.
-    let editingID: String?
+    private(set) var editingID: String?
+    private var savedText: String
+    var hasUnsavedChanges: Bool { text != savedText }
+    @Published private(set) var saveError: String?
 
     /// The AI half. A description goes to the engine; what comes back replaces the text —
     /// the editor is the one place the manifest lives, so the model writes where the person
@@ -62,6 +65,7 @@ final class PluginCreatorModel: ObservableObject {
 
     init(text: String, editingID: String? = nil) {
         self.text = text
+        self.savedText = text
         self.editingID = editingID
         reparse()
         // The runtime's states are what `live` and `runStatus` read; a change there is a
@@ -75,6 +79,10 @@ final class PluginCreatorModel: ObservableObject {
     func open(_ manifest: PluginManifest?) {
         note = nil
         draftError = nil
+        saveError = nil
+        request = ""; selectedTargetBundleID = ""; openAPISpecText = ""
+        editingID = manifest?.id
+        defer { savedText = text }
         guard let manifest else {
             text = PluginCreatorPane.starter
             return
@@ -245,15 +253,22 @@ final class PluginCreatorModel: ObservableObject {
 
     @discardableResult
     func save() throws -> Bool {
+        saveError = nil
         guard let manifest, canSave else { return false }
+        do {
         try PluginInstaller.install(
             [manifest], into: PluginInstaller.userRoot,
             packID: PluginEssentials.packID, packName: PluginEssentials.packName)
         PluginRegistry.shared.reload()
         if manifest.targetApp != nil || manifest.hasPackPayload {
-            _ = try? StorePackInstaller.install(manifest, into: nil)
+            _ = try StorePackInstaller.install(manifest, into: nil)
         }
+        savedText = text
         return true
+        } catch {
+            saveError = "Save failed: \(error.localizedDescription)"
+            throw error
+        }
     }
 
     // MARK: - 4-Stage Agentic AI Pack Builder (Task U8a)

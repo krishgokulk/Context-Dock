@@ -223,6 +223,11 @@ actor SafariExtensionCommandBridge {
     /// there's no in-process signal to wait on.
     private func awaitResult(requestId: String, timeout: TimeInterval) async -> String? {
         guard let url = SafariBridgeKey.resultURL(requestId: requestId) else { return nil }
+        return await awaitResult(at: url, timeout: timeout)
+    }
+
+    /// The production poller accepts a resolved URL so offline fixtures need no App Group.
+    func awaitResult(at url: URL, timeout: TimeInterval) async -> String? {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let deadline = Date().addingTimeInterval(timeout)

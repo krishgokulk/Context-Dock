@@ -62,6 +62,22 @@ final class NotchPinStore: ObservableObject {
         persist()
     }
 
+    /// A command keeps its record ID when renamed; its name-derived capability moves.
+    func replaceCapabilityID(_ oldID: String, with newID: String) {
+        guard oldID != newID else { return }
+        var updated = pins
+        for (bundleID, current) in pins where current.contains(oldID) {
+            var seen: Set<String> = []
+            updated[bundleID] = current.compactMap { id in
+                let replacement = id == oldID ? newID : id
+                return seen.insert(replacement).inserted ? replacement : nil
+            }
+        }
+        guard updated != pins else { return }
+        pins = updated
+        persist()
+    }
+
     private func persist() {
         let sanitized = pins.compactMapValues { $0.isEmpty ? nil : $0 }
         defaults.set(sanitized, forKey: Self.udKey)

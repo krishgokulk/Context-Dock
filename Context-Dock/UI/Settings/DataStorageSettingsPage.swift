@@ -64,8 +64,8 @@ struct DataStorageSettingsPage: View {
                         CacheRow(
                             icon: "brain.head.profile",
                             iconColor: .purple,
-                            title: "General Chat History",
-                            subtitle: "Stored AI conversation context.",
+                            title: "AI Cache",
+                            subtitle: "Cached AI history. Manage saved conversations in Chat.",
                             size: aiHistorySize
                         ) {
                             clearAIHistory()
@@ -189,23 +189,36 @@ struct DataStorageSettingsPage: View {
     // MARK: - Clear actions
 
     private func clearMenuCache() {
-        if let url = baseURL?.appendingPathComponent("AppMenuCapabilities.json") {
-            try? FileManager.default.removeItem(at: url)
+        clearLocalData(at: baseURL?.appendingPathComponent("AppMenuCapabilities.json"), name: "Menu Cache") {
+            menuCacheSize = "0 KB"
         }
-        menuCacheSize = "0 KB"
     }
 
     private func clearAppData() {
-        if let url = baseURL?.appendingPathComponent("apps") {
-            try? FileManager.default.removeItem(at: url)
+        clearLocalData(at: baseURL?.appendingPathComponent("apps"), name: "App Data") {
+            appDataSize = "0 KB"
         }
-        appDataSize = "0 KB"
+    }
+
+    private func clearLocalData(at url: URL?, name: String, onCleared: () -> Void) {
+        guard let url else {
+            showAlert(result: .failure(CocoaError(.fileNoSuchFile)), successMessage: "")
+            return
+        }
+        do {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            onCleared()
+            showAlert(result: .success(()), successMessage: "\(name) cleared.")
+        } catch {
+            showAlert(result: .failure(error), successMessage: "")
+        }
     }
 
     private func clearAIHistory() {
         UserDefaults.standard.removeObject(forKey: "aiChatHistoryData")
         NotificationCenter.default.post(name: .chatHistoryCleared, object: nil)
         aiHistorySize = "0 KB"
+        showAlert(result: .success(()), successMessage: "AI cache cleared. Saved conversations remain in Chat.")
     }
 
     private func showAlert(result: Result<Void, Error>, successMessage: String) {
@@ -296,11 +309,17 @@ private struct CacheRow: View {
                 .frame(minWidth: 56, alignment: .trailing)
 
             Button("Clear") {
-                onClear()
+                let alert = NSAlert()
+                alert.messageText = "Clear \(title)?"
+                alert.informativeText = "This removes the local \(title.lowercased()) data. Export a backup first if you need to keep it."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Clear \(title)")
+                if alert.runModal() == .alertSecondButtonReturn { onClear() }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .tint(.red)
+            .accessibilityLabel("Clear \(title)")
         }
         .padding(.vertical, 11)
     }

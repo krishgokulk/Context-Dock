@@ -779,14 +779,17 @@ struct FileIndexStatusView: View {
 
 // MARK: - Search Directories List View
 struct SearchDirectoriesListView: View {
+    var showsTitle = true
     @ObservedObject var settings = AppSettings.shared
     
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Search Directories")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if showsTitle {
+                    Text("Search Directories")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 
                 Spacer()
                 
@@ -887,10 +890,11 @@ struct SearchDirectoryRow: View {
             }
             .buttonStyle(.borderless)
             .help("Remove directory")
+            .accessibilityLabel("Remove \(directory.displayName) from search")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(0.5))
+        .background(Color(NSColor.controlBackgroundColor))
         .cornerRadius(6)
     }
 }

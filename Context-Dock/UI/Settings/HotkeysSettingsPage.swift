@@ -8,15 +8,33 @@ struct HotkeysSettingsPage: View {
     private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func matches(_ label: String) -> Bool {
-        searchTerm.isEmpty || label.localizedCaseInsensitiveContains(searchTerm)
+        ShortcutSettingsSearch.matches(searchTerm, in: label)
+    }
+
+    private var conflicts: [String] {
+        ShortcutSettingsSearch.conflicts([
+            ("Launch", settings.globalContextHotkeyDisplayString),
+            ("Clipboard Scope", settings.clipboardScopeHotkeyDisplayString),
+            ("App Pet", settings.appChatHotkeyDisplayString),
+            ("Quick Note", settings.quickNoteHotkeyDisplayString),
+            ("Chat Window", settings.chatWindowHotkeyDisplayString),
+            ("Selection Scope", settings.selectionScopeHotkeyDisplayString),
+            ("Capture Text", settings.captureTextHotkeyDisplayString),
+            ("Capture Area", settings.captureAreaHotkeyDisplayString),
+            ("Screenshot", settings.captureScreenshotHotkeyDisplayString)
+        ])
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                TextField("Find a shortcut by action", text: $query)
+                TextField("Find a shortcut by action or keys", text: $query)
                     .textFieldStyle(.roundedBorder)
-                if matches("Launch Shortcut Double-press Command Option") {
+                if !conflicts.isEmpty {
+                    Label("Configured shortcut conflicts: " + conflicts.joined(separator: "; "), systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                if matches("Launch Shortcut Double-press Command Option ⌘⌘ ⌥⌥ \(settings.globalContextHotkeyDisplayString)") {
                     CardSection(title: "Launch Shortcut", systemImage: "bolt.fill") {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 12) {
@@ -81,7 +99,7 @@ struct HotkeysSettingsPage: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Toggle("", isOn: Binding(
+                                Toggle("Double-press Option", isOn: Binding(
                                     get: { settings.useDoubleOptionLaunch },
                                     set: {
                                         settings.useDoubleOptionLaunch = $0
@@ -97,7 +115,7 @@ struct HotkeysSettingsPage: View {
 
                 CardSection(title: "Custom Shortcuts", systemImage: "keyboard") {
                     VStack(spacing: 0) {
-                        if matches("Clipboard Scope") {
+                        if matches("Clipboard Scope \(settings.clipboardScopeHotkeyDisplayString)") {
                             ClipboardHotkeyRecorderRow(
                                 icon: "doc.on.clipboard", iconColor: .orange,
                                 title: "Clipboard Scope",
@@ -221,7 +239,7 @@ struct HotkeysSettingsPage: View {
 
                 CardSection(title: "Scope & Navigation", systemImage: "arrow.up.arrow.down") {
                     VStack(spacing: 0) {
-                        let navBindings = DockKeyMap.navigationBindings.filter { matches($0.title) }
+                        let navBindings = DockKeyMap.navigationBindings.filter { matches("\($0.title) \($0.keysDisplay) \($0.subtitle ?? "")") }
                         ForEach(Array(navBindings.enumerated()), id: \.element.id) { index, binding in
                             if index > 0 { Divider() }
                             HotkeysInfoRow(
@@ -234,7 +252,7 @@ struct HotkeysSettingsPage: View {
 
                 CardSection(title: "Dock Key Map (⌘/ in Dock)", systemImage: "command") {
                     VStack(spacing: 0) {
-                        let dockBindings = DockKeyMap.dockBindings.filter { matches($0.title) }
+                        let dockBindings = DockKeyMap.dockBindings.filter { matches("\($0.title) \($0.keysDisplay) \($0.subtitle ?? "")") }
                         ForEach(Array(dockBindings.enumerated()), id: \.element.id) { index, binding in
                             if index > 0 { Divider() }
                             HotkeysInfoRow(
@@ -299,7 +317,7 @@ struct HotkeysSettingsPage: View {
         clear: @escaping () -> Void,
         apply: @escaping (UInt32, UInt32) -> Void
     ) -> some View {
-        if matches(title) {
+        if matches("\(title) \(display)") {
             ClipboardHotkeyRecorderRow(
                 icon: icon, iconColor: color, title: title, subtitle: subtitle,
                 displayString: display,
@@ -502,5 +520,31 @@ private struct HotkeysInfoRow: View {
             Spacer()
         }
         .padding(.vertical, 10)
+    }
+}
+
+
+/// Search the same key equivalents that Settings displays; this does not register shortcuts.
+enum ShortcutSettingsSearch {
+    static func normalized(_ text: String) -> String {
+        text.lowercased()
+            .replacingOccurrences(of: "⌘", with: " command ")
+            .replacingOccurrences(of: "⌥", with: " option ")
+            .replacingOccurrences(of: "⌃", with: " control ")
+            .replacingOccurrences(of: "⇧", with: " shift ")
+            .replacingOccurrences(of: "↩", with: " return ")
+    }
+
+    static func matches(_ query: String, in text: String) -> Bool {
+        let words = normalized(query).split(whereSeparator: \.isWhitespace)
+        let haystack = normalized(text)
+        return words.allSatisfy { haystack.contains($0) }
+    }
+
+    static func conflicts(_ bindings: [(String, String)]) -> [String] {
+        let configured = bindings.filter { !$0.1.isEmpty && $0.1 != "Not Set" }
+        return Dictionary(grouping: configured, by: { $0.1 }).filter { $0.value.count > 1 }
+            .map { key, values in key + ": " + values.map { $0.0 }.sorted().joined(separator: ", ") }
+            .sorted()
     }
 }

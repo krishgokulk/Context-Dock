@@ -1186,7 +1186,7 @@ struct DoraxPackV3Tests {
         DockAuraEngine.shared.deactivate(id: "toast:system-utilities")
 
         // Verify ExtensionStudioModel saveCurrent() across Global, Selection, and Notch targets
-        let studio = ExtensionStudioModel.shared
+        let studio = ExtensionStudioModel()
         let uniqueSuffix = UUID().uuidString.prefix(6)
 
         studio.target = .globalCommand
@@ -1215,7 +1215,7 @@ struct DoraxPackV3Tests {
         #expect(studio.saveCurrent())
         let savedNotch = SystemCommandsRegistry.shared.commands.first { $0.name == studio.name }
         #expect(savedNotch != nil)
-        let capID = savedNotch.map { "user.syscmd.\($0.id.uuidString)" }
+        let capID = savedNotch.map { GlobalCommandCapabilities.capabilityID(for: $0) }
         if let capID {
             #expect(NotchPinStore.shared.isPinned(capID, for: studio.targetBundleID))
             NotchPinStore.shared.toggle(capID, for: studio.targetBundleID)
