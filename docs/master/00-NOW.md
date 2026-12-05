@@ -12,7 +12,7 @@
 
 Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 
-- **Settings interiors, Creator parity and hand-check completion:** draft PR #530 (`codex/finish-agent-hand-check`), following merged #522. Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable record identities, save errors, responsive interiors and safe live-check tooling. Full CI and 47 affected local regression tests passed; independent review has no remaining blockers. Renewed profiles allowed the canonical signed launch. All eight Settings pages were inspected in dark mode, with representative light-mode checks; Creator draft handoff and discard confirmation were verified in both hosts. The full local gate passed: `./scripts/check.sh --full`, 4,056 tests passed, zero failed or skipped. Screenshot publication awaits specific approval. Owner authorized completion and merge of this work, explicitly excluding the ongoing **Antigravity Subscription App Capabilities** task. Privacy/FDA/browser work is already incorporated in #522 and is preserved in an archived dirty worktree; it must not be reapplied.
+No further queue task has started. **#40 B7 Accessibility is next** after PR #530. Antigravity Subscription App Capabilities remains excluded from this completion task.
 
 ## Queued (next)
 
@@ -22,6 +22,18 @@ Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Done (most recent first)
+
+**Task #35 follow-up (PR #530): Settings interiors, Creator parity and safe hand-check tooling (2026-12-05):**
+- Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable command/selection identities, failure preservation, busy guards, canonical capability execution and Notch-pin migration on rename.
+- Source/action navigation, displayed-key shortcut search, responsive integrations, named Advanced sections, launcher preview and targeted maintenance confirmation/results. All eight Settings pages inspected in light/dark; two-way Creator draft handoff/discard and six centre/bottom General/Global states checked live.
+- Full combined CI and 47 affected regressions passed. `./scripts/check.sh --full` passed with 4,056 tests, zero failed/skipped; canonical signed app relaunched. Final docs-only CI/merge status is authoritative on [PR #530](https://github.com/krishgokulk/Context-Dock/pull/530).
+- Both original dirty worktrees archived reversibly. Privacy/FDA/browser work already shipped in #522 and was not reapplied; all seven original hand-check files were verified byte-for-byte after archival. Unrelated untracked files were left untouched.
+- Owner authorized completion and merge, excluding Antigravity Subscription App Capabilities. Screenshot publication remains pending specific external-upload approval; local evidence is preserved. VoiceOver/minimum-size matrix belongs to #40. Owner hand checks below remain unclaimed.
+
+## Hand-check queue
+
+- **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
+
 
 **Task #509 (PRs #527, #529): Pet memory Settings list + collapsible UX (2026-12-04):**
 - Added **Pet & Global Memory** in **Settings ▸ Advanced ▸ Storage & Backups** (`PetMemorySettingsSection.swift`, `DataStorageSettingsPage.swift`, `SettingsSearch.swift`) with collapsed-by-default scopes (`Dora (General Chat)`, per-Pet `PetMemoryRecord`s, and Combined Chat workspaces), live search filtering (`Filter memories…`), 8-row pagination (`Show all N memories…`), confirm/edit/pin/delete, per-group `Clear`, and collapsible **Markdown Memory** files.
