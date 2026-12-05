@@ -126,8 +126,8 @@ final class DoraXMCPServer: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func startIfEnabled() {
-        guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+    func startIfEnabled(defaults: UserDefaults = .standard) {
+        guard defaults.bool(forKey: Self.enabledKey) else { return }
         start()
     }
 

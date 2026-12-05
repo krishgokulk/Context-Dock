@@ -551,7 +551,7 @@ struct DoraXMCPServerCard: View {
                             Circle()
                                 .fill(server.isRunning ? Color.green : Color.orange)
                                 .frame(width: 8, height: 8)
-                            Text(server.isRunning ? "Running on http://127.0.0.1:\(DoraXMCPServer.port)/mcp" : "Starting server…")
+                            Text(server.isRunning ? "Running on \(DoraXMCPServer.endpointURL)" : "Starting server…")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(server.isRunning ? .primary : .secondary)
                             Spacer()

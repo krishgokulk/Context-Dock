@@ -71,6 +71,9 @@ End-to-end audit and hardening pass of the agent turn loop, tool core, side-effe
   - The only 2 failures under parallel suite load were pre-existing `< 10s` process-timeout checks (`PluginScriptRunnerTests/aScriptThatHangsIsKilledAtItsTimeout()` at `11.01s` and `ShellProcessTests/timeoutKillsProcess()` at `34.63s`); running those two suites in isolation passed (**9 passed, 0 failed**).
 - Targeted regression suites:
   - [Context-DockTests/HarnessAuditHardeningTests.swift](../../Context-DockTests/HarnessAuditHardeningTests.swift) (`14` `@Test` cases), [Context-DockTests/ToolEffectTests.swift](../../Context-DockTests/ToolEffectTests.swift), and [Context-DockTests/TurnDriverReplayTests.swift](../../Context-DockTests/TurnDriverReplayTests.swift) (`19` `@Test` cases): **45 passed, 0 failed**.
+  - [Context-DockTests/DoraXMCPServerTests.swift](../../Context-DockTests/DoraXMCPServerTests.swift) + [HarnessAuditHardeningTests.swift](../../Context-DockTests/HarnessAuditHardeningTests.swift): **16 passed, 0 failed** after isolating `startIfEnabled(defaults:)` from `UserDefaults.standard` so running tests no longer clears `doraxMCPServerEnabled` (and fixed locale comma formatting `8,213` → `8213` in [AIProviderDiagnosticsView.swift](../../Context-Dock/UI/Settings/AIProviderDiagnosticsView.swift)).
+- Live hand-check against running Debug app (`127.0.0.1:8213/mcp` + Corner):
+  - Verified Bearer auth (`401` unauthenticated), `tools/list` (`18` tools), read-only `dorax_frontmost_app`, unattended refusals (`dorax_remember`, `dorax_write_output_file`, tainted `script`), fail-closed stale `X-DoraX-Turn-ID`, and `corner.sh general`/`hide`.
 
 ---
 
