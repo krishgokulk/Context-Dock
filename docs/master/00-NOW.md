@@ -12,7 +12,7 @@
 
 Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 
-No further queue task has started. **#40 B7 Accessibility is next** after PR #530. Antigravity Subscription App Capabilities remains excluded from this completion task.
+Harness audit hardening + Rex dynamic actions/smart menus integration is being verified on `codex/merge-harness-rex` (owner requested commit/merge/launch, 2026-12-05). **#40 B7 Accessibility is next**; it has not started.
 
 ## Queued (next)
 
@@ -23,9 +23,13 @@ No further queue task has started. **#40 B7 Accessibility is next** after PR #53
 
 ## Hand-check queue
 
+- **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
+
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Rex dynamic actions and smart menus (2026-12-05, integration pending):** existing commits `7d4e8f17` and `053cc03d` provide dynamic pack action catalogs, headless Rex pack, menu availability, per-app Installed Packs/Live App Actions and Via CLI badges. Combined with harness commits through `80542724`; current Settings/Creator fixes from #530 are retained.
 
 **Task #35 follow-up (PR #530): Settings interiors, Creator parity and safe hand-check tooling (2026-12-05):**
 - Implements the [interiors and Creator plan](../superpowers/specs/2026-12-03-settings-interiors-and-creator-parity.md): shared authoring state/save coordination, stable command/selection identities, failure preservation, busy guards, canonical capability execution and Notch-pin migration on rename.
@@ -944,6 +948,8 @@ Also open: cloud sessions must never merge their own PR (#114 merged before revi
 - #224, #210, #194 — merged without a hand check on the owner's word, 2026-10-11 (none was `Hand check: required`).
 
 ## Hand-check queue
+
+- **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
 
 - (none waiting; #175's injection test passed with #187 on 2026-10-06)
 
