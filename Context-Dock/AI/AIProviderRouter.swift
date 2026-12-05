@@ -657,6 +657,7 @@ final class AIProviderRouter {
         conversationHistory: [ChatMessage] = [],
         attachments: [AIAttachment] = []
     ) async throws -> String {
+        let context = PrivateContextPolicy.redact(context, for: provider)
         let contextPrompt = withGlobalContext(rawContextPrompt)
         let request = AIRequest(
             text: message,

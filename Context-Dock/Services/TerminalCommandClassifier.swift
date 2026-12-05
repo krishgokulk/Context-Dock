@@ -111,7 +111,7 @@ class TerminalCommandClassifier {
         ("^echo\\s+\\$", .systemInfo, "Print environment variable"),
         ("^ifconfig(\\s|$)", .networkOperation, "Show network interfaces"),
         ("^ipconfig\\s", .networkOperation, "Show IP configuration"),
-        ("^networksetup\\s", .networkOperation, "Show network configuration"),
+        ("^networksetup\\s+-(list|get|info)", .networkOperation, "Show network configuration"),
         ("^netstat\\s", .networkOperation, "Show network statistics"),
         ("^scutil\\s", .networkOperation, "Show network configuration"),
         ("^airport\\s+-I$", .networkOperation, "Show Wi-Fi status"),
@@ -146,19 +146,14 @@ class TerminalCommandClassifier {
         ("^git\\s+status", .gitOperation, "Show repository status"),
         ("^git\\s+log", .gitOperation, "Show commit history"),
         ("^git\\s+diff(?!.*--cached)", .gitOperation, "Show changes"),
-        ("^git\\s+branch(?!\\s+-[dD])", .gitOperation, "List branches"),
+        ("^git\\s+branch(\\s+(--list|-a|--all|-r|--remotes|-v|-vv|--show-current|--format(=|\\s)\\S+))*$", .gitOperation, "List branches"),
         ("^git\\s+remote\\s+-v", .gitOperation, "Show remote URLs"),
         ("^git\\s+show\\s", .gitOperation, "Show commit details"),
-        ("^git\\s+tag(?!\\s+-[dD])", .gitOperation, "List tags"),
+        ("^git\\s+tag(\\s+(-l|--list|-n\\d*|--sort(=|\\s)\\S+))*$", .gitOperation, "List tags"),
         ("^git\\s+config\\s+--list", .gitOperation, "List git config"),
         ("^git\\s+rev-parse", .gitOperation, "Parse git references"),
         ("^git\\s+ls-files", .gitOperation, "List tracked files"),
         ("^git\\s+blame\\s", .gitOperation, "Show file annotations"),
-
-        // Safe application commands
-        ("^open\\s+-a\\s", .applicationControl, "Open application"),
-        ("^open\\s+https?://", .applicationControl, "Open URL in browser"),
-        ("^open\\s+\\./?$", .applicationControl, "Open current directory"),
 
         // Echo for display
         ("^echo\\s+[^>|&$`]+$", .shellOperation, "Display text"),

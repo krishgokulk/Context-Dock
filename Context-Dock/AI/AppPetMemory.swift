@@ -223,9 +223,10 @@ enum PetMemoryMarkdownCodec {
                 }
 
                 let provenance = parseProvenance(commentLines: commentLines, defaultPetID: petID)
-                let capturedAt = parseMetadataDate(key: "captured-at", lines: commentLines) ?? Date()
+                let parsedCapturedAt = parseMetadataDate(key: "captured-at", lines: commentLines)
+                let capturedAt = parsedCapturedAt ?? Date()
                 let id = parseMetadataValue(key: "id", lines: commentLines)
-                    ?? stableFallbackID(fact: factRaw, capturedAt: capturedAt, lineIndex: i)
+                    ?? stableFallbackID(fact: factRaw, capturedAt: parsedCapturedAt, lineIndex: i)
                 let pinnedComment = parseMetadataValue(key: "pinned", lines: commentLines) == "true"
                 let tags = parseMetadataValue(key: "tags", lines: commentLines)?
                     .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
@@ -249,8 +250,9 @@ enum PetMemoryMarkdownCodec {
         return records
     }
 
-    private static func stableFallbackID(fact: String, capturedAt: Date, lineIndex: Int) -> String {
-        let seed = "\(fact)|\(Int(capturedAt.timeIntervalSince1970))|\(lineIndex)"
+    private static func stableFallbackID(fact: String, capturedAt: Date?, lineIndex: Int) -> String {
+        let timestampPart = capturedAt.map { String(Int($0.timeIntervalSince1970)) } ?? "none"
+        let seed = "\(fact)|\(timestampPart)|\(lineIndex)"
         var hash: UInt64 = 14695981039346656037
         for byte in seed.utf8 {
             hash ^= UInt64(byte)
@@ -617,6 +619,10 @@ final class AppPetMemoryController {
     /// - `.general`: loads ONLY Tier 3 (Global Context). Mail/Safari Pet memory is NEVER loaded.
     /// - `.appPet`: loads Tier 1 (that Pet's admitted memories, pinned first) + Tier 3 (Global Context).
     /// - `.combined`: loads Tier 2 (shared working memory) + Tier 1 for participating Pets + Tier 3 (Global Context).
+    private var markdownStore: MarkdownMemoryStore {
+        rootOverride.map { MarkdownMemoryStore(rootOverride: $0) } ?? .shared
+    }
+
     func promptContextBlock(
         query: String,
         scope: GeneralChatScope,
@@ -629,11 +635,11 @@ final class AppPetMemoryController {
         switch kind {
         case .general:
             // Tier 3 ONLY.
-            let global = MarkdownMemoryStore.shared.contextBlock(query: query, appBundleID: nil)
+            let global = markdownStore.contextBlock(query: query, appBundleID: nil)
             if !global.isEmpty {
                 sections.append(global)
             }
-            chips.append(contentsOf: MarkdownMemoryStore.shared.relevantSourceChips(query: query, appBundleID: nil))
+            chips.append(contentsOf: markdownStore.relevantSourceChips(query: query, appBundleID: nil))
 
         case .appPet(let petID):
             // Tier 1 + Tier 3.
@@ -647,11 +653,11 @@ final class AppPetMemoryController {
                 sections.append(petLines.joined(separator: "\n"))
                 chips.append("\(petID.dockBundleID) memory")
             }
-            let global = MarkdownMemoryStore.shared.contextBlock(query: query, appBundleID: petID.bundleID)
+            let global = markdownStore.contextBlock(query: query, appBundleID: petID.bundleID)
             if !global.isEmpty {
                 sections.append(global)
             }
-            chips.append(contentsOf: MarkdownMemoryStore.shared.relevantSourceChips(query: query, appBundleID: petID.bundleID))
+            chips.append(contentsOf: markdownStore.relevantSourceChips(query: query, appBundleID: petID.bundleID))
 
         case .combined:
             // Tier 2 + Tier 1 (participating Pets) + Tier 3.
@@ -690,11 +696,11 @@ final class AppPetMemoryController {
                 }
             }
 
-            let global = MarkdownMemoryStore.shared.contextBlock(query: query, appBundleID: nil)
+            let global = markdownStore.contextBlock(query: query, appBundleID: nil)
             if !global.isEmpty {
                 sections.append(global)
             }
-            chips.append(contentsOf: MarkdownMemoryStore.shared.relevantSourceChips(query: query, appBundleID: nil))
+            chips.append(contentsOf: markdownStore.relevantSourceChips(query: query, appBundleID: nil))
         }
 
         return (sections.joined(separator: "\n\n"), chips)

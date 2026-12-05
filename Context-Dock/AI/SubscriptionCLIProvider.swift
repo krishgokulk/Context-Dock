@@ -23,8 +23,9 @@ enum SubscriptionCLIProvider {
         let settings = AppSettings.shared
         switch provider {
         case .claudeCode:
+            let fitted = ChatHistoryBudget.fit(history, provider: .claudeCode)
             return try await ClaudeCodeCLIService.send(
-                prompt: ClaudeCodeCLIService.promptWithHistory(message: message, history: history),
+                prompt: ClaudeCodeCLIService.promptWithHistory(message: message, history: fitted),
                 systemPrompt: systemPrompt,
                 model: settings.claudeCodeModel.isEmpty ? nil : settings.claudeCodeModel,
                 refusesChanges: refusesChanges,
@@ -38,6 +39,7 @@ enum SubscriptionCLIProvider {
             return try await AntigravityCLIService.sendSubscription(
                 message: message, systemPrompt: systemPrompt, history: history,
                 model: settings.antigravitySubscriptionModel.isEmpty ? nil : settings.antigravitySubscriptionModel,
+                refusesChanges: refusesChanges,
                 onProgress: onProgress)
         default:
             throw AIServiceError.unsupportedProvider("Provider does not use a subscription CLI")

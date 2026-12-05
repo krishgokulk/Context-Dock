@@ -2348,7 +2348,8 @@ extension DockCore {
     /// Returns nil when the query is not a timer request or no duration is found (#188).
     static func parseOnDeviceTimerSeconds(_ query: String) -> Int? {
         let lower = query.lowercased().trimmingCharacters(in: .whitespaces)
-        guard lower.contains("timer") || lower.contains("countdown") || lower.contains("alarm")
+        let words = DataLane.wordSet(in: query)
+        guard words.contains("timer") || words.contains("countdown") || words.contains("alarm")
             || lower.range(of: #"\bremind\b.*\bin\b"#, options: .regularExpression) != nil
         else { return nil }
         let pattern = #"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|seconds?|secs?)\b"#
@@ -4497,9 +4498,9 @@ extension DockCore {
 
     @MainActor
     private func structuredSafariTabs(for query: String, bundleID: String) -> [BrowserTabAction] {
-        let lower = query.lowercased()
+        let words = DataLane.wordSet(in: query)
         guard bundleID == "com.apple.Safari" || bundleID.hasPrefix("com.apple.Safari.WebApp"),
-            lower.contains("tab")
+            words.contains("tab") || words.contains("tabs")
         else { return [] }
         return ContextDetector.shared.getAllSafariTabs().prefix(40).map {
             BrowserTabAction(
@@ -4511,14 +4512,17 @@ extension DockCore {
     private func isSafariPageLinkReadQuery(_ query: String, bundleID: String) -> Bool {
         guard bundleID == "com.apple.Safari" || bundleID.hasPrefix("com.apple.Safari.WebApp")
         else { return false }
-        let lower = query.lowercased()
-        let asksForLinks = lower.contains("link") || lower.contains("urls on")
-        let reads = [
+        let words = DataLane.words(in: query)
+        let wordSet = Set(words)
+        let asksForLinks = wordSet.contains("link") || wordSet.contains("links")
+            || DataLane.containsPhrase(["urls", "on"], in: words)
+        let readWords: Set<String> = [
             "show", "list", "find", "extract", "what", "which", "contain", "contains",
-            "has", "have", "any", "are there", "is there", "does", "tell me"
-        ].contains {
-            lower.contains($0)
-        }
+            "has", "have", "any", "does",
+        ]
+        let readPhrases: [[String]] = [["are", "there"], ["is", "there"], ["tell", "me"]]
+        let reads = !wordSet.isDisjoint(with: readWords)
+            || readPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
         return asksForLinks && reads
     }
 
@@ -5623,10 +5627,11 @@ extension DockCore {
                         }
                     )
 
+                    let stoppedByBudget = TurnRecorder.current?.isBudgetStop == true
                     // Verification. The app knows which tools ran; the model does not get to
                     // assert otherwise. An answer claiming completed work when nothing
                     // executed is corrected against that record, once.
-                    if AgentAnswerVerifier.claimsUnperformedWork(
+                    if !stoppedByBudget, AgentAnswerVerifier.claimsUnperformedWork(
                         answer: finalResponse, executed: executed) {
                         await MainActor.run { setGeneralAIProgress("Checking that actually happened…") }
                         let correction = AgentAnswerVerifier.correctionPrompt(
@@ -5649,7 +5654,7 @@ extension DockCore {
                         finalResponse = corrected
                         executed += correctionExecuted
                     }
-                    if AgentAnswerVerifier.claimsUnverifiedWork(
+                    if !stoppedByBudget, AgentAnswerVerifier.claimsUnverifiedWork(
                         answer: finalResponse, executed: executed)
                     {
                         await MainActor.run { setGeneralAIProgress("Verifying the result…") }
@@ -5673,7 +5678,7 @@ extension DockCore {
                         finalResponse = verified
                         executed += verificationExecuted
                     }
-                    if AgentAnswerVerifier.explicitVerificationIsMissingOrMismatched(
+                    if !stoppedByBudget, AgentAnswerVerifier.explicitVerificationIsMissingOrMismatched(
                         query: query, executed: executed)
                     {
                         await MainActor.run {
@@ -5686,7 +5691,7 @@ extension DockCore {
                             executed.append(verification.receipt)
                         }
                     }
-                    if AgentAnswerVerifier.explicitExecutionIsMissing(
+                    if !stoppedByBudget, AgentAnswerVerifier.explicitExecutionIsMissing(
                         query: query, executed: executed)
                     {
                         await MainActor.run {
@@ -5751,6 +5756,8 @@ extension DockCore {
                     return await recoveredFromProtocolOnly(finalResponse, query: query)
                 }
 
+                let fallbackTurnEffect = await MainActor.run { TurnEffect.decide(query) }
+                return try await TurnEffect.$current.withValue(fallbackTurnEffect) {
                 var loopHistory = history
                 var loopQuery = query
                 var toolChips: [String] = memoryToolChips
@@ -5836,6 +5843,7 @@ extension DockCore {
                     aiMode.pendingToolChips = toolChips
                 }
                 return await recoveredFromProtocolOnly(finalAnswer, query: query)
+                }
             }
             await MainActor.run { aiMode.loadingStatus = nil }
         }

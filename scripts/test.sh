@@ -72,6 +72,13 @@ TEST_DEFAULTS_SUITE="com.krishgokul.ContextDock.tests"
 defaults delete "$TEST_DEFAULTS_SUITE" >/dev/null 2>&1 || true
 export TEST_RUNNER_CONTEXT_DOCK_DEFAULTS_SUITE="$TEST_DEFAULTS_SUITE"
 
+HAS_FILTER=0
+for arg in "$@"; do
+  case "$arg" in
+    -only-testing:*|-skip-testing:*) HAS_FILTER=1 ;;
+  esac
+done
+
 set +e
 xcodebuild test \
   -project "$ROOT_DIR/Context-Dock.xcodeproj" \
@@ -115,6 +122,12 @@ if [ -n "$RESULT_BUNDLE" ]; then
   if [ "${PASSED:-1}" = "0" ] && [ "${FAILED:-0}" = "0" ]; then
     echo
     echo "error: the run passed no tests at all — treat it as a failure, not a green suite." >&2
+    XCODEBUILD_STATUS=1
+  fi
+fi
+
+if [ "$XCODEBUILD_STATUS" -eq 0 ] && [ "$HAS_FILTER" -eq 0 ]; then
+  if ! "$ROOT_DIR/scripts/require-suite.sh" TurnDriverReplayTests 19; then
     XCODEBUILD_STATUS=1
   fi
 fi

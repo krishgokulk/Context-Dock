@@ -23,13 +23,18 @@ struct DoraXMCPServerTests {
     }
 
     @Test func startIfEnabledIsNoOpWhileHostingTests() async throws {
-        // Simulate the user having turned on the server in UserDefaults.
-        UserDefaults.standard.set(true, forKey: DoraXMCPServer.enabledKey)
-        defer { UserDefaults.standard.removeObject(forKey: DoraXMCPServer.enabledKey) }
+        // Test against an isolated UserDefaults suite so the suite never wipes the user's live setting.
+        let suiteName = "com.krishgokul.ContextDock.tests.mcp.\(UUID().uuidString)"
+        let isolatedDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
 
-        await MainActor.run { DoraXMCPServer.shared.startIfEnabled() }
+        let standardBefore = UserDefaults.standard.object(forKey: DoraXMCPServer.enabledKey) as? Bool
+        isolatedDefaults.set(true, forKey: DoraXMCPServer.enabledKey)
+
+        await MainActor.run { DoraXMCPServer.shared.startIfEnabled(defaults: isolatedDefaults) }
 
         let running = await MainActor.run { DoraXMCPServer.shared.isRunning }
         #expect(!running, "DoraXMCPServer bound a live listener via startIfEnabled while isHostingTests is true")
+        #expect((UserDefaults.standard.object(forKey: DoraXMCPServer.enabledKey) as? Bool) == standardBefore)
     }
 }

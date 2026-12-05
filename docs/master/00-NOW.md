@@ -37,6 +37,15 @@ No further queue task has started. **#40 B7 Accessibility is next** after PR #53
 **Task #509 (PRs #527, #529): Pet memory Settings list + collapsible UX (2026-12-04):**
 - Added **Pet & Global Memory** in **Settings ▸ Advanced ▸ Storage & Backups** (`PetMemorySettingsSection.swift`, `DataStorageSettingsPage.swift`, `SettingsSearch.swift`) with collapsed-by-default scopes (`Dora (General Chat)`, per-Pet `PetMemoryRecord`s, and Combined Chat workspaces), live search filtering (`Filter memories…`), 8-row pagination (`Show all N memories…`), confirm/edit/pin/delete, per-group `Clear`, and collapsible **Markdown Memory** files.
 - Added `deleteWorkspaceFact`, `editWorkspaceFact`, `clearRecords`, `clearWorkspaceFacts`, `listStoredPetIDs`, and `loadAllWorkspaceMemories` in `AppPetMemory.swift`, `loadGlobalFacts`, `deleteFact`, and `clearGlobalFacts` in `MarkdownMemoryStore.swift`, and prompt-deletion/prefix-invalidation tests in `PetMemorySettingsTests.swift`.
+**2026-12-04 Harness Audit & Hardening (`claude/harness-audit-hardening`, `99a7be6a`, ready for PR against `general-chat-agent`):**
+- Full remediation of all C1–C5, H1–H12, M1, M3–M10, and L1 findings plus zero-context Goldfish review blockers: restored `suppliedTurnID` on `DoraXMCPServer.callToolUnbudgeted` (unblocking HEAD compilation); gated `spawn_worker`/`send_keys` (including `OnDeviceToolBridge` + `CLIAdapterTool` + `ComposeMessageTool`); enforced `UnattendedRun`, `PrivateContextPolicy`, and `OutboundGate` across external MCP & all approval centers; hardened `GeneralChatCapabilityHub`, `AppScopedChatService`, `ClaudeCodeCLIService`, `CodexCLIService`, `AntigravityCLIService`, and streamed OpenAI `usage` tokens; added `app_chat_history` to `ToolEffectTable.readTools`; tightened shell/MCP acronym+annotation/whole-word classifiers & Pet memory `deleteFact`/ID stability; enforced `TurnDriverReplayTests` (`19` cases) and added `HarnessAuditHardeningTests` (`14` cases). Report: [docs/architecture/HARNESS_AUDIT_2026-12-04.md](../architecture/HARNESS_AUDIT_2026-12-04.md).
+
+**Reconciled merges on `general-chat-agent` (`#504`, `#506`, `#507`, `#509`, `#35` redesign):**
+- **Task #507 (PR #526, `a304f9d8`):** Enforce `TaskRunStore.Budget` wall-clock, 200k-token cap, and CLI watchdog.
+- **Task #509 (PR #527, `01ac28fb`):** Add Pet memory Settings list and workspace fact methods.
+- **Task #35 follow-up (PR #522, `0df131e8`):** Settings redesign and Creator parity.
+- **Task #506 (PR #525, `f2650d9c`):** One word-splitter (`DataLane.words`) for single-word intent checks + `route_source` in trace.
+- **Task #504 (PR #523, `57f6bf4e`):** One read-only gate enforced by the executor across all paths.
 
 **feat(ai,settings): Antigravity Subscription provider via `agy` CLI (PR #521, 2026-12-02):**
 - Added `AIProvider.antigravitySubscription` (`AntigravityCLIService.swift`) running Google Antigravity's `agy` CLI directly on the user's Antigravity subscription (no API key or proxy), using an isolated `0o700` temp directory, stripped API/host env, `--sandbox --disable-slash-commands --output-format stream-json --print=<prompt>`, and live `agy models` discovery.

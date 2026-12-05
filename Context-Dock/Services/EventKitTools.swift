@@ -120,10 +120,14 @@ struct AddCalendarEventTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         let title = arguments.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return "❌ Event title is required." }
-        if let held = await gate?.check(
-            toolName: "add_calendar_event", arguments: ["title": title])
+        if let held = await gate?.authorizeCapabilityWrite(
+            id: "calendar.create", input: ["title": title])
         {
             return "❌ Did not create: \(held)"
+        }
+        if gate == nil && AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:calendar.create")
+            return "❌ Did not create: unattended runs cannot approve changes."
         }
 
         guard let startDate = Self.parseDate(arguments.startISO8601) else {
@@ -253,10 +257,14 @@ struct AddReminderTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         let title = arguments.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return "❌ Reminder title required." }
-        if let held = await gate?.check(
-            toolName: "add_reminder", arguments: ["title": title])
+        if let held = await gate?.authorizeCapabilityWrite(
+            id: "reminders.create", input: ["title": title])
         {
             return "❌ Did not create: \(held)"
+        }
+        if gate == nil && AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:reminders.create")
+            return "❌ Did not create: unattended runs cannot approve changes."
         }
         let success = AppleAppsAPI.shared.createReminder(title: title)
         return success
@@ -397,10 +405,14 @@ struct CreateNoteTool: Tool {
         let title = arguments.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = arguments.body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !body.isEmpty else { return "❌ Provide a title or body for the note." }
-        if let held = await gate?.check(
-            toolName: "create_note", arguments: ["title": title])
+        if let held = await gate?.authorizeCapabilityWrite(
+            id: "notes.create", input: ["title": title])
         {
             return "❌ Did not create: \(held)"
+        }
+        if gate == nil && AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("ondevice:notes.create")
+            return "❌ Did not create: unattended runs cannot approve changes."
         }
         let success = AppleAppsAPI.shared.createNote(
             title: title.isEmpty ? "New Note" : title,

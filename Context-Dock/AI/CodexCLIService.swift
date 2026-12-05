@@ -86,7 +86,10 @@ enum CodexCLIService {
         allowsWrites: Bool
     ) -> [String] {
         _ = allowsWrites
-        var arguments = ["exec", "--sandbox", "read-only", "--json", "--skip-git-repo-check"]
+        var arguments = [
+            "exec", "--ignore-user-config", "--sandbox", "read-only",
+            "--json", "--skip-git-repo-check", "-c", "mcp_servers={}",
+        ]
         // Nothing this run does belongs in the user's own Codex history.
         arguments.append("--ephemeral")
         if let workingDirectory {
@@ -185,26 +188,47 @@ enum CodexCLIService {
         // Read here, in the turn's task: the line handler runs on the pipe's own thread,
         // where the turn's task-local is not visible.
         let activity = ActivityRecorder.active
-        let transcript = try await run(
-            binary: binary, arguments: arguments, workingDirectory: workingDirectory,
-            timeout: timeout,
-            onLine: { line in
-                for event in CLIActivityEvent.codex(streamLine: line) { activity?.apply(event) }
-                switch parse(streamLine: line) {
-                case .step(let step): onProgress?(step)
-                case .failure(let message): onProgress?("Codex: \(message)")
-                case .message, .completed, .ignored: break
-                }
-            })
+        let runBody: () async throws -> String = {
+            let transcript: String
+            do {
+                transcript = try await run(
+                    binary: binary, arguments: arguments, workingDirectory: workingDirectory,
+                    timeout: timeout,
+                    onLine: { line in
+                        for event in CLIActivityEvent.codex(streamLine: line) { activity?.apply(event) }
+                        switch parse(streamLine: line) {
+                        case .step(let step): onProgress?(step)
+                        case .failure(let message): onProgress?("Codex: \(message)")
+                        case .message, .completed, .ignored: break
+                        }
+                    })
+            } catch CLIProcess.Failure.timedOut {
+                TurnRecorder.current?.noteStopReason("wall_clock")
+                throw CLIProcess.Failure.timedOut
+            }
 
-        if let report = report(fromTranscript: transcript) { return report }
-        if let fromFile = try? String(contentsOf: lastMessageURL, encoding: .utf8),
-            !fromFile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        {
-            return fromFile
+            if let report = report(fromTranscript: transcript) { return report }
+            if let fromFile = try? String(contentsOf: lastMessageURL, encoding: .utf8),
+                !fromFile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                return fromFile
+            }
+            throw Failure.failed(
+                transcript.contains("timed out") ? transcript : "Codex returned no answer.")
         }
-        throw Failure.failed(
-            transcript.contains("timed out") ? transcript : "Codex returned no answer.")
+
+        if TaskRunStore.activeRunID != nil {
+            return try await runBody()
+        }
+        return try await TaskRunStore.shared.track(
+            request: prompt,
+            provider: AIProvider.chatGPTSubscription.rawValue,
+            resumedFrom: nil,
+            maxToolCalls: 30,
+            maxWallClockSeconds: max(1, Int(timeout.rounded(.up))),
+            maxTokens: 0,
+            operation: runBody
+        )
     }
 
     // MARK: - Process

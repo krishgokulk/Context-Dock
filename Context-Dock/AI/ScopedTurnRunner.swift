@@ -273,7 +273,7 @@ enum ScopedTurnRunner {
         // prose — so a model that gives up on its first look is never argued with, and the
         // turn ends with rounds unspent and sources untried. Pushed back exactly once: twice
         // is nagging, and a model that has genuinely run out of sources says so again.
-        if !pageAnswerOnly, !Task.isCancelled,
+        if !pageAnswerOnly, !Task.isCancelled, recorder?.isBudgetStop != true,
             EvidenceSufficiency.shouldRetry(
                 answer: text, executed: executed, roundsAllowed: complexity.maxToolIterations)
         {
@@ -327,7 +327,7 @@ enum ScopedTurnRunner {
         // prompt in that case causes the model to retract a write that genuinely happened.
         let suppressUnperformedWorkCheck = executed.isEmpty
             && AgentAnswerVerifier.historyContainsPriorCapabilityWrites(history)
-        if !pageAnswerOnly, !Task.isCancelled, !suppressUnperformedWorkCheck,
+        if !pageAnswerOnly, !Task.isCancelled, recorder?.isBudgetStop != true, !suppressUnperformedWorkCheck,
             AgentAnswerVerifier.claimsUnperformedWork(
                 answer: text,
                 executed: executed + (provider.isSubscriptionCLI
@@ -351,7 +351,7 @@ enum ScopedTurnRunner {
             }
         }
 
-        if !pageAnswerOnly, !Task.isCancelled,
+        if !pageAnswerOnly, !Task.isCancelled, recorder?.isBudgetStop != true,
             AgentAnswerVerifier.claimsUnverifiedWork(answer: text, executed: executed)
         {
             onStatus?("Verifying the result…")
@@ -372,7 +372,7 @@ enum ScopedTurnRunner {
 
         // The user named the check themselves ("…and confirm it is gone"). Running it is not
         // optional politeness; it is the request.
-        if !pageAnswerOnly, !Task.isCancelled,
+        if !pageAnswerOnly, !Task.isCancelled, recorder?.isBudgetStop != true,
             AgentAnswerVerifier.explicitVerificationIsMissingOrMismatched(
                 query: query, executed: executed)
         {
@@ -386,7 +386,7 @@ enum ScopedTurnRunner {
             }
         }
 
-        if !pageAnswerOnly, !Task.isCancelled,
+        if !pageAnswerOnly, !Task.isCancelled, recorder?.isBudgetStop != true,
             AgentAnswerVerifier.explicitExecutionIsMissing(query: query, executed: executed)
         {
             onStatus?("Running the requested command…")

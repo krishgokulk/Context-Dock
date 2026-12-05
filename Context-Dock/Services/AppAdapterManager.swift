@@ -435,41 +435,42 @@ final class AppAdapterManager: ObservableObject {
             guard let adp = owningAdapter else {
                 return (false, "Adapter not found")
             }
-            let activeRunID = TaskRunStore.activeRunID
-            TaskRunStore.shared.pauseClock(runID: activeRunID)
-            defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
-            return await withCheckedContinuation { continuation in
-                let run: () -> Void = { [weak self] in
-                    Task { [weak self] in
-                        await MainActor.run {
-                            self?.pendingApproval = nil
+            let approved: Bool = await {
+                let activeRunID = TaskRunStore.activeRunID
+                TaskRunStore.shared.pauseClock(runID: activeRunID)
+                defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
+                return await withCheckedContinuation { continuation in
+                    let request = AdapterActionRequest(
+                        action: action,
+                        adapter: adp,
+                        onApprove: { [weak self] in
+                            Task { @MainActor in
+                                self?.pendingApproval = nil
+                                continuation.resume(returning: true)
+                            }
+                        },
+                        onDeny: { [weak self] in
+                            Task { @MainActor in
+                                self?.pendingApproval = nil
+                                continuation.resume(returning: false)
+                            }
+                        },
+                        onApproveAlways: action.isDestructive ? nil : { [weak self] in
+                            AdapterActionConsentStore.shared.allowAlways(
+                                bundleId: consentBundleId, actionId: action.id)
+                            Task { @MainActor in
+                                self?.pendingApproval = nil
+                                continuation.resume(returning: true)
+                            }
                         }
-                        let result = await self?.runChain(action, context: context, targetBundleId: targetBundleId, query: query, value: value) ?? (false, "")
-                        await MainActor.run {
-                            self?.lastResult = result
-                        }
-                        continuation.resume(returning: result)
+                    )
+                    Task { @MainActor in
+                        self.pendingApproval = request
                     }
                 }
-                let request = AdapterActionRequest(
-                    action: action,
-                    adapter: adp,
-                    onApprove: run,
-                    onDeny: { [weak self] in
-                        Task { @MainActor in
-                            self?.pendingApproval = nil
-                        }
-                        continuation.resume(returning: (false, "Cancelled"))
-                    },
-                    onApproveAlways: action.isDestructive ? nil : {
-                        AdapterActionConsentStore.shared.allowAlways(
-                            bundleId: consentBundleId, actionId: action.id)
-                        run()
-                    }
-                )
-                Task { @MainActor in
-                    self.pendingApproval = request
-                }
+            }()
+            guard approved else {
+                return (false, "Cancelled")
             }
         }
         let result = await runChain(action, context: context, targetBundleId: targetBundleId, query: query, value: value)
@@ -534,9 +535,9 @@ final class AppAdapterManager: ObservableObject {
 
     /// Click a verified app menu item by its menu path — the route the scoped/general AI
     /// chat uses to actually DO things (Minimize, New Tab, Export…) instead of narrating.
-    /// Safe items run immediately; destructive-sounding paths (Close, Quit, Delete…) prompt
-    /// once, and approving one remembers it ("allow always") so it runs unattended next time.
-    /// Ask before a destructive menu command, once, and remember the answer.
+    /// Safe items run immediately; destructive-sounding paths (Close, Quit, Delete…) require
+    /// per-action owner approval on every call (never auto-approved as "allow always") and are
+    /// refused during unattended runs.
     ///
     /// This lived inside `runMenuPath`, which meant it was consent belonging to one way of
     /// clicking a menu rather than to menu clicks. Anything that reached a menu item by
@@ -550,9 +551,13 @@ final class AppAdapterManager: ObservableObject {
         path: [String], targetBundleId: String, appName: String
     ) async -> Bool {
         let consent = AppMenuConsentStore.shared
-        guard consent.isDestructive(path: path),
-            !consent.isAllowed(bundleId: targetBundleId, path: path)
-        else { return true }
+        guard consent.isDestructive(path: path) else { return true }
+
+        if AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal(
+                "menu:\(targetBundleId):\(path.joined(separator: ">"))")
+            return false
+        }
 
         let label = path.joined(separator: " ▸ ")
         let action = AdapterAction(
@@ -573,26 +578,36 @@ final class AppAdapterManager: ObservableObject {
         TaskRunStore.shared.pauseClock(runID: activeRunID)
         defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
         return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            var expiryTask: Task<Void, Never>?
+            let finish: @Sendable (Bool) -> Void = { [weak self] approved in
+                lock.lock()
+                guard !resumed else {
+                    lock.unlock()
+                    return
+                }
+                resumed = true
+                let timer = expiryTask
+                expiryTask = nil
+                lock.unlock()
+                timer?.cancel()
+                Task { @MainActor in
+                    self?.pendingApproval = nil
+                }
+                continuation.resume(returning: approved)
+            }
             let request = AdapterActionRequest(
                 action: action,
                 adapter: adp,
-                onApprove: { [weak self] in
-                    Task { @MainActor in
-                        self?.pendingApproval = nil
-                        // Approving a destructive menu command grants "allow always" so
-                        // DoraX runs it unattended next time.
-                        AppMenuConsentStore.shared.allowAlways(
-                            bundleId: targetBundleId, path: path)
-                        continuation.resume(returning: true)
-                    }
-                },
-                onDeny: { [weak self] in
-                    Task { @MainActor in
-                        self?.pendingApproval = nil
-                        continuation.resume(returning: false)
-                    }
-                }
+                onApprove: { finish(true) },
+                onDeny: { finish(false) }
             )
+            expiryTask = Task {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard !Task.isCancelled else { return }
+                finish(false)
+            }
             Task { @MainActor in self.pendingApproval = request }
         }
     }

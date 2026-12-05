@@ -20,10 +20,27 @@ enum CLIProcess {
         closeInput: Bool = true, timeout: TimeInterval,
         onLine: @escaping @Sendable (String) -> Bool = { _ in false }
     ) async throws -> Output {
+        let activeRunID = TaskRunStore.activeRunID
         let control = Control()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
+                let watchdogTask: Task<Void, Never>? = activeRunID.map { runID in
+                    Task {
+                        while !Task.isCancelled {
+                            guard let state = await TaskRunStore.shared.remainingWallClock(runID: runID)
+                            else { return }
+                            if !state.isPaused && state.remaining <= .zero {
+                                control.stop(timedOut: true)
+                                return
+                            }
+                            let sleepDuration: Duration = state.isPaused
+                                ? .milliseconds(50)
+                                : min(state.remaining, .milliseconds(500))
+                            try? await Task.sleep(for: sleepDuration)
+                        }
+                    }
+                }
                 DispatchQueue.global(qos: .userInitiated).async {
                     let process = Process()
                     let output = Pipe(), errors = Pipe(), stdin = Pipe()
@@ -43,11 +60,18 @@ enum CLIProcess {
                         }
                         try control.launch(process)
                     } catch {
+                        watchdogTask?.cancel()
                         continuation.resume(throwing: error)
                         return
                     }
-                    let timer = DispatchWorkItem { control.stop(timedOut: true) }
-                    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+                    let timer: DispatchWorkItem?
+                    if activeRunID == nil {
+                        let work = DispatchWorkItem { control.stop(timedOut: true) }
+                        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: work)
+                        timer = work
+                    } else {
+                        timer = nil
+                    }
                     let diagnostic = DataBox()
                     let group = DispatchGroup()
                     group.enter()
@@ -78,7 +102,8 @@ enum CLIProcess {
                     process.waitUntilExit()
                     try? stdin.fileHandleForWriting.close()
                     group.wait()
-                    timer.cancel()
+                    timer?.cancel()
+                    watchdogTask?.cancel()
                     do {
                         try control.checkResult()
                         continuation.resume(returning: Output(

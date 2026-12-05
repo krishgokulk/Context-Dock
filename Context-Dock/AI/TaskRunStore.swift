@@ -384,12 +384,20 @@ final class TaskRunStore {
             return .timedOut
         }
 
+        try Task.checkCancellation()
         let box = FirstResultBox<Result<TurnDeadlineOutcome<T>, Error>>()
-        let tasks = Mutex<(work: Task<Void, Never>?, watcher: Task<Void, Never>?)>((nil, nil))
+        let tasks = Mutex<(work: Task<Void, Never>?, watcher: Task<Void, Never>?, cancelled: Bool)>(
+            (nil, nil, false)
+        )
 
         let outcome: Result<TurnDeadlineOutcome<T>, Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 box.attach(continuation)
+                let alreadyCancelled = tasks.withLock { $0.cancelled }
+                if alreadyCancelled {
+                    _ = box.resume(with: .failure(CancellationError()), timedOut: false)
+                    return
+                }
                 let workTask = Task {
                     do {
                         let value = try await operation()
@@ -424,12 +432,22 @@ final class TaskRunStore {
                         try? await Task.sleep(for: sleepDuration)
                     }
                 }
-                tasks.withLock { $0 = (workTask, watcherTask) }
+                let cancelledDuringSetup = tasks.withLock { state -> Bool in
+                    state.work = workTask
+                    state.watcher = watcherTask
+                    return state.cancelled
+                }
+                if cancelledDuringSetup {
+                    workTask.cancel()
+                    watcherTask.cancel()
+                    _ = box.resume(with: .failure(CancellationError()), timedOut: false)
+                }
             }
         } onCancel: {
-            tasks.withLock { pair in
-                pair.work?.cancel()
-                pair.watcher?.cancel()
+            tasks.withLock { state in
+                state.cancelled = true
+                state.work?.cancel()
+                state.watcher?.cancel()
             }
             _ = box.resume(with: .failure(CancellationError()), timedOut: false)
         }

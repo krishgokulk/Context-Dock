@@ -644,6 +644,23 @@ final class GeneralChatCapabilityHub {
             return ToolCallResult(handled: false, success: false, output: "", label: "")
         }
 
+        let registry = AgentToolRegistry.shared
+        let turnState = turn.flatMap { registry.turnState(for: $0) }
+        let surfaceReadsOnly = turnState?.surfaceReadsOnly ?? (TurnToolBudget.current?.surfaceReadsOnly ?? false)
+        if let turnEffect = turnState?.effect ?? TurnEffect.current ?? (surfaceReadsOnly ? .read : nil) {
+            let (effectTool, effectArgs) = Self.effectDescriptor(for: invocation)
+            if let refusal = registry.readOnlyRefusal(
+                toolName: effectTool,
+                arguments: effectArgs,
+                turnEffect: turnEffect,
+                surfaceReadsOnly: surfaceReadsOnly
+            ) {
+                return ToolCallResult(
+                    handled: true, success: false, output: refusal,
+                    label: "\(invocation.capabilityID) refused")
+            }
+        }
+
         switch invocation.kind {
         case .mcp:
             let tool = invocation.capabilityID
@@ -987,6 +1004,40 @@ final class GeneralChatCapabilityHub {
             }
             return ToolCallResult(
                 handled: false, success: false, output: "", label: "")
+        }
+    }
+
+    private static func effectDescriptor(for invocation: AITypedInvocation) -> (String, [String: Any]) {
+        switch invocation.kind {
+        case .mcp:
+            let id = invocation.capabilityID
+            if CapabilityRegistry.shared.capability(id: id) != nil {
+                return ("run_capability", ["capability_id": id])
+            }
+            return ("run_mcp_tool", ["tool": id])
+        case .capability where invocation.capabilityID == "app.chatHistory.read":
+            return ("app_chat_history", [:])
+        case .capability:
+            return ("run_capability", ["capability_id": invocation.capabilityID])
+        case .adapterAction:
+            return ("run_adapter_action", ["action_id": invocation.arguments["actionId"] ?? ""])
+        case .menuAction:
+            let path = (invocation.arguments["path"] ?? "")
+                .components(separatedBy: "\u{1F}")
+                .filter { !$0.isEmpty }
+            return ("run_menu_command", ["path": path])
+        case .operateApp:
+            return ("operate_app", [:])
+        case .axSnapshot:
+            return ("ax_snapshot", [:])
+        case .axAct:
+            return ("ax_act", [:])
+        case .synthesizedScript:
+            return ("run_synthesized_script", [:])
+        case .terminal:
+            return ("run_command", ["command": invocation.arguments["command"] ?? ""])
+        case .share:
+            return ("run_capability", ["capability_id": "share.send"])
         }
     }
 

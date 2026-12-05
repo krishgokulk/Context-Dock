@@ -78,19 +78,25 @@ enum ReadOnlyDataRouter {
     /// ("what is email?") don't trip it. Never runs AX or the provider — pure string match.
     static func domain(for query: String) -> ReadOnlyDataDomain? {
         let q = query.lowercased()
-        let readSignals = [
-            "my ", "any ", "unread", "recent", "upcoming", "do i have", "did i",
-            "show ", "show me", "find ", "lookup ", "look up ", "get ", "list ",
-            "check ", "what's on", "whats on", "how many", "this week", "today",
-            "yesterday", "tomorrow", "latest",
+        let words = DataLane.words(in: query)
+        let wordSet = Set(words)
+        let readSignalWords: Set<String> = [
+            "my", "any", "unread", "recent", "upcoming", "show", "find", "lookup",
+            "get", "list", "check", "today", "yesterday", "tomorrow", "latest",
         ]
-        guard readSignals.contains(where: q.contains) else { return nil }
+        let readSignalPhrases: [[String]] = [
+            ["do", "i", "have"], ["did", "i"], ["show", "me"], ["look", "up"],
+            ["what", "s", "on"], ["whats", "on"], ["how", "many"], ["this", "week"],
+        ]
+        guard !wordSet.isDisjoint(with: readSignalWords)
+            || readSignalPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
+        else { return nil }
         // A read signal is not proof of a read. `create a reminder "call sujith" today at
         // 5pm` carries "today", names the reminders domain, and was answered "You have no
         // open reminders" — the write never ran, and the reply was about the wrong thing
         // entirely. Anything that also asks for a change belongs to executable routing.
         guard !GeneralAIActionResolver.shared.requestsChange(q) else { return nil }
-        if looksLikeContactInfoLookup(q) {
+        if looksLikeContactInfoLookup(words: words, wordSet: wordSet) {
             return .contacts
         }
         let map: [(ReadOnlyDataDomain, [String])] = [
@@ -156,25 +162,38 @@ enum ReadOnlyDataRouter {
         return found
     }
 
-    private static func looksLikeContactInfoLookup(_ q: String) -> Bool {
-        let wantsContactField = [
-            " contact", "contacts", "phone", "number", "mobile", "email", "mail id",
-            "email id", "address book",
-        ].contains { q.contains($0) }
+    private static func looksLikeContactInfoLookup(words: [String], wordSet: Set<String>) -> Bool {
+        let contactFieldWords: Set<String> = [
+            "contact", "contacts", "phone", "number", "mobile", "email",
+        ]
+        let contactFieldPhrases: [[String]] = [
+            ["mail", "id"], ["email", "id"], ["address", "book"],
+        ]
+        let wantsContactField = !wordSet.isDisjoint(with: contactFieldWords)
+            || contactFieldPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
         guard wantsContactField else { return false }
 
         // Mailbox queries should stay in Mail. A person-info query like
         // "show salmankhan email" has no mailbox noun/action, so route to Contacts.
-        let mailboxSignals = [
-            "inbox", "unread", "latest email", "recent email", "emails from",
-            "mail from", "message from", "subject", "attachment", "newsletter",
+        let mailboxWords: Set<String> = [
+            "inbox", "unread", "subject", "attachment", "attachments", "newsletter", "newsletters",
         ]
-        if mailboxSignals.contains(where: q.contains) { return false }
+        let mailboxPhrases: [[String]] = [
+            ["latest", "email"], ["recent", "email"], ["emails", "from"],
+            ["mail", "from"], ["message", "from"],
+        ]
+        if !wordSet.isDisjoint(with: mailboxWords)
+            || mailboxPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
+        {
+            return false
+        }
 
-        let personLookupSignals = [
-            "show ", "find ", "lookup ", "look up ", "get ", "what is ", "what's ",
-            "whats ", "who is ", "contact info", "email of", "phone of",
+        let personLookupWords: Set<String> = ["show", "find", "lookup", "get", "whats"]
+        let personLookupPhrases: [[String]] = [
+            ["look", "up"], ["what", "is"], ["what", "s"], ["who", "is"],
+            ["contact", "info"], ["email", "of"], ["phone", "of"],
         ]
-        return personLookupSignals.contains(where: q.contains)
+        return !wordSet.isDisjoint(with: personLookupWords)
+            || personLookupPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
     }
 }

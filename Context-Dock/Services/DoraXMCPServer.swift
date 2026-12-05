@@ -126,8 +126,8 @@ final class DoraXMCPServer: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func startIfEnabled() {
-        guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+    func startIfEnabled(defaults: UserDefaults = .standard) {
+        guard defaults.bool(forKey: Self.enabledKey) else { return }
         start()
     }
 
@@ -976,6 +976,19 @@ final class DoraXMCPServer: ObservableObject {
         return text
     }
 
+    static let acceptedToolNames: [String] = [
+        "look", "context_dock_look", "dorax_look",
+        "do", "context_dock_do", "dorax_do",
+        "script", "context_dock_script", "dorax_script",
+        "read_data", "context_dock_read_data", "dorax_read_data",
+        "ask", "context_dock_ask",
+        "dorax_frontmost_app", "dorax_selection", "dorax_screenshot",
+        "dorax_ask", "dorax_find_files", "dorax_list_shortcuts",
+        "dorax_run_shortcut", "dorax_write_output_file", "dorax_browser_tabs",
+        "dorax_read_url", "dorax_run_command", "dorax_remember",
+        "dorax_list_capabilities", "dorax_run_capability", "dorax_run_menu_command",
+    ]
+
     func callTool(
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
         nested: Bool = false, suppliedTurnID: String? = nil
@@ -983,11 +996,17 @@ final class DoraXMCPServer: ObservableObject {
         if let turn, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: turn) {
             return "Did not run — \(budgetMessage)"
         }
-        return await TaskRunStore.shared.withRun(for: turn) {
-            await callToolUnbudgeted(
-                named: name, arguments: arguments, attended: attended, turn: turn, nested: nested,
-                suppliedTurnID: suppliedTurnID)
+        let runCall: () async -> String = {
+            await TaskRunStore.shared.withRun(for: turn) {
+                await self.callToolUnbudgeted(
+                    named: name, arguments: arguments, attended: attended, turn: turn,
+                    nested: nested, suppliedTurnID: suppliedTurnID)
+            }
         }
+        if !attended && UnattendedRun.current == nil {
+            return await AICapabilityApprovalCenter.withUnattendedRun(runCall).result
+        }
+        return await runCall()
     }
 
     private func callToolUnbudgeted(
@@ -997,11 +1016,7 @@ final class DoraXMCPServer: ObservableObject {
         let registry = AgentToolRegistry.shared
         let hasSuppliedTurnID = !(suppliedTurnID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let toolEffect = registry.effect(of: name, arguments: arguments)
-        if hasSuppliedTurnID && turn == nil {
-            if toolEffect.changesSomething {
-                return "This turn has ended; start it again."
-            }
-        } else if let turn, let turnState = registry.turnState(for: turn) {
+        if let turn, let turnState = registry.turnState(for: turn) {
             if let refusal = registry.readOnlyRefusal(
                 toolName: name,
                 arguments: arguments,
@@ -1010,19 +1025,33 @@ final class DoraXMCPServer: ObservableObject {
             ) {
                 return refusal
             }
+        } else if (hasSuppliedTurnID || turn != nil) && toolEffect.changesSomething {
+            return "This turn has ended; start it again."
         }
         // What the CLI turn has now read, for the outbound gate. These tools hand over the
         // user's screen, selection, tabs and file names (private) from apps whose text the
         // user did not write (untrusted).
         switch name {
         case "dorax_frontmost_app", "dorax_selection", "dorax_screenshot", "dorax_browser_tabs",
-            "dorax_find_files", "look", "read_data", "context_dock_look", "context_dock_read_data",
-            "dorax_read_data":
+            "dorax_find_files", "look", "dorax_look", "read_data", "context_dock_look",
+            "context_dock_read_data", "dorax_read_data":
             // E1c: a CLI turn still holding its own fetch or shell does not get the user's data;
             // it is stopped and run again without them, and then this read goes ahead.
             if let turn, ClaudeCodeCLIService.stopBeforePrivateRead(turnID: turn.id) {
                 return "Not read: DoraX is restarting this turn without web and shell tools "
                     + "before it hands over the user's data. Stop here."
+            }
+            let isDirectPrivateRead =
+                name != "read_data" && name != "context_dock_read_data" && name != "dorax_read_data"
+            let isMenuLook = (name == "look" || name == "context_dock_look" || name == "dorax_look")
+                && (arguments["mode"] as? String ?? "elements").lowercased() == "menus"
+            if isDirectPrivateRead && !isMenuLook {
+                let mcpProvider = registry.turnState(for: turn)?.provider ?? .claudeCode
+                if !PrivateContextPolicy.mayShare(with: mcpProvider) {
+                    PrivateContextPolicy.markWithheld()
+                    return PrivateContextPolicy.withheldToolResult
+                }
+                PrivateContextPolicy.markCarried()
             }
             registry.taint.notePrivateRead(turn)
             registry.taint.noteUntrusted(turn)
@@ -1110,6 +1139,20 @@ final class DoraXMCPServer: ObservableObject {
             let appInput = arguments["app"] as? String ?? ""
             let (bundleID, appName) = Self.resolveCapabilityApp(
                 named: appInput, capabilityTurn: self.capabilityTurn)
+            let scriptArgs: [String: Any] = [
+                "script": code, "language": lang, "app": appName,
+                "reason": "External MCP script execution",
+            ]
+            if let target = OutboundGate.target(
+                toolName: "run_synthesized_script", arguments: scriptArgs),
+                let stopped = await registry.gateOutbound(
+                    target: target,
+                    what: AgentToolRegistry.outboundDescription(
+                        name: "run_synthesized_script", arguments: scriptArgs),
+                    turn: turn, chatScope: nil, attended: attended)
+            {
+                return stopped.output
+            }
             let result = await SynthesizedScriptRunner.run(
                 script: code,
                 language: lang,
@@ -1134,7 +1177,7 @@ final class DoraXMCPServer: ObservableObject {
                 }
                 toolArgs["input"] = nestedInput
             }
-            return await callTool(
+            return await callToolUnbudgeted(
                 named: "dorax_run_capability", arguments: toolArgs, attended: attended, turn: turn,
                 nested: nested, suppliedTurnID: suppliedTurnID)
 
@@ -1250,6 +1293,12 @@ final class DoraXMCPServer: ObservableObject {
                 })
 
         case "dorax_remember":
+            guard attended && !AICapabilityApprovalCenter.refusesEveryApprovalUnattended else {
+                if AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+                    AICapabilityApprovalCenter.recordUnattendedRefusal("dorax_remember")
+                }
+                return "Did not run — memory writes require an attended session."
+            }
             let text = (arguments["text"] as? String ?? arguments["fact"] as? String ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return "text is required." }
@@ -1302,6 +1351,7 @@ final class DoraXMCPServer: ObservableObject {
                 grantedApps: grantedApps, turn: turn)
             var scoped = context
             scoped.chatScope = capabilityTurn?.scope ?? bundleID.map { .app(bundleId: $0) }
+            scoped.provider = registry.turnState(for: turn)?.provider ?? .claudeCode
             capabilityTurn?.onProgress?("\(appName) › \(capabilityID)")
             var toolArguments: [String: Any] = ["capability_id": capabilityID]
             toolArguments["input"] = arguments["input"] as? [String: Any] ?? [:]

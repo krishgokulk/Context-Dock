@@ -8,21 +8,37 @@ import Foundation
 /// The lane is the one `RequestLane` decides: a sentence about the interface ("find the
 /// sidebar") is UI and stays an action, as does any explicit action word ("open", "create"…).
 enum ScopedRecordRead {
-    /// Words that ask the app to do something rather than to look something up.
-    static let actionWords = [
-        "create ", "draft ", "compose ", "reply ", "send ", "delete ", "move ", "rename ", "install ",
-        "open ", "play ", "save ", "write ", "add ", "remove ", "update ", "run ", "close ",
-        "quit ", "enable ", "disable ", "export ",
+    /// Words and short phrases that ask the app to do something rather than to look something up.
+    static let actionWords: [String] = [
+        "create", "draft", "compose", "reply", "send", "delete", "move", "rename", "install",
+        "open", "play", "save", "write", "add", "remove", "update", "run", "close",
+        "quit", "enable", "disable", "export",
         // Switching a setting or pressing a control. "turn on the spelling option" had none of
         // the words above, planned as a read, and was handed no menu or window tool at all.
-        "turn on ", "turn off ", "switch on ", "switch off ", "toggle ", "uncheck ", "untick ",
-        "click ", "press ",
-        "tell ", "text ", "message ", "msg ", "dm ",
+        "turn on", "turn off", "switch on", "switch off", "toggle", "uncheck", "untick", "click", "press",
+        "tell", "text", "message", "msg", "dm",
     ]
+
+    private static let actionWordSet: Set<String> = Set(actionWords.filter { !$0.contains(" ") })
+    private static let actionPhrases: [[String]] = actionWords
+        .filter { $0.contains(" ") }
+        .map { DataLane.words(in: $0) }
 
     /// Verbs that ask for a look-up. "look for"/"look up" were only understood by Mail's retired
     /// Mailbox Search shortcut (issue #204); they are the same read in every record-set app.
-    static let lookupVerbs = ["find ", "search ", "list ", "look for ", "look up ", "lookup "]
+    private static let lookupSingleWords: Set<String> = ["find", "search", "lookup"]
+    private static let lookupPhrases: [[String]] = [["look", "for"], ["look", "up"]]
+    private static let listNounPreceders: Set<String> = [
+        "my", "the", "a", "an", "this", "that", "your", "our",
+        "folder", "default", "new", "smart", "shared",
+    ]
+
+    static func matchesActionWord(in query: String) -> Bool {
+        let words = DataLane.words(in: query)
+        let wordSet = Set(words)
+        if !wordSet.isDisjoint(with: actionWordSet) { return true }
+        return actionPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
+    }
 
     static func hasExplicitAction(_ query: String) -> Bool {
         let lower = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -31,14 +47,23 @@ enum ScopedRecordRead {
         {
             return true
         }
-        return actionWords.contains(where: lower.contains)
+        return matchesActionWord(in: query)
     }
 
     static func matches(query: String, bundleId: String) -> Bool {
-        let lower = query.lowercased()
+        let words = DataLane.words(in: query)
+        let wordSet = Set(words)
+        let hasListVerb = words.indices.contains { i in
+            words[i] == "list"
+                && i + 1 < words.count
+                && (i == 0 || !listNounPreceders.contains(words[i - 1]))
+        }
+        let hasLookup = !wordSet.isDisjoint(with: lookupSingleWords)
+            || hasListVerb
+            || lookupPhrases.contains(where: { DataLane.containsPhrase($0, in: words) })
         return ReadOnlyDataDomain(scopeBundleId: bundleId) != nil
             && RequestLane.decide(query) == .data
-            && lookupVerbs.contains(where: lower.contains)
+            && hasLookup
             && !hasExplicitAction(query)
     }
 }
@@ -118,7 +143,11 @@ struct FrontmostAppTaskPlan: Equatable {
         let intentQuery = ChatRouteRecovery.resolutionQuery(
             current: query, previousUserRequests: previousUserRequests)
         let lower = intentQuery.lowercased()
+        let queryWords = DataLane.words(in: intentQuery)
+        let queryWordSet = Set(queryWords)
         let subjectContext = lower + "\n" + priorConversation.lowercased()
+        let subjectWords = DataLane.words(in: subjectContext)
+        let subjectWordSet = Set(subjectWords)
         // A records read needs a tool round: the "direct" instruction ("answer without tools")
         // is why the model answered "find notes with links." from the window and told the user
         // to search themselves.
@@ -126,63 +155,53 @@ struct FrontmostAppTaskPlan: Equatable {
         let complexity: TaskComplexityRoute =
             routed == .direct && ScopedRecordRead.matches(query: intentQuery, bundleId: bundleId)
             ? .bounded : routed
-        // "update the app" was not an action here, which is how agreeing to run Check for
-        // Updates still produced a turn with no menu tool. The words a person uses to ask an
-        // app to do something are wider than create/draft/send.
-        //
-        // "launch " is deliberately absent. It matched "which conversations mention the launch
-        // date?" — a noun, in a question, granted UI automation. A word that is as often a
-        // noun as a verb cannot be read as intent by substring, which is the lesson "trash"
-        // already taught this file's neighbours.
-        let actionWords = ScopedRecordRead.actionWords
-        let readWords = ["find ", "search ", "list ", "show ", "read ", "what ", "which ", "who ", "when ", "how many", "summar", "check "]
-        // The window verbs are deliberately not added to `actionWords` above: matched by
-        // substring they would read "how do i hide the sidebar?" as a command. They live in
-        // ChatRouteResolver.isActionRequest, which already refuses question shapes — a
-        // leading what/which/how, a trailing "?" — so asking about a verb stays a question
-        // while commanding with one is an action.
-        //
-        // Without this, "minimise code app after 2min" planned as intent .answer: the turn
-        // was handed run_adapter_action AND an inventory naming the saved action, and then
-        // told in its own task contract that its job was to answer a question. It described
-        // the action instead of calling it, which is exactly what the contract asked for.
-        // "find"/"search"/"list" lead the resolver's GUI-verb list, so "find notes with links."
-        // planned as an action and the model was handed `operate_app`. In a record-set app they
-        // ask for a data read: no UI-lane tools (plan 2a). See `ScopedRecordRead`.
+        let readSingleWords: Set<String> = [
+            "find", "search", "list", "show", "read", "what", "which", "who", "when",
+            "summarize", "summarise", "summary", "check",
+        ]
         let readsScopeRecords = ScopedRecordRead.matches(query: intentQuery, bundleId: bundleId)
-        // A question is not a command (#357). "How many tabs are open in Safari?" contains the
-        // action word "open " as an adjective, planned as an action and was handed
-        // run_menu_command. `asksOnly` already knows a question from an instruction ("can you
-        // open safari?" stays one), so the substring match only decides for non-questions.
         let isReadTurn = TurnEffect.decide(intentQuery) == .read
         let hasAction = !isReadTurn
-            && (actionWords.contains(where: lower.contains)
+            && (ScopedRecordRead.matchesActionWord(in: intentQuery)
                 || (!readsScopeRecords && ChatRouteResolver.isActionRequest(intentQuery)))
-        let hasRead = readsScopeRecords || readWords.contains(where: lower.contains)
+        let hasRead = readsScopeRecords
+            || !queryWordSet.isDisjoint(with: readSingleWords)
+            || DataLane.containsPhrase(["how", "many"], in: queryWords)
         let intent: Intent = isReadTurn
             ? (hasRead ? .read : .answer)
             : (complexity == .extended ? .workflow : (hasAction ? .act : (hasRead ? .read : .answer)))
 
         let isBrowser = ScopedAppPromptBuilder.isBrowserBundle(bundleId)
-        let pageTerms = ["this page", "current page", "open page", "page is open", "website", "webpage", "active tab", "open tab", "this site", "url", "link on"]
+        let pageSingleWords: Set<String> = ["website", "webpage", "url", "urls"]
+        let pagePhrases: [[String]] = [
+            ["this", "page"], ["current", "page"], ["open", "page"], ["page", "is", "open"],
+            ["active", "tab"], ["open", "tab"], ["this", "site"], ["link", "on"],
+        ]
         // read_page reads the browser's *open* page, so it is browser-only and stays that way.
-        let needsPage = isBrowser && pageTerms.contains(where: subjectContext.contains)
-        // read_url is a different tool that happened to be gated with it: it fetches a URL over
-        // the network and, in its own words, "nothing is opened on screen and no browser is
-        // touched". Tying it to whether the frontmost app is a browser meant that asking about
-        // an app's own website — in that app — had no way to be answered, and the turn fell
-        // back to a Help ▸ Website menu click that needed approval.
-        let linkTerms = ["website", "web site", "webpage", "web page", "homepage", "home page",
-                         "http://", "https://", "www.", ".com", "docs", "documentation",
-                         "their site", "official site"]
-        let needsLink = needsPage || linkTerms.contains(where: subjectContext.contains)
-        let workspaceTerms = ["project", "repository", "repo", "branch", "commit", "working tree", "uncommitted", "build", "source code", "extensions installed"]
-        let needsWorkspace = workspaceTerms.contains(where: subjectContext.contains)
-        // "website", "homepage" and "site" were absent, so a question about an app's own site
-        // did not count as a reference question either — both doors onto the web were shut at
-        // once, which is why only a menu click was left.
-        let referenceTerms = ["what is this app", "what does this app", "how do i use", "documentation", "docs", "feature", "version", "supports", "website", "web site", "homepage", "home page", "official site"]
-        let needsReference = referenceTerms.contains(where: subjectContext.contains)
+        let needsPage = isBrowser
+            && (!subjectWordSet.isDisjoint(with: pageSingleWords)
+                || pagePhrases.contains(where: { DataLane.containsPhrase($0, in: subjectWords) }))
+        let linkSingleWords: Set<String> = ["website", "webpage", "homepage", "docs", "documentation"]
+        let linkPhrases: [[String]] = [
+            ["web", "site"], ["web", "page"], ["home", "page"], ["their", "site"], ["official", "site"],
+        ]
+        let linkURLMarkers = ["http://", "https://", "www.", ".com"]
+        let needsLink = needsPage
+            || !subjectWordSet.isDisjoint(with: linkSingleWords)
+            || linkPhrases.contains(where: { DataLane.containsPhrase($0, in: subjectWords) })
+            || linkURLMarkers.contains(where: subjectContext.contains)
+        let workspaceSingleWords: Set<String> = ["project", "repository", "repo", "branch", "commit", "build"]
+        let workspacePhrases: [[String]] = [["working", "tree"], ["source", "code"], ["extensions", "installed"]]
+        let needsWorkspace = !subjectWordSet.isDisjoint(with: workspaceSingleWords)
+            || workspacePhrases.contains(where: { DataLane.containsPhrase($0, in: subjectWords) })
+            || subjectWordSet.contains("uncommitted")
+        let referenceSingleWords: Set<String> = ["documentation", "docs", "feature", "version", "supports", "website", "webpage", "homepage"]
+        let referencePhrases: [[String]] = [
+            ["what", "is", "this", "app"], ["what", "does", "this", "app"], ["how", "do", "i", "use"],
+            ["web", "site"], ["web", "page"], ["home", "page"], ["official", "site"],
+        ]
+        let needsReference = !subjectWordSet.isDisjoint(with: referenceSingleWords)
+            || referencePhrases.contains(where: { DataLane.containsPhrase($0, in: subjectWords) })
 
         var sources: Set<Source> = [.scopedApp]
         if hasSelection { sources.insert(.selection) }
@@ -205,13 +224,18 @@ struct FrontmostAppTaskPlan: Equatable {
         if id.contains("finder") { tools.insert("find_files") }
         // Output files and shortcuts stay keyword-gated — no false-positive history,
         // and no registry capability backs them.
-        let outputTerms = ["csv", "markdown", ".md", "docx", "word document", "text file",
-                           "spreadsheet", "save it as a file", "output file", "export"]
-        if outputTerms.contains(where: { lower.contains($0) }) {
+        let outputSingleWords: Set<String> = ["csv", "markdown", "docx", "spreadsheet", "export"]
+        let outputPhrases: [[String]] = [["word", "document"], ["text", "file"], ["save", "it", "as", "a", "file"], ["output", "file"]]
+        if !queryWordSet.isDisjoint(with: outputSingleWords)
+            || outputPhrases.contains(where: { DataLane.containsPhrase($0, in: queryWords) })
+            || lower.contains(".md")
+        {
             tools.insert("write_output_file")
         }
-        let shortcutTerms = ["shortcut", "automation", "run my ", "siri"]
-        if shortcutTerms.contains(where: { lower.contains($0) }) {
+        let shortcutSingleWords: Set<String> = ["shortcut", "shortcuts", "automation", "siri"]
+        if !queryWordSet.isDisjoint(with: shortcutSingleWords)
+            || DataLane.containsPhrase(["run", "my"], in: queryWords)
+        {
             tools.formUnion(["list_shortcuts", "run_shortcut"])
         }
         // read_attachment is retired (#413 H6): read_file reads an attachment by path, by

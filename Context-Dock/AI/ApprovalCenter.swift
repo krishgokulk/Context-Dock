@@ -271,7 +271,7 @@ final class ApprovalCenter: ObservableObject {
     private static func currentRequest() -> ApprovalRequest? {
         if let command = TerminalAIBridge.shared.pendingApproval {
             return ApprovalRequest(
-                id: "command:\(command.command)",
+                id: "command:\(command.id.uuidString)",
                 kind: .command(command),
                 title: "Run command?",
                 subtitle: nil,
@@ -335,19 +335,25 @@ final class ApprovalCenter: ObservableObject {
             // Write receipt before running: if the app crashes after the user taps
             // "Approve" but before the command finishes, the receipt prevents a
             // double-run when the restored request is answered again.
-            PendingApprovalJournal.shared.recordExecution(
+            let (_, isNew) = PendingApprovalJournal.shared.recordExecution(
                 requestID: request.id, success: true, summary: "Command approved")
             PendingApprovalJournal.shared.clear(id: request.id)
-            TerminalAIBridge.shared.approveCommand(command.command)
+            if isNew { TerminalAIBridge.shared.approveCommand(command.command) }
         case .capability:
+            let (_, isNew) = PendingApprovalJournal.shared.recordExecution(
+                requestID: request.id, success: true, summary: "Capability approved")
             PendingApprovalJournal.shared.clear(id: request.id)
-            AICapabilityApprovalCenter.shared.approve()
+            if isNew { AICapabilityApprovalCenter.shared.approve() }
         case .generalAction:
+            let (_, isNew) = PendingApprovalJournal.shared.recordExecution(
+                requestID: request.id, success: true, summary: "Action approved")
             PendingApprovalJournal.shared.clear(id: request.id)
-            GeneralAIActionApprovalCenter.shared.resolve(.allowOnce)
+            if isNew { GeneralAIActionApprovalCenter.shared.resolve(.allowOnce) }
         case .adapter(let adapter):
+            let (_, isNew) = PendingApprovalJournal.shared.recordExecution(
+                requestID: request.id, success: true, summary: "Adapter action approved")
             PendingApprovalJournal.shared.clear(id: request.id)
-            adapter.onApprove()
+            if isNew { adapter.onApprove() }
         case .restored(let commandText):
             // The original turn is dead. For command approvals we can re-run;
             // for other kinds just clear the record (the user has acknowledged it).
@@ -435,9 +441,16 @@ final class ApprovalCenter: ObservableObject {
     func approveAlways(_ request: ApprovalRequest) -> (() -> Void)? {
         switch request.kind {
         case .generalAction:
-            return { GeneralAIActionApprovalCenter.shared.resolve(.allowAlways) }
+            return {
+                PendingApprovalJournal.shared.clear(id: request.id)
+                GeneralAIActionApprovalCenter.shared.resolve(.allowAlways)
+            }
         case .adapter(let adapter):
-            return adapter.onApproveAlways
+            guard let always = adapter.onApproveAlways else { return nil }
+            return {
+                PendingApprovalJournal.shared.clear(id: request.id)
+                always()
+            }
         case .command, .capability, .restored:
             return nil
         }
