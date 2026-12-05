@@ -71,6 +71,10 @@ final class GeneralAIActionApprovalCenter: ObservableObject {
     private init() {}
 
     func request(candidate: DoraXActionCandidate) async -> Decision {
+        if AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("general-action:\(candidate.title)")
+            return .cancel
+        }
         // Only one approval at a time; a newer request cancels the stale one.
         if pending != nil { resolve(.cancel) }
         let activeRunID = TaskRunStore.activeRunID

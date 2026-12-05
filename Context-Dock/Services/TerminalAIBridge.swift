@@ -243,6 +243,70 @@ class TerminalAIBridge: ObservableObject {
         }
     }
 
+    /// Approves a background shell command (`spawn_worker`) via classifier + user approval + unattended guard.
+    func authorizeBackgroundCommand(
+        _ command: String,
+        purpose: String,
+        origin approvalOrigin: ApprovalOrigin? = nil
+    ) async -> (Bool, String) {
+        let classification = TerminalCommandClassifier.shared.classify(command)
+        if classification.riskLevel == .critical {
+            let message = "Command blocked: \(classification.blockedReason ?? "Security risk")"
+            if let alternative = classification.suggestedAlternative {
+                return (false, "\(message)\n\nAlternative: \(alternative)")
+            }
+            return (false, message)
+        }
+        if TerminalCommandPreferences.shared.shouldAutoDeny(command) {
+            return (false, "Command automatically denied based on your preferences")
+        }
+        let result = await requestApproval(
+            command: command,
+            purpose: purpose,
+            classification: classification,
+            origin: approvalOrigin
+        )
+        switch result {
+        case .approved:
+            return (true, "")
+        case .denied:
+            return (false, "Command denied by user")
+        case .blocked(let reason):
+            return (false, "Command blocked: \(reason)")
+        }
+    }
+
+    /// Approves raw PTY keystroke injection (`send_keys`) via user approval + unattended guard.
+    func authorizeSendKeys(
+        _ keys: String,
+        purpose: String,
+        origin approvalOrigin: ApprovalOrigin? = nil
+    ) async -> (Bool, String) {
+        let classification = TerminalCommandClassifier.CommandClassification(
+            command: "send_keys: \(keys)",
+            category: .shellOperation,
+            riskLevel: .medium,
+            explanation: "Send keystrokes to active terminal session",
+            requiresApproval: true,
+            blockedReason: nil,
+            suggestedAlternative: nil
+        )
+        let result = await requestApproval(
+            command: "send_keys: \(keys)",
+            purpose: purpose,
+            classification: classification,
+            origin: approvalOrigin
+        )
+        switch result {
+        case .approved:
+            return (true, "")
+        case .denied:
+            return (false, "Keystrokes denied by user")
+        case .blocked(let reason):
+            return (false, "Keystrokes blocked: \(reason)")
+        }
+    }
+
     /// Request user approval for a command
     private func requestApproval(
         command: String,
@@ -250,6 +314,10 @@ class TerminalAIBridge: ObservableObject {
         classification: TerminalCommandClassifier.CommandClassification,
         origin explicitOrigin: ApprovalOrigin?
     ) async -> CommandResult {
+        if AICapabilityApprovalCenter.refusesEveryApprovalUnattended {
+            AICapabilityApprovalCenter.recordUnattendedRefusal("command:\(command)")
+            return .denied
+        }
         let activeRunID = TaskRunStore.activeRunID
         TaskRunStore.shared.pauseClock(runID: activeRunID)
         defer { TaskRunStore.shared.resumeClock(runID: activeRunID) }
