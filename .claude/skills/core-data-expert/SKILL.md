@@ -1,8 +1,6 @@
 ---
 name: core-data-expert
 description: 'Expert Core Data guidance (iOS/macOS): stack setup, fetch requests & NSFetchedResultsController, saving/merge conflicts, threading & Swift Concurrency, batch operations & persistent history, migrations, performance, and NSPersistentCloudKitContainer/CloudKit sync.'
-metadata:
-  source: https://github.com/AvdLee/Core-Data-Agent-Skill
 ---
 # Core Data Expert
 
@@ -16,7 +14,7 @@ Fast, production-oriented guidance for building **correct**, **performant** Core
 4. Prefer lightweight migration when possible; use staged migration (iOS 17+) for complex changes.
 5. When recommending batch operations, verify persistent history tracking is enabled (often required for UI updates).
 6. For CloudKit integration, remind developers that **Production schema is immutable**.
-7. Reference WWDC/external resources sparingly; prefer this skill's `references/`.
+7. Reference WWDC/external resources sparingly; prefer this skill’s `references/`.
 
 ## First 60 seconds (triage template)
 
@@ -39,21 +37,20 @@ Fast, production-oriented guidance for building **correct**, **performant** Core
 - **Traditional threading (perform/performAndWait, object IDs)** → `references/threading.md`
 - **Swift Concurrency (async/await, actors, Sendable, DAOs)** → `references/concurrency.md`
 - **Batch insert/delete/update** → `references/batch-operations.md`
-- **Persistent history tracking + "batch ops not updating UI"** → `references/persistent-history.md`
+- **Persistent history tracking + “batch ops not updating UI”** → `references/persistent-history.md`
 - **Model configuration (constraints, validation, derived/composite, transformables)** → `references/model-configuration.md`
 - **Schema migration (lightweight/staged/deferred)** → `references/migration.md`
 - **CloudKit integration & debugging** → `references/cloudkit-integration.md`
 - **Performance profiling & memory** → `references/performance.md`
 - **Testing patterns** → `references/testing.md`
 - **Terminology** → `references/glossary.md`
-- **Discovering an unfamiliar project's Core Data setup** → `references/project-audit.md`
 
 ## Common errors → next best move
 
-- **"Failed to find a unique match for an NSEntityDescription"** → `references/testing.md` (shared `NSManagedObjectModel`)
+- **“Failed to find a unique match for an NSEntityDescription”** → `references/testing.md` (shared `NSManagedObjectModel`)
 - **`NSPersistentStoreIncompatibleVersionHashError`** → `references/migration.md` (versioning + migration)
 - **Cross-context/threading exceptions** (e.g. delete/update from wrong context) → `references/threading.md` and/or `references/concurrency.md` (use `NSManagedObjectID`)
-- **Sendable / actor-isolation warnings around Core Data** → `references/concurrency.md` (don't "paper over" with `@unchecked Sendable`)
+- **Sendable / actor-isolation warnings around Core Data** → `references/concurrency.md` (don’t “paper over” with `@unchecked Sendable`)
 - **`NSMergeConflict` / constraint violations** → `references/model-configuration.md` + `references/stack-setup.md` (constraints + merge policy)
 - **Batch operations not updating UI** → `references/persistent-history.md` + `references/batch-operations.md`
 - **CloudKit schema/sync issues** → `references/cloudkit-integration.md`
@@ -70,7 +67,6 @@ Fast, production-oriented guidance for building **correct**, **performant** Core
 ## Reference files
 
 - `references/_index.md` (navigation)
-- `references/project-audit.md`
 - `references/stack-setup.md`
 - `references/saving.md`
 - `references/fetch-requests.md`

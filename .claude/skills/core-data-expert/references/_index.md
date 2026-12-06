@@ -7,7 +7,7 @@ Quick navigation for Core Data topics.
 - `stack-setup.md`: NSPersistentContainer setup, merge policies, context configuration
 - `saving.md`: Conditional saving, hasPersistentChanges, save timing strategies
 - `glossary.md`: Term definitions for quick lookup
-- `project-audit.md`: Checklist for discovering a project's Core Data setup and constraints
+- `project-audit.md`: Checklist for discovering a project’s Core Data setup and constraints
 
 ## Data Access
 

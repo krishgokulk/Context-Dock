@@ -62,7 +62,7 @@ struct ArticleDAO: Sendable, Identifiable {
     let id: NSManagedObjectID
     let title: String
     let timestamp: Date
-    
+
     init?(managedObject: Article) {
         guard let title = managedObject.title,
               let timestamp = managedObject.timestamp else {
@@ -219,20 +219,20 @@ func deleteAll() async throws {
 ```swift
 final class NSManagedObjectContextExecutor: @unchecked Sendable, SerialExecutor {
     private let context: NSManagedObjectContext
-    
+
     init(context: NSManagedObjectContext) {
         self.context = context
     }
-    
+
     func enqueue(_ job: consuming ExecutorJob) {
         let unownedJob = UnownedJob(job)
         let executor = asUnownedSerialExecutor()
-        
+
         context.perform {
             unownedJob.runSynchronously(on: executor)
         }
     }
-    
+
     func asUnownedSerialExecutor() -> UnownedSerialExecutor {
         UnownedSerialExecutor(ordinary: self)
     }
@@ -246,17 +246,17 @@ actor CoreDataStore {
     let persistentContainer: NSPersistentContainer
     private let context: NSManagedObjectContext
     nonisolated let modelExecutor: NSManagedObjectContextExecutor
-    
+
     nonisolated var unownedExecutor: UnownedSerialExecutor {
         modelExecutor.asUnownedSerialExecutor()
     }
-    
+
     private init() {
         persistentContainer = NSPersistentContainer(name: "MyApp")
         context = persistentContainer.newBackgroundContext()
         modelExecutor = NSManagedObjectContextExecutor(context: context)
     }
-    
+
     func deleteAll<T: NSManagedObject>(
         using request: NSFetchRequest<T>
     ) throws {
@@ -373,7 +373,7 @@ func deleteAllArticles() async throws {
 @main
 struct MyApp: App {
     let persistentContainer = NSPersistentContainer(name: "MyApp")
-    
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -391,7 +391,7 @@ struct ContentView: View {
     @FetchRequest(
         sortDescriptors: [NSSortDescriptor(keyPath: \Article.timestamp, ascending: true)]
     ) private var articles: FetchedResults<Article>
-    
+
     var body: some View {
         List(articles) { article in
             Text(article.title ?? "")

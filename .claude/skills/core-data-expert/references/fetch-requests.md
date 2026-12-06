@@ -218,23 +218,23 @@ For table and collection views, use `NSFetchedResultsController` for automatic u
 ```swift
 class ArticlesViewController: UIViewController {
     var fetchedResultsController: NSFetchedResultsController<Article>!
-    
+
     func setupFetchedResultsController() {
         let fetchRequest = Article.fetchRequest()
         fetchRequest.sortDescriptors = [
             NSSortDescriptor(key: "creationDate", ascending: false)
         ]
         fetchRequest.fetchBatchSize = 20
-        
+
         fetchedResultsController = NSFetchedResultsController(
             fetchRequest: fetchRequest,
             managedObjectContext: viewContext,
             sectionNameKeyPath: nil,
             cacheName: "ArticlesCache"
         )
-        
+
         fetchedResultsController.delegate = self
-        
+
         try? fetchedResultsController.performFetch()
     }
 }
@@ -258,7 +258,7 @@ extension ArticlesViewController: NSFetchedResultsControllerDelegate {
     func controllerWillChangeContent(_ controller: NSFetchedResultsController<NSFetchRequestResult>) {
         tableView.beginUpdates()
     }
-    
+
     func controller(_ controller: NSFetchedResultsController<NSFetchRequestResult>,
                    didChange anObject: Any,
                    at indexPath: IndexPath?,
@@ -286,7 +286,7 @@ extension ArticlesViewController: NSFetchedResultsControllerDelegate {
             break
         }
     }
-    
+
     func controllerDidChangeContent(_ controller: NSFetchedResultsController<NSFetchRequestResult>) {
         tableView.endUpdates()
     }
@@ -301,7 +301,7 @@ Modern approach using `NSDiffableDataSourceSnapshot`:
 class ArticlesViewController: UICollectionViewController {
     private var dataSource: UICollectionViewDiffableDataSource<String, NSManagedObjectID>!
     private var fetchedResultsController: NSFetchedResultsController<Article>!
-    
+
     func setupDataSource() {
         dataSource = UICollectionViewDiffableDataSource<String, NSManagedObjectID>(
             collectionView: collectionView
@@ -310,26 +310,26 @@ class ArticlesViewController: UICollectionViewController {
                 withReuseIdentifier: "ArticleCell",
                 for: indexPath
             ) as! ArticleCell
-            
+
             if let article = try? self.viewContext.existingObject(with: objectID) as? Article {
                 cell.configure(with: article)
             }
-            
+
             return cell
         }
     }
-    
+
     func setupFetchedResultsController() {
         let fetchRequest = Article.fetchRequest()
         fetchRequest.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
-        
+
         fetchedResultsController = NSFetchedResultsController(
             fetchRequest: fetchRequest,
             managedObjectContext: viewContext,
             sectionNameKeyPath: nil,
             cacheName: nil
         )
-        
+
         fetchedResultsController.delegate = self
         try? fetchedResultsController.performFetch()
     }
@@ -450,7 +450,7 @@ extension Managed {
     static var entityName: String {
         return String(describing: self)
     }
-    
+
     static func fetchRequest<T: NSManagedObject>() -> NSFetchRequest<T> {
         return NSFetchRequest<T>(entityName: entityName)
     }
@@ -471,7 +471,7 @@ For large datasets, fetch asynchronously:
 let fetchRequest = Article.fetchRequest()
 let asyncFetchRequest = NSAsynchronousFetchRequest(fetchRequest: fetchRequest) { result in
     guard let articles = result.finalResult else { return }
-    
+
     DispatchQueue.main.async {
         // Update UI with articles
     }
@@ -522,11 +522,11 @@ func fetchOrCreateArticle(withName name: String) -> Article {
     let fetchRequest = Article.fetchRequest()
     fetchRequest.predicate = NSPredicate(format: "name == %@", name)
     fetchRequest.fetchLimit = 1
-    
+
     if let existing = try? context.fetch(fetchRequest).first {
         return existing
     }
-    
+
     let article = Article(context: context)
     article.name = name
     return article
@@ -541,7 +541,7 @@ func articleExists(withName name: String) -> Bool {
     fetchRequest.predicate = NSPredicate(format: "name == %@", name)
     fetchRequest.fetchLimit = 1
     fetchRequest.resultType = .countResultType
-    
+
     let count = (try? context.count(for: fetchRequest)) ?? 0
     return count > 0
 }

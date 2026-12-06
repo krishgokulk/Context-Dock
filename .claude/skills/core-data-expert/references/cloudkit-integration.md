@@ -79,7 +79,7 @@ NotificationCenter.default.addObserver(
             as? NSPersistentCloudKitContainer.Event else {
         return
     }
-    
+
     switch event.type {
     case .setup:
         print("Setup: \(event.succeeded ? "succeeded" : "failed")")
@@ -90,7 +90,7 @@ NotificationCenter.default.addObserver(
     @unknown default:
         break
     }
-    
+
     if let error = event.error {
         print("Error: \(error)")
     }
@@ -102,7 +102,7 @@ NotificationCenter.default.addObserver(
 ```swift
 func testSync() {
     let expectation = XCTestExpectation(description: "Export")
-    
+
     // Create expectation for export
     let observer = NotificationCenter.default.addObserver(
         forName: NSPersistentCloudKitContainer.eventChangedNotification,
@@ -113,17 +113,17 @@ func testSync() {
                 as? NSPersistentCloudKitContainer.Event else {
             return
         }
-        
+
         if event.type == .export && event.endDate != nil {
             expectation.fulfill()
         }
     }
-    
+
     // Make changes
     let article = Article(context: container.viewContext)
     article.name = "Test"
     try? container.viewContext.save()
-    
+
     wait(for: [expectation], timeout: 60)
     NotificationCenter.default.removeObserver(observer)
 }
