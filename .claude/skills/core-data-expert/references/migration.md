@@ -240,7 +240,7 @@ if let hasDeferredWork = metadata[NSPersistentStoreDeferredLightweightMigrationO
 ```swift
 func finishDeferredMigration() {
     let coordinator = container.persistentStoreCoordinator
-    
+
     do {
         try coordinator.finishDeferredLightweightMigration()
         print("Deferred migration completed")
@@ -268,7 +268,7 @@ func scheduleMigration() {
     let request = BGProcessingTaskRequest(identifier: "com.example.app.migration")
     request.requiresNetworkConnectivity = false
     request.requiresExternalPower = false
-    
+
     try? BGTaskScheduler.shared.submit(request)
 }
 
@@ -277,7 +277,7 @@ func handleMigrationTask(_ task: BGProcessingTask) {
     task.expirationHandler = {
         task.setTaskCompleted(success: false)
     }
-    
+
     finishDeferredMigration()
     task.setTaskCompleted(success: true)
 }
@@ -331,7 +331,7 @@ func testMigration() throws {
     // 1. Create store with old model
     let oldModelURL = Bundle.main.url(forResource: "ModelV1", withExtension: "momd")!
     let oldModel = NSManagedObjectModel(contentsOf: oldModelURL)!
-    
+
     let coordinator = NSPersistentStoreCoordinator(managedObjectModel: oldModel)
     try coordinator.addPersistentStore(
         ofType: NSSQLiteStoreType,
@@ -339,22 +339,22 @@ func testMigration() throws {
         at: storeURL,
         options: nil
     )
-    
+
     // 2. Add test data
     let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
     context.persistentStoreCoordinator = coordinator
-    
+
     let entity = NSEntityDescription.insertNewObject(forEntityName: "Article", into: context)
     entity.setValue("Test", forKey: "name")
     try context.save()
-    
+
     // 3. Close store
     try coordinator.remove(coordinator.persistentStores.first!)
-    
+
     // 4. Migrate with new model
     let newModelURL = Bundle.main.url(forResource: "ModelV2", withExtension: "momd")!
     let newModel = NSManagedObjectModel(contentsOf: newModelURL)!
-    
+
     let newCoordinator = NSPersistentStoreCoordinator(managedObjectModel: newModel)
     let options = [
         NSMigratePersistentStoresAutomaticallyOption: true,
@@ -366,14 +366,14 @@ func testMigration() throws {
         at: storeURL,
         options: options
     )
-    
+
     // 5. Verify data
     let newContext = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
     newContext.persistentStoreCoordinator = newCoordinator
-    
+
     let fetchRequest = NSFetchRequest<NSManagedObject>(entityName: "Article")
     let results = try newContext.fetch(fetchRequest)
-    
+
     XCTAssertEqual(results.count, 1)
     XCTAssertEqual(results.first?.value(forKey: "name") as? String, "Test")
 }

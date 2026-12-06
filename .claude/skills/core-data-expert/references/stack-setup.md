@@ -11,12 +11,12 @@ import CoreData
 
 class PersistentContainer: NSPersistentContainer {
     static let shared = PersistentContainer(name: "DataModel")
-    
+
     private override init(name: String, managedObjectModel model: NSManagedObjectModel) {
         super.init(name: name, managedObjectModel: model)
         configure()
     }
-    
+
     convenience init(name: String) {
         guard let modelURL = Bundle.main.url(forResource: name, withExtension: "momd"),
               let model = NSManagedObjectModel(contentsOf: modelURL) else {
@@ -24,20 +24,20 @@ class PersistentContainer: NSPersistentContainer {
         }
         self.init(name: name, managedObjectModel: model)
     }
-    
+
     private func configure() {
         // Set merge policy for constraint handling
         viewContext.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy
-        
+
         // Enable automatic merging from parent
         viewContext.automaticallyMergesChangesFromParent = true
-        
+
         // Name the view context for debugging
         viewContext.name = "ViewContext"
 
         // Configure store options before loading
         configureStoreDescription()
-        
+
         // Load persistent stores
         loadPersistentStores { description, error in
             if let error = error {
@@ -46,7 +46,7 @@ class PersistentContainer: NSPersistentContainer {
             }
         }
     }
-    
+
     private func configureStoreDescription() {
         guard let description = persistentStoreDescriptions.first else { return }
 
@@ -63,7 +63,7 @@ class PersistentContainer: NSPersistentContainer {
 ```swift
 class PersistentContainer: NSPersistentContainer {
     static let shared = PersistentContainer(name: "DataModel")
-    
+
     // Prevent external initialization
     private override init(name: String, managedObjectModel model: NSManagedObjectModel) {
         super.init(name: name, managedObjectModel: model)
@@ -88,21 +88,21 @@ let context = PersistentContainer.shared.viewContext
 ```swift
 class DataController {
     let container: NSPersistentContainer
-    
+
     init(inMemory: Bool = false) {
         container = NSPersistentContainer(name: "DataModel")
-        
+
         if inMemory {
             container.persistentStoreDescriptions.first?.url = URL(fileURLWithPath: "/dev/null")
         }
-        
+
         container.loadPersistentStores { description, error in
             if let error = error {
                 fatalError("Failed to load store: \(error)")
             }
         }
     }
-    
+
     var viewContext: NSManagedObjectContext {
         container.viewContext
     }
@@ -349,12 +349,12 @@ For rare cases where you need the app to start before stores are loaded:
 class CoreDataStack {
     let container: NSPersistentContainer
     private(set) var isStoreLoaded = false
-    
+
     init() {
         container = NSPersistentContainer(name: "Model")
         loadStoresInBackground()
     }
-    
+
     private func loadStoresInBackground() {
         container.loadPersistentStores { [weak self] description, error in
             if let error = error {
@@ -365,10 +365,10 @@ class CoreDataStack {
             NotificationCenter.default.post(name: .storeDidLoad, object: nil)
         }
     }
-    
+
     func waitForStoreLoad() async {
         guard !isStoreLoaded else { return }
-        
+
         await withCheckedContinuation { continuation in
             let observer = NotificationCenter.default.addObserver(
                 forName: .storeDidLoad,
@@ -377,7 +377,7 @@ class CoreDataStack {
             ) { _ in
                 continuation.resume()
             }
-            
+
             // Check again in case it loaded while setting up observer
             if self.isStoreLoaded {
                 NotificationCenter.default.removeObserver(observer)
@@ -461,23 +461,23 @@ import CoreData
 
 final class CoreDataStack {
     static let shared = CoreDataStack()
-    
+
     private let containerName = "DataModel"
-    
+
     lazy var persistentContainer: NSPersistentContainer = {
         let container = NSPersistentContainer(name: containerName)
-        
+
         // Configure store description
         guard let description = container.persistentStoreDescriptions.first else {
             fatalError("Failed to retrieve store description")
         }
-        
+
         // Enable persistent history tracking
-        description.setOption(true as NSNumber, 
+        description.setOption(true as NSNumber,
                             forKey: NSPersistentHistoryTrackingKey)
         description.setOption(true as NSNumber,
                             forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey)
-        
+
         // Load stores
         container.loadPersistentStores { storeDescription, error in
             if let error = error as NSError? {
@@ -485,19 +485,19 @@ final class CoreDataStack {
                 fatalError("Unresolved error \(error), \(error.userInfo)")
             }
         }
-        
+
         // Configure view context
         container.viewContext.automaticallyMergesChangesFromParent = true
         container.viewContext.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy
         container.viewContext.name = "ViewContext"
-        
+
         return container
     }()
-    
+
     var viewContext: NSManagedObjectContext {
         persistentContainer.viewContext
     }
-    
+
     func newBackgroundContext() -> NSManagedObjectContext {
         let context = persistentContainer.newBackgroundContext()
         context.name = "BackgroundContext"
@@ -506,7 +506,7 @@ final class CoreDataStack {
         context.automaticallyMergesChangesFromParent = true
         return context
     }
-    
+
     func performBackgroundTask(_ block: @escaping (NSManagedObjectContext) -> Void) {
         persistentContainer.performBackgroundTask { context in
             context.name = "BackgroundTask"
@@ -515,7 +515,7 @@ final class CoreDataStack {
             block(context)
         }
     }
-    
+
     private init() {}
 }
 
@@ -539,7 +539,7 @@ import SwiftUI
 @main
 struct MyApp: App {
     let persistenceController = PersistentContainer.shared
-    
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -551,12 +551,12 @@ struct MyApp: App {
 // Usage in views
 struct ContentView: View {
     @Environment(\.managedObjectContext) private var viewContext
-    
+
     @FetchRequest(
         sortDescriptors: [NSSortDescriptor(keyPath: \Article.name, ascending: true)],
         animation: .default)
     private var articles: FetchedResults<Article>
-    
+
     var body: some View {
         List(articles) { article in
             Text(article.name ?? "")
@@ -602,7 +602,7 @@ let context = container.newBackgroundContext()
 ```swift
 class PersistentContainer: NSPersistentContainer {
     static let shared = PersistentContainer(name: "Model")
-    
+
     override func newBackgroundContext() -> NSManagedObjectContext {
         let context = super.newBackgroundContext()
         context.name = "BackgroundContext"

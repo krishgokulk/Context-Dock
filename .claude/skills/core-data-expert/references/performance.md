@@ -150,7 +150,7 @@ for i in 0..<10000 {
 ```swift
 for i in 0..<10000 {
     let article = Article(context: context)
-    
+
     if i % 100 == 0 {
         try? context.save()
         context.reset() // Clear memory
@@ -253,7 +253,7 @@ class DataGenerator {
         for i in 0..<count {
             let article = Article(context: context)
             article.name = "Article \(i)"
-            
+
             if i % 100 == 0 {
                 try? context.save()
                 context.reset()

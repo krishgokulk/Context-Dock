@@ -71,3 +71,7 @@ scratch/
 # Kanban Pro writes these on project load (local tooling, not repo docs)
 .github/copilot-instructions.md
 ORGANOGRAM.md
+
+# Daily automation local history snapshots (machine-local briefs; keep .gitkeep tracked)
+docs/history/daily/*.md
+

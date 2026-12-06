@@ -12,7 +12,7 @@
 
 Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 
-Harness audit hardening + Rex dynamic actions/smart menus integration: [PR #531](https://github.com/krishgokulk/Context-Dock/pull/531), owner requested commit/merge/launch on 2026-12-05. Signed build and `check.sh` passed; authoritative final CI/merge state is on the PR. **#40 B7 Accessibility is next**; it has not started.
+None currently `in-progress` ([PR #531](https://github.com/krishgokulk/Context-Dock/pull/531) and [PR #532](https://github.com/krishgokulk/Context-Dock/pull/532) merged into `general-chat-agent` with CI green). **#40 B7 · Accessibility is `ready` and next** → **#38 B5 · Receipts & history** (`ready`).
 
 ## Queued (next)
 
