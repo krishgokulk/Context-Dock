@@ -249,7 +249,7 @@ struct AppIntegrationResourcesView: View {
         ) { server in
             resourceRow(
                 title: server.name,
-                subtitle: "\(server.transport) · \(server.command)",
+                subtitle: "\(server.transportKind == .stdio ? "stdio" : "HTTP+SSE") · \(server.endpointDisplay)",
                 icon: "server.rack",
                 tint: .orange,
                 isOn: nil,

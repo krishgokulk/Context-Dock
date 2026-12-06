@@ -420,7 +420,7 @@ struct GlobalIntegrationDetailView: View {
         ) { server in
             row(
                 title: server.name,
-                subtitle: "\(server.transport) · \(server.command)",
+                subtitle: "\(server.transportKind == .stdio ? "stdio" : "HTTP+SSE") · \(server.endpointDisplay)",
                 icon: "server.rack",
                 tint: .orange,
                 isOn: nil,

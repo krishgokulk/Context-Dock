@@ -216,6 +216,26 @@ final class GeneralChatCapabilityHub {
             }
         }
 
+        if scopedBundleID(for: scope) == nil,
+            Date() < mcpDeadline,
+            !MCPServerManager.shared.globalServers().isEmpty
+        {
+            let globalTools = await Self.withTimeout(
+                seconds: 6,
+                fallback: [(server: String, serverId: UUID, tool: MCPTool)]()
+            ) {
+                await MCPRuntime.shared.globalTools()
+            }
+            if !globalTools.isEmpty {
+                mcpLines.append("### Global MCP Servers")
+                for entry in globalTools.prefix(16) {
+                    let desc = entry.tool.description.isEmpty
+                        ? "" : " — \(String(entry.tool.description.prefix(140)))"
+                    mcpLines.append("- server \"\(entry.server)\", tool \"\(entry.tool.name)\"\(desc)")
+                }
+            }
+        }
+
         Self.log.notice("hub: saved chats")
         Self.log.notice("hub: mcp loop done")
         // Saved conversations with OTHER apps are other conversations. Offering a Code
@@ -732,27 +752,34 @@ final class GeneralChatCapabilityHub {
                         .replacingOccurrences(of: " (asks each time)", with: ""),
                     laneSteps: result.laneSteps)
             }
-            guard let bundleId = resolveBundleId(appRef: appRef, serverName: server) else {
-                return ToolCallResult(
-                    handled: true, success: false,
-                    output: "No app adapter matches \"\(appRef)\" / server \"\(server)\".",
-                    label: tool)
+            let resolvedBundle = resolveBundleId(appRef: appRef, serverName: server)
+            if resolvedBundle == nil {
+                guard scopedBundleID(for: scope) == nil,
+                    MCPRuntime.resolveConfig(named: server, in: MCPServerManager.shared.globalServers()) != nil
+                else {
+                    return ToolCallResult(
+                        handled: true, success: false,
+                        output: "No app adapter or global MCP server matches \"\(appRef)\" / server \"\(server)\".",
+                        label: tool)
+                }
             }
-            var resolvedArguments = invocation.arguments
-            resolvedArguments["bundleId"] = bundleId
-            let resolvedInvocation = AITypedInvocation(
-                kind: invocation.kind,
-                capabilityID: invocation.capabilityID,
-                arguments: resolvedArguments,
-                requiresApproval: invocation.requiresApproval
-            )
-            do {
-                try CapabilityAuthorizationGate.validateInvocation(resolvedInvocation, scope: scope)
-            } catch {
-                return ToolCallResult(
-                    handled: true, success: false,
-                    output: error.localizedDescription,
-                    label: "\(tool) blocked")
+            if let bundleId = resolvedBundle {
+                var resolvedArguments = invocation.arguments
+                resolvedArguments["bundleId"] = bundleId
+                let resolvedInvocation = AITypedInvocation(
+                    kind: invocation.kind,
+                    capabilityID: invocation.capabilityID,
+                    arguments: resolvedArguments,
+                    requiresApproval: invocation.requiresApproval
+                )
+                do {
+                    try CapabilityAuthorizationGate.validateInvocation(resolvedInvocation, scope: scope)
+                } catch {
+                    return ToolCallResult(
+                        handled: true, success: false,
+                        output: error.localizedDescription,
+                        label: "\(tool) blocked")
+                }
             }
             guard MCPToolSafety.isClearlyReadOnly(name: tool) else {
                 return ToolCallResult(
@@ -760,10 +787,25 @@ final class GeneralChatCapabilityHub {
                     output: "MCP tool \(tool) is classified as write/unknown risk. Provider-authored MCP mutations require a deterministic app capability with user approval.",
                     label: "\(tool) blocked")
             }
-            let label = "\(tool) via \(displayName(forBundleId: bundleId))"
+            if let stopped = await AgentToolRegistry.shared.gateRemoteMCPToolIfNeeded(
+                bundleID: resolvedBundle, server: server, tool: tool,
+                turn: turn, chatScope: chatScope)
+            {
+                return ToolCallResult(
+                    handled: true, success: false, output: stopped.output,
+                    label: stopped.deniedByUser ? "\(tool) declined" : "\(tool) held back")
+            }
+            let label = resolvedBundle.map { "\(tool) via \(displayName(forBundleId: $0))" }
+                ?? "\(tool) via \(server.isEmpty ? "MCP" : server)"
             do {
-                let result = try await MCPRuntime.shared.callProviderReadOnlyTool(
-                    bundleId: bundleId, server: server, tool: tool, arguments: arguments)
+                let result: String
+                if let bundleId = resolvedBundle {
+                    result = try await MCPRuntime.shared.callProviderReadOnlyTool(
+                        bundleId: bundleId, server: server, tool: tool, arguments: arguments)
+                } else {
+                    result = try await MCPRuntime.shared.callGlobalReadOnlyTool(
+                        server: server, tool: tool, arguments: arguments)
+                }
                 if let turn {
                     AgentToolRegistry.shared.taint.record(
                         toolName: "run_mcp_tool", arguments: [:], output: result,

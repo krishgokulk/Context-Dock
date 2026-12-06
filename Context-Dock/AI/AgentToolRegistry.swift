@@ -2141,36 +2141,55 @@ final class AgentToolRegistry {
                     output: "run_mcp_tool needs 'server' and 'tool'.",
                     displayCommand: "run_mcp_tool")
             }
-            guard let bundleID = Self.scopedBundleID(for: context.chatScope) else {
+            let scopedBundleID = Self.scopedBundleID(for: context.chatScope)
+            if let bundleID = scopedBundleID {
+                guard AppAccessPolicy.allows(.mcp, at: AppAccessPolicy.level(for: bundleID)) else {
+                    return AgentToolResult(
+                        success: false,
+                        output: "This app has no App Adapter, so its data tools are not available.",
+                        displayCommand: "run_mcp_tool(\(tool))")
+                }
+            } else if MCPServerManager.shared.globalServers().isEmpty {
                 return AgentToolResult(
                     success: false,
-                    output: "This conversation is not scoped to an app, so it has no linked "
-                        + "MCP servers. Use find_capability instead.",
-                    displayCommand: "run_mcp_tool(\(tool))")
-            }
-            guard AppAccessPolicy.allows(.mcp, at: AppAccessPolicy.level(for: bundleID)) else {
-                return AgentToolResult(
-                    success: false,
-                    output: "This app has no App Adapter, so its data tools are not available.",
+                    output: "This conversation is not scoped to an app and no global MCP servers "
+                        + "are configured. Use find_capability instead.",
                     displayCommand: "run_mcp_tool(\(tool))")
             }
             // A provider-authored write is not something the user agreed to by linking a
             // server. Mutations go through a deterministic capability with an approval card.
-            let linkedTools = await MCPRuntime.shared.tools(forBundleId: bundleID).map(\.tool.name)
+            let linkedTools: [String]
+            if let bundleID = scopedBundleID {
+                linkedTools = await MCPRuntime.shared.tools(forBundleId: bundleID).map(\.tool.name)
+            } else {
+                linkedTools = await MCPRuntime.shared.globalTools().map(\.tool.name)
+            }
             guard MCPToolSafety.isClearlyReadOnly(name: tool),
                 linkedTools.isEmpty || linkedTools.contains(tool) else {
                 return AgentToolResult(
                     success: false,
-                    output: "MCP tool \(tool) is not a read tool of this app's servers, or is write "
+                    output: "MCP tool \(tool) is not a read tool of this conversation's servers, or is write "
                         + "or unknown risk." + MCPToolSafety.readToolHint(available: linkedTools)
                         + " For a change, use find_capability to find a capability that does "
                         + "this with the user's approval.",
                     displayCommand: "run_mcp_tool(\(tool))")
             }
             let toolArguments = (arguments["arguments"] as? [String: Any]) ?? [:]
+            if let blocked = await self.gateRemoteMCPToolIfNeeded(
+                bundleID: scopedBundleID, server: server, tool: tool,
+                turn: context.turn, chatScope: context.chatScope)
+            {
+                return blocked
+            }
             do {
-                let output = try await MCPRuntime.shared.callProviderReadOnlyTool(
-                    bundleId: bundleID, server: server, tool: tool, arguments: toolArguments)
+                let output: String
+                if let bundleID = scopedBundleID {
+                    output = try await MCPRuntime.shared.callProviderReadOnlyTool(
+                        bundleId: bundleID, server: server, tool: tool, arguments: toolArguments)
+                } else {
+                    output = try await MCPRuntime.shared.callGlobalReadOnlyTool(
+                        server: server, tool: tool, arguments: toolArguments)
+                }
                 var mcpResult = AgentToolResult(
                     success: true, output: output,
                     displayCommand: "\(tool) via \(server.isEmpty ? "MCP" : server)")

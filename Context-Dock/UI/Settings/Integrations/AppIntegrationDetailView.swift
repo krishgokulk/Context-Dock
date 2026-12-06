@@ -185,17 +185,32 @@ private struct AppConnectionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 connectionSection("MCP Servers", icon: "server.rack",
-                                  description: "Run a local server to make its tools available to this app.",
+                                  description: "Connect a local stdio command or HTTP + SSE server to make its tools available to this app.",
                                   action: "Add MCP Server") { addingMCP = true } rows: {
-                    let servers = mcp.servers(forBundleId: summary.bundleID)
+                    let servers = mcp.servers(forBundleId: summary.bundleID, includeDisabled: true)
                     if servers.isEmpty { emptyRow("No MCP servers added") }
                     ForEach(servers) { server in
+                        let statusLabel = server.isEnabled
+                            ? "Registered · \(server.transportKind == .stdio ? "stdio" : "HTTP+SSE")"
+                            : "Disabled · \(server.transportKind == .stdio ? "stdio" : "HTTP+SSE")"
                         SettingsPageRow(icon: "server.rack", iconColor: .accentColor, title: server.name,
-                                        subtitle: results[server.id] ?? "Registered · \(server.transport)") {
+                                        subtitle: results[server.id] ?? "\(statusLabel) · \(server.endpointDisplay)") {
+                            Toggle("Enabled", isOn: Binding(
+                                get: { server.isEnabled },
+                                set: { enabled in
+                                    mcp.setEnabled(enabled, serverID: server.id)
+                                    if !enabled { results.removeValue(forKey: server.id) }
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .labelsHidden()
+                            .accessibilityLabel("\(server.name) enabled")
+
                             Button(testing.contains(server.id) ? "Testing…" : "Test Connection") {
                                 test(server)
                             }
-                            .disabled(testing.contains(server.id))
+                            .disabled(!server.isEnabled || testing.contains(server.id))
                             removeButton(server.name) {
                                 mcp.unlink(id: server.id, from: summary.bundleID)
                                 results.removeValue(forKey: server.id)

@@ -86,7 +86,11 @@ enum IntegrationInventoryBuilder {
         let cliTools = snapshot.packages.filter {
             $0.isEnabled && $0.contextAppBundleIds.contains(bundleID)
         }
-        let mcpServers = snapshot.mcpServers.filter { $0.bundleIds.contains(bundleID) }
+        let mcpServers = snapshot.mcpServers.filter { config in
+            config.bundleIds.contains {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(bundleID) == .orderedSame
+            }
+        }
         let apiConnections = snapshot.apiConnections.filter { $0.adapterBundleId == bundleID }
         let contextReaders = adapter?.contextReaders ?? []
 

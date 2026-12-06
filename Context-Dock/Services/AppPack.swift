@@ -116,6 +116,9 @@ extension AppPack {
     /// A server started as a local process speaks stdio; anything else is reached over the
     /// network.
     static func isRemote(_ server: MCPServerConfig) -> Bool {
+        if server.transportKind == .httpSSE || isWebURL(server.url) {
+            return true
+        }
         let transport = server.transport.lowercased().trimmingCharacters(in: .whitespaces)
         return (!transport.isEmpty && transport != "stdio") || isWebURL(server.command)
     }

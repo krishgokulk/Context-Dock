@@ -18,11 +18,12 @@ struct StreamlineSettingsAndExtensionsTests {
 
     // MARK: - 1. Sidebar Consolidation
 
-    @Test("Apps & Integrations keeps Packs alongside the app list")
+    @Test("Apps & Integrations keeps Packs and MCP Servers alongside the app list")
     func extensionsSidebarSectionHasAppsAndStorePacks() {
-        #expect(SettingsNavigation.group(for: .integrations) == [.integrations, .plugins])
+        #expect(SettingsNavigation.group(for: .integrations) == [.integrations, .plugins, .mcpServers])
         #expect(SettingsPage.integrations.title == "Apps & Integrations")
         #expect(SettingsPage.plugins.title == "Packs")
+        #expect(SettingsPage.mcpServers.title == "MCP Servers")
 
         // Legacy `.appPacks` routes cleanly to Apps destination
         #expect(

@@ -30,13 +30,15 @@ struct SettingsSearchTests {
     @Test func settingsSearchFindsPrimaryAndNestedPages() {
         let titles = SettingsSearch.pages.map(\.title)
         for name in ["General", "Shortcuts", "Search & Actions", "AI Providers", "Act on this",
-                     "Apps & Integrations", "Privacy & Permissions", "Storage & Backups", "Labs", "Updates", "About"] {
+                     "Apps & Integrations", "Packs", "MCP Servers", "Privacy & Permissions", "Storage & Backups", "Labs", "Updates", "About"] {
             #expect(titles.contains(name), "\(name)")
         }
         #expect(SettingsSearch.matches("settings labs").contains(.labs))
         #expect(SettingsSearch.matches("settings permissions").contains(.permissions))
         #expect(SettingsSearch.matches("settings full disk access") == [.permissions])
-        #expect(SettingsSearch.matches("settings mcp") == [.integrations])
+        #expect(SettingsSearch.matches("settings mcp") == [.integrations, .mcpServers])
+        #expect(SettingsSearch.matches("settings mcp servers") == [.mcpServers])
+        #expect(SettingsSearch.matches("settings sse") == [.mcpServers])
         #expect(SettingsNavigation.destinations.count == 8)
     }
 
