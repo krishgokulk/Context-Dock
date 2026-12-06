@@ -115,6 +115,7 @@ enum PrivateContextPolicy {
     /// Capability families whose results are private; the ones below only write.
     private static let privateCapabilityPrefixes = [
         "mail.", "contacts.", "calendar.", "notes.", "reminders.", "messages.", "browser.",
+        "rex.read_pane",
     ]
     private static let writeOnlyCapabilities: Set<String> = [
         "mail.send", "mail.createDraft", "contacts.create",

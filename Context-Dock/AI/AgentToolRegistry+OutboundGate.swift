@@ -73,4 +73,32 @@ extension AgentToolRegistry {
             return denied
         }
     }
+
+    /// Outbound gate for linked or global remote MCP servers (e.g. HTTP+SSE endpoints) on tainted turns.
+    /// Uses `.external` (`url: nil`) because MCP JSON-RPC `POST` sends tool arguments in the body,
+    /// so a user-typed endpoint URL must never auto-bypass taint gating.
+    func gateRemoteMCPToolIfNeeded(
+        bundleID: String?, server: String, tool: String,
+        turn: AgentTurnToken?, chatScope: GeneralChatScope?
+    ) async -> AgentToolResult? {
+        let configs = if let bundleID, !bundleID.isEmpty {
+            MCPServerManager.shared.servers(forBundleId: bundleID)
+        } else {
+            MCPServerManager.shared.globalServers()
+        }
+        guard let resolvedConfig = MCPRuntime.resolveConfig(named: server, in: configs),
+            AppPack.isRemote(resolvedConfig)
+        else { return nil }
+        let remoteURL = resolvedConfig.url.isEmpty ? resolvedConfig.command : resolvedConfig.url
+        let target = OutboundGate.Target(
+            kind: .external,
+            host: OutboundGate.normalizedHost(fromURL: remoteURL),
+            url: nil,
+            label: "send query to remote MCP server \(resolvedConfig.name)")
+        return await gateOutbound(
+            target: target,
+            what: "run_mcp_tool(\(resolvedConfig.name).\(tool))",
+            turn: turn,
+            chatScope: chatScope)
+    }
 }

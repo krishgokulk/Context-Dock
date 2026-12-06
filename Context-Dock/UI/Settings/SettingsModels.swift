@@ -5,6 +5,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case aiProviders
     case integrations
     case plugins
+    case mcpServers
     case appPacks
     case extensionsGlobalWithSelection
     case extensionsGlobalWithoutSelection
@@ -32,6 +33,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "AI Providers"
         case .integrations: return "Apps & Integrations"
         case .plugins: return "Packs"
+        case .mcpServers: return "MCP Servers"
         case .appPacks: return "App Packs"
         case .extensionsGlobalWithSelection: return "With Selection"
         case .extensionsGlobalWithoutSelection: return "Commands"
@@ -63,6 +65,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "Choose provider and verify model access."
         case .integrations: return "Installed macOS applications & per-app capabilities."
         case .plugins: return "Browse, discover, and install community packs & plugins."
+        case .mcpServers: return "Manage stdio and HTTP+SSE MCP servers, tokens, and app links."
         case .appPacks: return "Every app's actions, skills and tools, and the System packs — each on or off."
         case .extensionsGlobalWithSelection: return "Actions shown for selected text, files, URLs, and media."
         case .extensionsGlobalWithoutSelection: return "Always-available global commands."
@@ -90,6 +93,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return "brain.head.profile"
         case .integrations: return "app.connected.to.app.below.fill"
         case .plugins: return "puzzlepiece.extension.fill"
+        case .mcpServers: return "server.rack"
         case .appPacks: return "shippingbox.fill"
         case .extensionsGlobalWithSelection: return "selection.pin.in.out"
         case .extensionsGlobalWithoutSelection: return "globe"
@@ -117,6 +121,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .aiProviders: return .purple
         case .integrations: return .orange
         case .plugins: return .indigo
+        case .mcpServers: return .orange
         case .appPacks: return .orange
         case .extensionsGlobalWithSelection: return .teal
         case .extensionsGlobalWithoutSelection: return .indigo
@@ -160,7 +165,7 @@ enum SettingsNavigation {
         [.hotkeys],
         [.searchSources, .extensionsGlobalWithoutSelection, .extensionsGlobalWithSelection, .mediaActions, .workflows],
         [.aiProviders],
-        [.integrations, .plugins],
+        [.integrations, .plugins, .mcpServers],
         [.permissions],
         [.advanced, .dataStorage, .labs]
     ]

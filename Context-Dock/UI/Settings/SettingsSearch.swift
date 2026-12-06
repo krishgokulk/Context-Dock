@@ -25,6 +25,7 @@ enum SettingsSearch {
         case .aiProviders: return ["ask", "ai", "model", "models", "provider", "api", "key", "openai", "claude", "anthropic", "gemini", "ollama", "codex", "antigravity", "agy", "subscription"]
         case .integrations: return ["apps", "app", "pets", "pet", "integrations", "mcp", "connector"]
         case .plugins: return ["store", "packs", "plugins", "extensions", "install"]
+        case .mcpServers: return ["mcp", "server", "servers", "rex", "sse", "stdio", "http", "protocol", "superlogical"]
         case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security", "full", "disk", "access", "microphone", "browser", "safari"]
         case .appearance: return ["theme", "dark", "light", "look", "colour", "color"]
         case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey", "hotkeys"]

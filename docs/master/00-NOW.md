@@ -30,6 +30,12 @@ Harness audit hardening + Rex dynamic actions/smart menus integration: [PR #531]
 
 ## Done (most recent first)
 
+**Preserved unmerged items integration (2026-12-06):**
+- **Item 1 (`#35 B2` MCP Servers Settings + HTTP/SSE runtime):** Added `MCPServersSettingsPage` (`Settings ▸ Apps & Integrations ▸ MCP Servers`) and `MCPServerAddEditSheet` (`stdio` + `HTTP + SSE` + Rex Community MCP `"superlogical"` preset + Keychain bearer tokens + `Link to Apps…`), upgraded per-app `Connections` (`AppConnectionsView` + `AddMCPServerSheet`) and `PluginsSettingsPage` empty-state onboarding card, implemented end-to-end Streamable HTTP + SSE JSON-RPC 2.0 transport in `MCPClient` (with `MCPRuntime` enable/disable disconnect and `OutboundGate` remote MCP fetch protection in `AgentToolRegistry`), and added `MCPServerConfigTests`.
+- **Item 2 (`docs/architecture/PLUGINS.md`):** Documented the shipped `Packs/Rex.doraxpack` headless architecture (`action_catalogs`, `menu_preconditions`, `ToolEffect` read/write split, 25 first-party v3 packs), the proposed `.sidePane` ("mods" panes) spec for owner approval, and PR #530's shared AI Creator workflow.
+- **Item 3 (Daily briefs):** Merged `docs/history/daily/2026-11-30.md` and `docs/history/daily/2026-12-01.md` onto `general-chat-agent` and pruned the 4 completed unmerged worktrees.
+- **Item 4 (`_archived/*`):** Verified both reversible safety archives (`feat-agent-hand-check` and `fix-privacy-fda-browser-library`) are already strictly superseded by PRs #522 and #530; left untouched as reversible archives.
+
 **Rex dynamic actions and smart menus (2026-12-05, PR #531):** existing commits `7d4e8f17` and `053cc03d` provide dynamic pack action catalogs, headless Rex pack, menu availability, per-app Installed Packs/Live App Actions and Via CLI badges. Combined with harness commits through `80542724`; current Settings/Creator fixes from #530 are retained.
 
 **Task #35 follow-up (PR #530): Settings interiors, Creator parity and safe hand-check tooling (2026-12-05):**

@@ -25,7 +25,7 @@ struct SettingsDetailView: View {
     }
 
     private var rendersOwnHeader: Bool {
-        page == .integrations || page == .plugins || SettingsRouteResolver.destination(for: page) != nil
+        page == .integrations || page == .plugins || page == .mcpServers || SettingsRouteResolver.destination(for: page) != nil
     }
 
     @ViewBuilder
@@ -39,6 +39,8 @@ struct SettingsDetailView: View {
             IntegrationsSettingsPage(destination: integrationDestination)
         case .plugins, .extensionImport:
             PluginsSettingsPage()
+        case .mcpServers:
+            MCPServersSettingsPage()
         case .appPacks,
              .extensionsGlobalWithSelection,
              .extensionsGlobalWithoutSelection,

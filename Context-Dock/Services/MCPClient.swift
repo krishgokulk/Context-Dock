@@ -49,16 +49,23 @@ enum MCPClientError: Error, LocalizedError {
 
 actor MCPClient {
     let config: MCPServerConfig
+    private let tokenOverride: String?
 
     private var process: Process?
     private var stdin: FileHandle?
+    private var httpEndpoint: URL?
+    private var httpBearerToken: String?
+    private var httpSessionID: String?
     private var buffer = Data()
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<Any, Error>] = [:]
     private(set) var tools: [MCPTool] = []
     private var connected = false
 
-    init(config: MCPServerConfig) { self.config = config }
+    init(config: MCPServerConfig, tokenOverride: String? = nil) {
+        self.config = config
+        self.tokenOverride = tokenOverride
+    }
 
     var isConnected: Bool { connected }
 
@@ -66,37 +73,61 @@ actor MCPClient {
 
     func connect(discoverTools: Bool = true) async throws {
         guard !connected else { return }
-        let proc = Process()
-        // Resolve via login shell so PATH-based commands (npx, uvx, node) resolve.
-        proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        // Single-quote any part containing spaces (e.g. "/Applications/Safari Technology
-        // Preview.app/Contents/MacOS/safaridriver") so the login shell keeps it as one word.
-        let argv = ([config.command] + config.args)
-            .map { part in
-                part.contains(" ") ? "'\(part.replacingOccurrences(of: "'", with: "'\\''"))'" : part
+        guard config.isEnabled else {
+            throw MCPClientError.rpcError("MCP server '\(config.name)' is disabled")
+        }
+
+        if config.transportKind == .httpSSE {
+            let raw = config.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let endpoint = URL(string: raw),
+                let scheme = endpoint.scheme?.lowercased(),
+                scheme == "http" || scheme == "https"
+            else {
+                throw MCPClientError.rpcError("Invalid HTTP/HTTPS URL for MCP server '\(config.name)'")
             }
-            .joined(separator: " ")
-        proc.arguments = ["-lc", argv]
+            httpEndpoint = endpoint
+            if let override = tokenOverride?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
+                httpBearerToken = override
+            } else {
+                httpBearerToken = await MainActor.run { MCPServerManager.shared.bearerToken(for: config.id) }
+            }
+        } else {
+            let trimmedCommand = config.command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedCommand.isEmpty else {
+                throw MCPClientError.spawnFailed("Empty command")
+            }
+            let proc = Process()
+            // Resolve via login shell so PATH-based commands (npx, uvx, node) resolve.
+            proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            // Single-quote any part containing spaces (e.g. "/Applications/Safari Technology
+            // Preview.app/Contents/MacOS/safaridriver") so the login shell keeps it as one word.
+            let argv = ([trimmedCommand] + config.args)
+                .map { part in
+                    part.contains(" ") ? "'\(part.replacingOccurrences(of: "'", with: "'\\''"))'" : part
+                }
+                .joined(separator: " ")
+            proc.arguments = ["-lc", argv]
 
-        let inPipe = Pipe()
-        let outPipe = Pipe()
-        proc.standardInput = inPipe
-        proc.standardOutput = outPipe
-        proc.standardError = Pipe()  // discard stderr noise
+            let inPipe = Pipe()
+            let outPipe = Pipe()
+            proc.standardInput = inPipe
+            proc.standardOutput = outPipe
+            proc.standardError = Pipe()  // discard stderr noise
 
-        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            Task { await self?.ingest(data) }
+            outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                guard !data.isEmpty else { return }
+                Task { await self?.ingest(data) }
+            }
+
+            do {
+                try proc.run()
+            } catch {
+                throw MCPClientError.spawnFailed(error.localizedDescription)
+            }
+            process = proc
+            stdin = inPipe.fileHandleForWriting
         }
-
-        do {
-            try proc.run()
-        } catch {
-            throw MCPClientError.spawnFailed(error.localizedDescription)
-        }
-        process = proc
-        stdin = inPipe.fileHandleForWriting
 
         // initialize handshake
         let initResult = try await request(
@@ -107,7 +138,7 @@ actor MCPClient {
                 "clientInfo": ["name": "Context-Dock", "version": "1.0"],
             ])
         _ = initResult
-        notify(method: "notifications/initialized", params: [:])
+        await notify(method: "notifications/initialized", params: [:])
         connected = true
 
         // list tools
@@ -155,6 +186,10 @@ actor MCPClient {
     func shutdown() {
         process?.terminate()
         process = nil
+        stdin = nil
+        httpEndpoint = nil
+        httpBearerToken = nil
+        httpSessionID = nil
         connected = false
         for (_, cont) in pending { cont.resume(throwing: MCPClientError.notConnected) }
         pending.removeAll()
@@ -163,7 +198,6 @@ actor MCPClient {
     // MARK: - JSON-RPC
 
     private func request(method: String, params: [String: Any]) async throws -> Any {
-        guard let stdin else { throw MCPClientError.notConnected }
         nextID += 1
         let id = nextID
         var msg: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method]
@@ -171,6 +205,12 @@ actor MCPClient {
         guard let data = try? JSONSerialization.data(withJSONObject: msg) else {
             throw MCPClientError.rpcError("encode failed")
         }
+
+        if config.transportKind == .httpSSE {
+            return try await requestHTTP(body: data, expectedID: id)
+        }
+
+        guard let stdin else { throw MCPClientError.notConnected }
         var line = data
         line.append(0x0A)  // newline-delimited
         stdin.write(line)
@@ -192,8 +232,16 @@ actor MCPClient {
     }
 
     private func awaitResponse(id: Int) async throws -> Any {
-        try await withCheckedThrowingContinuation { cont in
-            pending[id] = cont
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(throwing: MCPClientError.timeout)
+                } else {
+                    pending[id] = cont
+                }
+            }
+        } onCancel: {
+            Task { await self.failPending(id: id, with: .timeout) }
         }
     }
 
@@ -204,14 +252,164 @@ actor MCPClient {
         cont.resume(throwing: error)
     }
 
-    private func notify(method: String, params: [String: Any]) {
-        guard let stdin else { return }
+    private func notify(method: String, params: [String: Any]) async {
         var msg: [String: Any] = ["jsonrpc": "2.0", "method": method]
         if !params.isEmpty { msg["params"] = params }
         guard let data = try? JSONSerialization.data(withJSONObject: msg) else { return }
+
+        if config.transportKind == .httpSSE {
+            guard let endpoint = httpEndpoint else { return }
+            var req = makeHTTPRequest(url: endpoint, body: data)
+            req.timeoutInterval = 10
+            _ = try? await URLSession.shared.data(for: req)
+            return
+        }
+
+        guard let stdin else { return }
         var line = data
         line.append(0x0A)
         stdin.write(line)
+    }
+
+    // MARK: - Streamable HTTP + SSE JSON-RPC
+
+    private func makeHTTPRequest(url: URL, body: Data) -> URLRequest {
+        var req = URLRequest(url: url, timeoutInterval: 30)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if let token = httpBearerToken, !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let sessionID = httpSessionID, !sessionID.isEmpty {
+            req.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id")
+        }
+        return req
+    }
+
+    private func requestHTTP(body: Data, expectedID: Int, allowSessionRetry: Bool = true) async throws -> Any {
+        guard let endpoint = httpEndpoint else { throw MCPClientError.notConnected }
+        let req = makeHTTPRequest(url: endpoint, body: body)
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw MCPClientError.rpcError("Invalid HTTP response")
+        }
+        if http.statusCode == 404, httpSessionID != nil, allowSessionRetry {
+            // Streamable HTTP session expired; re-initialize once and retry.
+            httpSessionID = nil
+            connected = false
+            try await connect(discoverTools: false)
+            return try await requestHTTP(body: body, expectedID: expectedID, allowSessionRetry: false)
+        }
+        if let sid = http.value(forHTTPHeaderField: "Mcp-Session-Id")
+            ?? http.value(forHTTPHeaderField: "mcp-session-id"),
+            !sid.isEmpty
+        {
+            httpSessionID = sid
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 || http.statusCode == 403 {
+                throw MCPClientError.rpcError("Unauthorized (HTTP \(http.statusCode)) — check bearer token")
+            }
+            throw MCPClientError.rpcError("HTTP \(http.statusCode)")
+        }
+        let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        let obj: [String: Any]
+        if contentType.contains("text/event-stream") {
+            var dataLines: [String] = []
+            var matched: [String: Any]?
+            for try await rawLine in bytes.lines {
+                let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+                if line.isEmpty {
+                    if !dataLines.isEmpty {
+                        let joined = dataLines.joined(separator: "\n")
+                        dataLines.removeAll(keepingCapacity: true)
+                        if let eventData = joined.data(using: .utf8),
+                            let candidate = try? JSONSerialization.jsonObject(with: eventData) as? [String: Any],
+                            (candidate["id"] as? Int) == expectedID
+                        {
+                            matched = candidate
+                            break
+                        }
+                    }
+                } else if line.hasPrefix("data:") {
+                    var value = String(line.dropFirst(5))
+                    if value.hasPrefix(" ") { value.removeFirst() }
+                    dataLines.append(value)
+                }
+            }
+            if matched == nil, !dataLines.isEmpty {
+                let joined = dataLines.joined(separator: "\n")
+                if let eventData = joined.data(using: .utf8),
+                    let candidate = try? JSONSerialization.jsonObject(with: eventData) as? [String: Any],
+                    (candidate["id"] as? Int) == expectedID
+                {
+                    matched = candidate
+                }
+            }
+            guard let parsed = matched else {
+                throw MCPClientError.rpcError("No JSON-RPC response found in SSE stream")
+            }
+            obj = parsed
+        } else {
+            var data = Data()
+            let maxBytes = 4 * 1024 * 1024
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maxBytes {
+                    throw MCPClientError.rpcError("MCP HTTP response exceeded 4 MiB limit")
+                }
+            }
+            if let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                obj = parsed
+            } else if let sseParsed = Self.parseSSEMessage(data: data, matchingID: expectedID) {
+                obj = sseParsed
+            } else {
+                throw MCPClientError.rpcError("Invalid JSON-RPC HTTP response")
+            }
+        }
+        if let error = obj["error"] as? [String: Any] {
+            let m = (error["message"] as? String) ?? "unknown"
+            throw MCPClientError.rpcError(m)
+        }
+        return obj["result"] ?? [:]
+    }
+
+    /// Extracts a JSON-RPC response object from a `text/event-stream` payload.
+    nonisolated static func parseSSEMessage(data: Data, matchingID: Int?) -> [String: Any]? {
+        guard let rawText = String(data: data, encoding: .utf8) else { return nil }
+        let normalized = rawText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var dataLines: [String] = []
+        var candidates: [[String: Any]] = []
+
+        func flushEvent() {
+            guard !dataLines.isEmpty else { return }
+            let joined = dataLines.joined(separator: "\n")
+            dataLines.removeAll(keepingCapacity: true)
+            guard let eventData = joined.data(using: .utf8),
+                let obj = try? JSONSerialization.jsonObject(with: eventData) as? [String: Any]
+            else { return }
+            candidates.append(obj)
+        }
+
+        for line in normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if line.isEmpty {
+                flushEvent()
+            } else if line.hasPrefix("data:") {
+                var value = String(line.dropFirst(5))
+                if value.hasPrefix(" ") { value.removeFirst() }
+                dataLines.append(value)
+            }
+        }
+        flushEvent()
+
+        if let matchingID {
+            return candidates.first(where: { ($0["id"] as? Int) == matchingID })
+        }
+        return candidates.last(where: { $0["result"] != nil || $0["error"] != nil })
     }
 
     private func ingest(_ data: Data) {

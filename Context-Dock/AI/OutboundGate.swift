@@ -557,7 +557,7 @@ enum OutboundGate {
         "photos.", "quicknotes.", "memory.", "files.", "finder.readfile", "finder.grepfiles",
         "finder.listfolder", "finder.summarizefolder", "finder.searchfiles", "finder.recent",
         "finder.fileinfo", "browser.history", "browser.bookmarks", "capture.",
-        "system.capturescreenshot", "dorax.clipboard", "dorax.preview",
+        "system.capturescreenshot", "dorax.clipboard", "dorax.preview", "rex.read_pane",
     ]
 
     // MARK: - The approval card

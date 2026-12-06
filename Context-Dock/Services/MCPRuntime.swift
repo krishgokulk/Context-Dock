@@ -247,12 +247,20 @@ actor MCPRuntime {
             }
         }
         let configs = await MainActor.run { MCPServerManager.shared.servers(forBundleId: bundleId) }
-        guard let config = configs.first(where: { $0.name == server }) ?? configs.first
+        guard let config = Self.resolveConfig(named: server, in: configs)
         else { throw MCPClientError.notConnected }
         guard let client = await connectedClient(for: config) else {
             throw MCPClientError.notConnected
         }
         return try await client.callTool(name: tool, arguments: arguments)
+    }
+
+    nonisolated static func resolveConfig(named server: String, in configs: [MCPServerConfig]) -> MCPServerConfig? {
+        let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return configs.first { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }
+        }
+        return configs.count == 1 ? configs.first : nil
     }
 
     func callProviderReadOnlyTool(
@@ -277,6 +285,10 @@ actor MCPRuntime {
     private static let cooldownAfterFailure: Double = 120
 
     private func connectedClient(for config: MCPServerConfig) async -> MCPClient? {
+        guard config.isEnabled else {
+            await disconnect(serverID: config.id)
+            return nil
+        }
         if let existing = clients[config.id], await existing.isConnected {
             return existing
         }
@@ -303,6 +315,7 @@ actor MCPRuntime {
         }
 
         guard connected else {
+            await client.shutdown()
             connectCooldown[config.id] = Date().addingTimeInterval(Self.cooldownAfterFailure)
             return nil
         }
@@ -313,9 +326,9 @@ actor MCPRuntime {
 
     // MARK: - Global (all-apps) access — used by the general AI chat
 
-    /// Aggregate tools from every configured server across all app adapters.
+    /// Aggregate tools from every enabled server across all app adapters and global registrations.
     func allTools() async -> [(server: String, serverId: UUID, tool: MCPTool)] {
-        let configs = await MainActor.run { MCPServerManager.shared.servers }
+        let configs = await MainActor.run { MCPServerManager.shared.servers.filter(\.isEnabled) }
         var out: [(String, UUID, MCPTool)] = []
         for config in configs {
             let client = await connectedClient(for: config)
@@ -345,15 +358,50 @@ actor MCPRuntime {
         return lines.joined(separator: "\n")
     }
 
-    /// Dispatch a tool call to any configured server by name — no bundleId scope.
+    /// Tools from enabled global MCP servers (`isGlobal` or unlinked to any specific app).
+    func globalTools() async -> [(server: String, serverId: UUID, tool: MCPTool)] {
+        let configs = await MainActor.run { MCPServerManager.shared.globalServers() }
+        var out: [(String, UUID, MCPTool)] = []
+        for config in configs {
+            guard let client = await connectedClient(for: config) else { continue }
+            for t in await client.tools { out.append((config.name, config.id, t)) }
+        }
+        return out.map { (server: $0.0, serverId: $0.1, tool: $0.2) }
+    }
+
+    func callGlobalReadOnlyTool(
+        server: String, tool: String, arguments: [String: Any]
+    ) async throws -> String {
+        guard MCPToolSafety.isClearlyReadOnly(name: tool) else {
+            throw AICapabilityError.blocked(
+                "MCP tool \(tool) is not clearly read-only. Use an approval-backed capability.")
+        }
+        let configs = await MainActor.run { MCPServerManager.shared.globalServers() }
+        guard let config = Self.resolveConfig(named: server, in: configs) else {
+            throw MCPClientError.notConnected
+        }
+        guard let client = await connectedClient(for: config) else {
+            throw MCPClientError.notConnected
+        }
+        return try await client.callTool(name: tool, arguments: arguments)
+    }
+
+    /// Dispatch a tool call to any enabled configured server by name — no bundleId scope.
     func callToolGlobally(server: String, tool: String, arguments: [String: Any]) async throws -> String {
-        let configs = await MainActor.run { MCPServerManager.shared.servers }
-        guard let config = configs.first(where: { $0.name == server }) ?? configs.first
+        let configs = await MainActor.run { MCPServerManager.shared.servers.filter(\.isEnabled) }
+        guard let config = Self.resolveConfig(named: server, in: configs)
         else { throw MCPClientError.notConnected }
         guard let client = await connectedClient(for: config) else {
             throw MCPClientError.notConnected
         }
         return try await client.callTool(name: tool, arguments: arguments)
+    }
+
+    func disconnect(serverID: UUID) async {
+        connectCooldown.removeValue(forKey: serverID)
+        if let client = clients.removeValue(forKey: serverID) {
+            await client.shutdown()
+        }
     }
 
     func shutdownAll() async {

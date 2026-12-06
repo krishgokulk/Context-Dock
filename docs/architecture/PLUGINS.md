@@ -26,9 +26,10 @@ A **`.doraxpack` v3** folder (`Services/Plugins/DoraxPackV3.swift` + `DoraxPackV
 
 ```text
 <pack-id>.doraxpack/
-├── pack.json              # Manifest: metadata, target_app, permissions, capabilities, cli_tools, utcp_endpoints, mcp_servers, extension_hooks, data, actions, views
+├── pack.json              # Manifest: metadata, bundle_id/scope/target_app, permissions, commands, action_catalogs, menu_preconditions, capabilities, cli_tools, utcp_endpoints, mcp_servers, extension_hooks
 ├── AGENT.md               # App Pet constitution: route priorities, behavioral rules, NEVER rules
 ├── modes.json             # Optional /mods presets (loaded into AppPetManifestRegistry)
+├── commands/              # v3 list/grid/form/instant/action_catalog scripts (.py|.sh)
 ├── skills/
 │   └── <skill-name>/
 │       └── SKILL.md       # Claude Code-compatible SKILL.md (frontmatter + procedural know-how)
@@ -40,27 +41,29 @@ A **`.doraxpack` v3** folder (`Services/Plugins/DoraxPackV3.swift` + `DoraxPackV
 
 In `pack.json`, a pack declares any subset of:
 
-- `target_app` — `{ "bundle_id": "<bundleId>", "name": "<AppName>" }` for an App pack, `web_domains` (e.g. `["youtube.com", "youtu.be"]`) for a Web-App pack, or omitted / `"global"` for Global Context. When the matching App or Web-App URL is frontmost, Global Context automatically elevates the pack's commands and skills under `Contextual — <Name>`; when in the background, its commands remain searchable globally by name/keyword.
-- `capabilities` & `actions` — named tools (`scriptFile`, `cli`, `applescript`, `jxa`, `menubar`, `urlScheme`, `shortcut`, `http`, Notch hooks `notch.notify` / `notch.wing` / `notch.timer` / `notch.record`, or built-ins `copy`, `open`, `reveal`, `paste`, `push:<view>`, `set`), each with a declared `safety` / `risk`, optional shortcut, and optional `sandbox` (`container` micro-VM, PR #481).
+- `scope` / `bundle_id` / `target_app` — `scope: { "surfaces": ["global", "appPet"], "apps": ["<bundleId>"], "domains": [] }` (v3) or `target_app` (v2 compatibility), `domains` (e.g. `["youtube.com", "youtu.be"]`) for a Web-App pack, or `"global"` for Global Context. When the matching App or Web-App URL is frontmost, Global Context automatically elevates the pack's commands and skills under `Contextual — <Name>`; when in the background, its commands remain searchable globally by name/keyword.
+- `commands`, `action_catalogs`, `menu_preconditions`, `capabilities` & `actions` — v3 interactive boards (`commands/`), dynamic action discovery (`action_catalogs`), smart menu gating (`menu_preconditions`), and named tools (`shell`, `scriptFile`, `cli`, `applescript`, `jxa`, `menubar`, `urlScheme`, `shortcut`, `http`, Notch hooks `notch.notify` / `notch.wing` / `notch.timer` / `notch.record`, or built-ins `copy`, `open`, `reveal`, `paste`, `push:<view>`, `set`), each with a declared `safety` / `risk`, optional shortcut, and optional `sandbox` (`container` micro-VM, PR #481).
 - `cli_tools` — embedded (`.app/Contents/MacOS/<binary>`) or PATH CLI binaries executed strictly as **argv, never a shell string**.
 - `utcp_endpoints` — zero-daemon OpenAPI / UTCP HTTP endpoints executed directly by `UTCPDirectExecutor`.
-- `mcp_servers` — lazy `stdio` MCP servers linked to `target_app.bundle_id` (e.g. `/usr/bin/safaridriver --mcp`).
+- `mcp_servers` — `stdio` or Streamable `HTTP + SSE` MCP servers managed in `MCPServerManager` (with bearer tokens stored in Keychain, never JSON).
 - `extension_hooks` — declarative browser/app extension scripts (`page_scripts/*.js`) with `url_matches`, `exclude_sensitive_urls`, and `safety`, registered in `ExtensionHookRegistry` (`Services/SafariExtensionHookRegistry.swift`, PR #478) and executed by `Context-DockExtension`.
 - `views` & `data` — any subset of `icon`, `widget`, `panel` (full `680×440` Result Sheet with `<` Back, top-right filter/mode dropdown, colored row tags, metric accessories, Split Markdown + Right Metadata Sidebar, Visual Swatch Grids, Forms, Gauges, and searchable `⌘K` Actions popover), `window`, and `notch` (`PluginNotchView`: `wing` 44×32 pt badge + `page` 314×96 pt strip + live timer/recording hooks in the Dynamic Island Notch, PR #480).
-- `style` — optional accent `#HEX` color and Dock / Result Sheet glow animation (`off`, `ambient`, `pulse`, `orbit`, `burst`) rendered via `DockAuraEngine`.
+- `appearance` / `style` — optional accent `#HEX` tint and Dock / Result Sheet glow animation (`soft`, `off`, `ambient`, `pulse`, `orbit`, `burst`) rendered via `DockAuraEngine`.
 - `inputs` — `query`, `selection.*`, `clipboard.*`; satisfied inputs decide where it appears.
 - `agent` — references `AGENT.md`, `modes.json`, `skills/*/SKILL.md`, and `tools` ⊆ capabilities/actions.
 - `permissions` — declared, shown at install, gated at first run.
 
 ## First-Party Dogfooded `.doraxpack` v3 Bundles (`Packs/`)
 
-Shipped in `Packs/` (all migrated to `schema_version: 3` while retaining `format_version: 2` compatibility) and loaded on startup via `FirstPartyPacks.swift` & `DoraxPackV3Registry.swift`:
+All 25 first-party bundles in `Packs/` use `schema_version: 3` (retaining `format_version: 2` compatibility) and load on startup via `FirstPartyPacks.swift` & `DoraxPackV3Registry.swift`. Representative examples:
 - `Packs/Finder.doraxpack` (`dorax.files` command, `#38BDF8` soft aura)
-- `Packs/Safari.doraxpack` (`dorax.browser.tabs` command + `page_scripts/extract-article-and-links.js`)
+- `Packs/Safari.doraxpack` (`dorax.browser.tabs` + history/bookmarks/reading-list commands + `page_scripts/extract-article-and-links.js`)
 - `Packs/Mail.doraxpack` (`dorax.notifications` command)
 - `Packs/IINA.doraxpack` (`dorax.nowPlaying` command)
 - `Packs/Antigravity.doraxpack` (`git status -sb` strict argv `mode: cli` command)
+- `Packs/Rex.doraxpack` (headless Unix-socket `rex` CLI sessions/tabs/actions, live `action_catalogs`, and `menu_preconditions`, PR #531)
 - `Packs/ProcessMonitor.doraxpack` (flagship `.doraxpack` v3 reference pack: `list`, `grid`, `form`, `notch`, `tools/`, `hooks/`, Keychain/UserDefaults `preferences[]`, split detail + destructive confirmation)
+- Plus 18 domain/system v3 packs (`AppleIntelligence`, `YouTube`, `GitHub`, `Homebrew`, `Spotify`, `Obsidian`, `Tailscale`, `WhatsApp`, `Claude`, `ChatGPT`, `Messages`, `Notes`, `GoogleDrive`, `SystemUtilities`, `CurrencyConverter`, `FocusShortcuts`, `Wallpapers`, `Screenshots`).
 
 ## Atomic Binding Contract (`StorePackInstaller.installV2`)
 
@@ -94,9 +97,9 @@ creating a new registry (`StorePackInstaller.swift`, completed in Task U8c):
 - **Scripts are visible, dry-run tested and gated.** Shown in the Creator, the `OwnerReviewCard`
   (`AgenticAIPackBuilder.swift`, PR #477) and the detail view. Scripts arrive non-executable (`0644`)
   until approved. Anything beyond read prompts on first run.
-- **Extensions in Settings (#373 / PR #374):** Consolidated under `Settings ▸ Extensions` with
-  two rows: `Apps` (per-app adapters, capabilities, `AGENT.md`, and permissions) and `Store / Packs`
-  (with `[+ Create Pack]` / `✨ Build Pack with AI` powered by `AgenticAIPackBuilder`).
+- **Extensions in Settings (#35 / PR #522):** Consolidated under `Settings ▸ Apps & Integrations` with
+  three segmented tabs: `Apps & Integrations` (per-app Tools & Skills, Connections, `AGENT.md`, and Access & Permissions), `Packs`
+  (with `+ Create Pack` powered by `AgenticAIPackBuilder`), and `MCP Servers` (global and app-linked stdio / HTTP+SSE servers).
 - **The Creator is a 4-stage agentic pack authoring mode** (`AgenticAIPackBuilder`), not a separate window.
 - **One Entity = One Living `.doraxpack` v3 Pack + Copy-on-Write Upgrades (`DoraxPackV3EditorService` / `DoraxPackV3AIArchitect`):** Shipped packs stay read-only in `Packs/`. Upgrading or merging commands into any pack copies-on-write into `~/Library/Application Support/Context-Dock/plugins/v3/<id>.doraxpack`, saves timestamped rollback snapshots under `plugins/v3/.backups/<id>/`, validates via `DoraxPackV3Validator`, and rolls back automatically on error.
 - **Native Apple Intelligence Pack Runtime (`DoraxAppleIntelligenceRunner`):** `dorax.appleIntelligence.*` native sources run macOS `FoundationModels` (`SystemLanguageModel.default`) directly on-device for Proofread, Rewrite, Tone, Summarize, Key Points, List, Table, Writing Tools Form, and Ask — zero external API keys required.
@@ -109,10 +112,110 @@ creating a new registry (`StorePackInstaller.swift`, completed in Task U8c):
 ## Code homes
 
 ```
-Packs/                24 first-party .doraxpack v3 bundles (Finder, Safari, Mail, IINA, Antigravity, ProcessMonitor, AppleIntelligence, YouTube, GitHub, Homebrew, Spotify, Obsidian, Tailscale, WhatsApp, Claude, ChatGPT, Messages, Notes, GoogleDrive, SystemUtilities, CurrencyConverter, FocusShortcuts, Wallpapers, Screenshots)
+Packs/                25 first-party .doraxpack v3 bundles (Finder, Safari, Mail, IINA, Antigravity, Rex, ProcessMonitor, AppleIntelligence, YouTube, GitHub, Homebrew, Spotify, Obsidian, Tailscale, WhatsApp, Claude, ChatGPT, Messages, Notes, GoogleDrive, SystemUtilities, CurrencyConverter, FocusShortcuts, Wallpapers, Screenshots)
 Services/Plugins/     DoraxPackV3, DoraxPackV3EditorService, DoraxAppleIntelligenceRunner, DoraxContextBridge, DoraxPackV3Runtime, DoraxPackHookDispatcher, LegacyPluginCleanup, DoraxPackV2, FirstPartyPacks, StorePackInstaller, manifest, schema, registry, migration, runner
 Services/             SafariExtensionHookRegistry, SafariEscalationPolicy, NotchPinStore
 UI/Plugins/           ExtensionHeaderBarState, DoraxPackMediaHelpers, DoraxPackV3SheetView, renderer, HostTraits (incl. notchWing/notchPage), sizing, components/, window, creator workspace
 UI/                   DockAuraEngine, NotchQuickActionsView, DynamicNotchLiveActivityView, ExtensionStudioBoardCard, ExtensionStudioPackFlows
 AI/PluginAuthoring/   DoraxPackV3Authoring, RaycastImporter, AgenticAIPackBuilder, AIPackSynthesizer, PluginAuthoringEngine, PluginAuthoringPrompt
 ```
+
+## Connecting a third-party app headless — worked example: Rex (shipped, PR #531)
+
+Status: **shipped in `Packs/Rex.doraxpack` (PR #531).** Rex (Superlogical, `com.superlogical.rex`) is a
+terminal multiplexer: session › window (tab) › block (pane). It is the reference case for "an app
+DoraX drives without clicking its UI". Sources: `/Applications/Rex.app/Contents/Resources/Rex.sdef`,
+public docs `https://www.superlogical.com/rex/docs` (`automate/cli.md`, `automate/server-api.md`,
+`reference/cli.md`, `reference/api.md`, `customize/custom-ui.md`).
+
+### What Rex exposes (ranked by our lane rule: data lane first, menu clicks last)
+
+| Surface | What it gives DoraX | Lane |
+|---|---|---|
+| `rex` CLI (`$REX_BIN_DIR` / `Rex.app` bundle) | `rex ls --json`, `rex new LABEL -- CMD`, `rex run --split right --wait -- CMD`, `rex send -b B 'text'`, `rex capture -b B` (read a pane's screen), `rex actions --json`, `rex hosts list --json`. Exit codes 0/1/2/3 (target not found)/4 (server down). | data (headless) |
+| `rex api call <method> '<json>'` | Raw server API: `session.list`, `session.create`, `session.new_split`, `com.superlogical.terminal.format` (screen text), `.pwd`, `.title`. `rex api list --json` enumerates methods. | data (headless) |
+| AppleScript (`Rex.sdef`) | `sessions`, `hosts`, `actions` (id/name/category/summary); `run command "make test" at "/path"`, `new session named … running …`, `show`, `perform "pane.split.right"`. | data (app must be running) |
+| Lua `init.lua` actions | User-defined `rex.action{…}` → callable as `rex do <name> k=v` and discovered dynamically via `action_catalogs`. | data |
+| Menu bar | Last resort only; gated by `menu_preconditions` (`requires: "window"` / `"selection"`). | UI |
+
+Headless: the personal Rex server (`Rex Server.rex` helper) listens on a **local Unix socket only**
+and autostarts on any `rex` command — no GUI, no TCP port, no token. Remote hosts go over SSH or
+Rex's Tailscale integration; DoraX never exposes the server. App-changing CLI calls need Rex's
+**Remote Control** setting on — surfaced cleanly rather than failing silently.
+
+### The shipped pack: `Packs/Rex.doraxpack`
+
+```text
+Rex.doraxpack/
+├── pack.json     bundle_id com.superlogical.rex; action_catalogs (commands/catalog.py), menu_preconditions,
+│                 commands (list-sessions.py, list-all-commands.py), capabilities, cli_tools: rex
+├── AGENT.md      prefer `rex … --json`; never `rex send` into a block the user did not name;
+│                 never expose the server (no --allow-anonymous); remote host = user-saved only
+├── modes.json    /mods presets for read-only Ops vs approval-gated command execution
+├── commands/     catalog.py (live action catalog), list-sessions.py, list-all-commands.py
+└── skills/rex/SKILL.md   target syntax (id > label > position > short id), exit codes, examples
+```
+
+Capabilities and their effect class (`ToolEffect`, #505):
+
+| Capability | Command | Effect |
+|---|---|---|
+| `rex.sessions` | `rex ls --json` | read |
+| `rex.hosts` | `rex hosts list --json` | read |
+| `rex.actions` | `rex actions --json` | read |
+| `rex.read_pane` | `rex capture` | read (output may hold secrets → private-context rules, Task #37) |
+| `rex.new_session` | `rex new` | write, approval |
+
+Binding uses the Atomic Binding Contract above: `cli_tools` → `TerminalPackageManager`,
+capabilities → `AppAdapterManager`, `action_catalogs` → live per-app & Global actions,
+`menu_preconditions` → smart menu availability, `skills` → `SkillStore`, `modes.json` → `AppPetManifestRegistry`.
+Rex's community MCP (`https://superlogical.com/rex/api/mcp`) is a read-only docs server rather than a
+local control plane, so it is offered as an optional HTTP+SSE preset in `Settings ▸ Apps & Integrations ▸ MCP Servers`
+named `"superlogical"` (avoiding collision with the `rex` skill).
+
+The same recipe fits any app: find its CLI/API/scripting dictionary (`sdef`), map each verb to a
+capability with an effect, declare live `action_catalogs` and `menu_preconditions`, put the rules in
+`AGENT.md`, and ship a skill; menus only when nothing else.
+
+## User-made side panes ("mods" panes) — spec for approval (proposed, 2026-12-02)
+
+Status: **not built; needs owner approval.** Today `modes.json` only changes *how the Pet behaves*
+(`/mods` presets). The ask: a user-created pane that stays beside the chat and updates, like
+Claude's mods panes or Rex's custom UI.
+
+- **Declared, not coded.** A pack adds `views.pane` = `{ "title", "source": <capability id>,
+  "refresh": "manual" | "<seconds>" | "on_turn", "layout": list|grid|markdown|metrics }`. It reuses
+  `PluginRenderer` with a new `HostTraits` presentation `.sidePane` — no new renderer, per
+  "One renderer, many hosts".
+- **Source is a read capability only.** A pane can never call a write capability; actions on rows
+  go through the normal approval path (`AICapabilityApprovalCenter`). Example: Rex pane =
+  `rex.sessions` list, row action "Show output" → `rex.read_pane`.
+- **Lives inside the one shell.** Shown as a trailing column of the Corner chat (App Pet / Combined
+  Chat), toggled from `/mods`; it is not a separate floating window (Unified Dock Surface rule).
+  Height follows the chat's height ceiling; width class `narrow`.
+- **Made by the Creator.** "Add a pane that shows …" in the Upgrade flow emits a
+  `DoraxPackV3Patch` adding `views.pane` + its read capability; preview renders `.sidePane` live.
+- Open questions: max refresh rate (battery), one pane per Pet or several, pane state persisted
+  per Pet or per conversation.
+
+## How the AI extension creator works (today)
+
+`Settings ▸ Apps & Integrations ▸ Packs ▸ + Create Pack` and Extension Studio
+(`UI/ExtensionStudioBoardCard.swift`, `UI/ExtensionStudioPackFlows.swift`, shared Creator parity in PR #530):
+
+1. **Build** — `AgenticAIPackBuilder` runs 4 stages: (1) local introspection of the app — bundle,
+   URL schemes, scripting dictionary — offline, 0 tokens; (2) authorized online research, cached per
+   bundle id + app version; (3) deterministic channel ranking (CLI/API before URL scheme before
+   menus); (4) `AIPackSynthesizer` writes the pack, dry-runs read-only, shows the `OwnerReviewCard`.
+   Scripts arrive `0644`. Shared authoring state and save coordination keep drafts consistent across
+   both hosts with busy guards, failure preservation, and Notch-pin migration on rename (PR #530).
+2. **Upgrade** — `UpgradePackStudioLeftView`: type an instruction ("add a Rex sessions command"); the
+   AI produces a `DoraxPackV3Patch`, shown in `UpgradePatchReviewCardView`; on accept
+   `DoraxPackV3EditorService` copies-on-write to `plugins/v3/<id>.doraxpack`, snapshots to
+   `.backups/`, validates, and rolls back on error.
+3. **Import** — `RaycastImporter` converts Raycast script commands/extensions into packs or merges
+   them into a matching pack.
+
+For a new app like Rex, the Creator reads the app's `sdef` and `--help`/docs links, proposes the
+capability table above with `ToolEffect` classifications, asks only what it cannot infer (which
+commands may write, whether remote hosts are allowed), and emits the pack for review.
