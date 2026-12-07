@@ -43,10 +43,9 @@ def clean_icon_markers():
                 if fn == "Icon\r":
                     full = os.path.join(dirpath, fn)
                     try:
-                        if os.path.getsize(full) == 0:
-                            if not DRY_RUN:
-                                os.remove(full)
-                            removed += 1
+                        if not DRY_RUN:
+                            os.remove(full)
+                        removed += 1
                     except OSError:
                         pass
     return removed

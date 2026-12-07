@@ -169,9 +169,9 @@ Capabilities and their effect class (`ToolEffect`, #505):
 Binding uses the Atomic Binding Contract above: `cli_tools` → `TerminalPackageManager`,
 capabilities → `AppAdapterManager`, `action_catalogs` → live per-app & Global actions,
 `menu_preconditions` → smart menu availability, `skills` → `SkillStore`, `modes.json` → `AppPetManifestRegistry`.
-Rex's community MCP (`https://superlogical.com/rex/api/mcp`) is a read-only docs server rather than a
-local control plane, so it is offered as an optional HTTP+SSE preset in `Settings ▸ Apps & Integrations ▸ MCP Servers`
-named `"superlogical"` (avoiding collision with the `rex` skill).
+Rex's community MCP (`https://www.superlogical.com/rex/community-mcp`) is an OAuth 2.1 docs & Discord search server
+(offered in `Settings ▸ Apps & Integrations ▸ MCP Servers` as `"superlogical"` with 1-click browser OAuth sign-in),
+while `Packs/Rex.doraxpack/scripts/rex-mcp.py` provides a local `stdio` MCP bridge (`rex-local`) over the `rex` CLI.
 
 The same recipe fits any app: find its CLI/API/scripting dictionary (`sdef`), map each verb to a
 capability with an effect, declare live `action_catalogs` and `menu_preconditions`, put the rules in

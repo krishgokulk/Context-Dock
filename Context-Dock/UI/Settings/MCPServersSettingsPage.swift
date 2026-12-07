@@ -11,6 +11,7 @@ struct MCPServersSettingsPage: View {
 
     @State private var validationResults: [UUID: MCPValidationResult] = [:]
     @State private var validatingIDs: Set<UUID> = []
+    @State private var signingInIDs: Set<UUID> = []
     @State private var addPreset: AddSheetRequest?
     @State private var editingConfig: MCPServerConfig?
     @State private var linkingConfig: MCPServerConfig?
@@ -123,12 +124,20 @@ struct MCPServersSettingsPage: View {
             }
             HStack(spacing: 12) {
                 Button {
+                    addPreset = AddSheetRequest(preset: .rexLocal)
+                } label: {
+                    Label("Add Rex Local MCP", systemImage: "terminal.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+
+                Button {
                     addPreset = AddSheetRequest(preset: .rexCommunity)
                 } label: {
-                    Label("Add Rex Community MCP", systemImage: "star.fill")
+                    Label("Add Rex Docs MCP", systemImage: "star.fill")
                 }
                 .tint(.orange)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.regular)
 
                 Button {
@@ -211,8 +220,11 @@ struct MCPServersSettingsPage: View {
     }
 
     private func subtitleText(for config: MCPServerConfig) -> String {
+        if signingInIDs.contains(config.id) {
+            return "Waiting for browser OAuth sign-in…"
+        }
         if validatingIDs.contains(config.id) {
-            return "Validating…"
+            return "Testing connection…"
         }
         if let result = validationResults[config.id] {
             switch result {
@@ -242,7 +254,24 @@ struct MCPServersSettingsPage: View {
             Button("Edit…") {
                 editingConfig = config
             }
-            Button(validatingIDs.contains(config.id) ? "Validating…" : "Validate") {
+            if config.transportKind == .httpSSE {
+                Button(signingInIDs.contains(config.id) ? "Waiting for Browser…" : "Sign in with Browser (OAuth)…") {
+                    guard signingInIDs.insert(config.id).inserted else { return }
+                    Task {
+                        do {
+                            try await MCPServerManager.shared.signInWithOAuth(for: config.id)
+                            let updated = MCPServerManager.shared.servers.first(where: { $0.id == config.id }) ?? config
+                            let result = await MCPServerManager.shared.validateServer(updated)
+                            validationResults[config.id] = result
+                        } catch {
+                            validationResults[config.id] = .invalid(reason: error.localizedDescription)
+                        }
+                        signingInIDs.remove(config.id)
+                    }
+                }
+                .disabled(signingInIDs.contains(config.id))
+            }
+            Button(validatingIDs.contains(config.id) ? "Testing…" : "Test Connection") {
                 guard validatingIDs.insert(config.id).inserted else { return }
                 Task {
                     let result = await MCPServerManager.shared.validateServer(config)
