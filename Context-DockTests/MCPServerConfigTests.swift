@@ -239,4 +239,96 @@ struct MCPServerConfigTests {
             Issue.record("remote MCP POST must ask even when the endpoint URL was typed")
         }
     }
+
+    // MARK: - Rex URL migration, Yosei smart-quote/wrapped JSON paste, OAuth 2.1 discovery & Rex local MCP
+
+    @Test func migratesLegacyRexCommunityURLToCanonicalEndpoint() {
+        var list = [
+            MCPServerConfig(
+                name: "superlogical",
+                command: "",
+                transportKind: .httpSSE,
+                url: "https://superlogical.com/rex/api/mcp",
+                bundleIds: ["com.superlogical.rex"]
+            )
+        ]
+        let migrated = MCPServerManager.migrateLegacyURLs(in: &list)
+        #expect(migrated == true)
+        #expect(list[0].url == "https://www.superlogical.com/rex/community-mcp")
+    }
+
+    @MainActor
+    @Test func addFromJSONHandlesYoseiWrappedTokenSmartQuotesAndVSCodeServersKey() {
+        let mgr = MCPServerManager.shared
+        let bundle = "app.yosei.test.\(UUID().uuidString)"
+        let name1 = "macworkspace-\(UUID().uuidString.prefix(6))"
+        let name2 = "vscode-srv-\(UUID().uuidString.prefix(6))"
+
+        // Simulates Yosei Antigravity snippet with curly quotes AND soft-wrapped Bearer newline:
+        let yoseiJSON = """
+        {
+          “mcpServers”: {
+            “\(name1)”: {
+              “headers”: {
+                “Authorization”: “Bearer
+        9c3d72eb64a01a91087e8c2373981009”
+              },
+              “serverUrl”: “http://127.0.0.1:7702/mcp”
+            }
+          }
+        }
+        """
+        let vsCodeJSON = """
+        {
+          "servers": {
+            "\(name2)": {
+              "type": "http",
+              "url": "http://127.0.0.1:8888/mcp"
+            }
+          }
+        }
+        """
+        #expect(mgr.addFromJSON(yoseiJSON, linkedTo: bundle, persistToDisk: false) == 1)
+        #expect(mgr.addFromJSON(vsCodeJSON, linkedTo: bundle, persistToDisk: false) == 1)
+
+        let linked = mgr.servers(forBundleId: bundle)
+        defer {
+            for s in linked { mgr.remove(serverID: s.id, persistToDisk: false) }
+        }
+        let s1 = linked.first { $0.name == name1 }
+        let s2 = linked.first { $0.name == name2 }
+        #expect(s1?.transportKind == .httpSSE)
+        #expect(s1?.url == "http://127.0.0.1:7702/mcp")
+        if let id1 = s1?.id {
+            #expect(mgr.bearerToken(for: id1) == "9c3d72eb64a01a91087e8c2373981009")
+        }
+        #expect(s2?.transportKind == .httpSSE)
+        #expect(s2?.url == "http://127.0.0.1:8888/mcp")
+    }
+
+    @Test func oauthMetadataCandidatesAndPKCES256FollowSpec() throws {
+        let url = try #require(URL(string: "https://www.superlogical.com/rex/community-mcp"))
+        let prm = MCPOAuthService.protectedResourceCandidates(for: url).map(\.absoluteString)
+        #expect(prm.first == "https://www.superlogical.com/.well-known/oauth-protected-resource/rex/community-mcp")
+
+        let asm = MCPOAuthService.authServerMetadataCandidates(for: url).map(\.absoluteString)
+        #expect(asm.contains("https://www.superlogical.com/rex/community-mcp/.well-known/oauth-authorization-server"))
+        #expect(asm.contains("https://www.superlogical.com/.well-known/oauth-authorization-server/rex/community-mcp"))
+
+        // RFC 7636 Appendix B S256 test vector
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        #expect(MCPOAuthService.sha256Base64URL(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    @MainActor
+    @Test func rexLocalMCPScriptValidatesAndExposesSevenTools() async throws {
+        let scriptPath = try #require(MCPServerManager.rexLocalMCPScriptPath())
+        let cfg = MCPServerConfig(name: "rex-local", command: "/usr/bin/python3", args: [scriptPath])
+        let res = await MCPServerManager.shared.validateServer(cfg)
+        guard case .valid(let detail) = res else {
+            Issue.record("expected rex-local MCP to validate cleanly, got \(res)")
+            return
+        }
+        #expect(detail == "Connected · 7 tools found")
+    }
 }

@@ -173,6 +173,7 @@ private struct AppConnectionsView: View {
     @State private var addingMCP = false
     @State private var addingAPI = false
     @State private var testing: Set<UUID> = []
+    @State private var signingIn: Set<UUID> = []
     @State private var results: [UUID: String] = [:]
     @State private var removal: Removal?
 
@@ -207,10 +208,19 @@ private struct AppConnectionsView: View {
                             .labelsHidden()
                             .accessibilityLabel("\(server.name) enabled")
 
+                            if server.transportKind == .httpSSE,
+                                (!server.hasCustomToken || (results[server.id]?.localizedCaseInsensitiveContains("unauthorized") == true))
+                            {
+                                Button(signingIn.contains(server.id) ? "Signing In…" : "Sign In…") {
+                                    signIn(server)
+                                }
+                                .disabled(!server.isEnabled || signingIn.contains(server.id))
+                            }
+
                             Button(testing.contains(server.id) ? "Testing…" : "Test Connection") {
                                 test(server)
                             }
-                            .disabled(!server.isEnabled || testing.contains(server.id))
+                            .disabled(!server.isEnabled || testing.contains(server.id) || signingIn.contains(server.id))
                             removeButton(server.name) {
                                 mcp.unlink(id: server.id, from: summary.bundleID)
                                 results.removeValue(forKey: server.id)
@@ -302,6 +312,23 @@ private struct AppConnectionsView: View {
             await client.shutdown()
             results[server.id] = result
             testing.remove(server.id)
+        }
+    }
+
+    private func signIn(_ server: MCPServerConfig) {
+        guard signingIn.insert(server.id).inserted else { return }
+        results[server.id] = "Waiting for browser OAuth sign-in…"
+        Task { @MainActor in
+            do {
+                try await mcp.signInWithOAuth(for: server.id)
+                signingIn.remove(server.id)
+                if let refreshed = mcp.servers.first(where: { $0.id == server.id }) {
+                    test(refreshed)
+                }
+            } catch {
+                results[server.id] = "Sign-in failed · \(error.localizedDescription)"
+                signingIn.remove(server.id)
+            }
         }
     }
 }

@@ -164,6 +164,28 @@ final class MCPServerManager: ObservableObject {
 
     private init() { load() }
 
+    // MARK: - Presets & OAuth
+
+    nonisolated static let rexCommunityMCPURL = "https://www.superlogical.com/rex/community-mcp"
+    nonisolated static let rexCommunityMCPDocsURL = "https://www.superlogical.com/rex/docs/community/community-mcp"
+
+    static func rexLocalMCPScriptPath() -> String? {
+        guard let packsDir = FirstPartyPacks.resolvePacksDirectory() else { return nil }
+        let script = packsDir.appendingPathComponent("Rex.doraxpack/scripts/rex-mcp.py").path
+        return FileManager.default.fileExists(atPath: script) ? script : nil
+    }
+
+    func signInWithOAuth(
+        for serverID: UUID,
+        persistToDisk: Bool = !AppDelegate.isHostingTests
+    ) async throws {
+        guard let config = servers.first(where: { $0.id == serverID }) else {
+            throw MCPOAuthError.invalidServerURL
+        }
+        let accessToken = try await MCPOAuthService.authorize(mcpURLString: config.url)
+        setBearerToken(accessToken, for: serverID, persistToDisk: persistToDisk)
+    }
+
     // MARK: - Keychain
 
     private static let keychainService = "Context-Dock.mcp-token"
@@ -480,23 +502,26 @@ final class MCPServerManager: ObservableObject {
         if persistToDisk { save() }
     }
 
-    /// Parse a standard `{ "mcpServers": { "<name>": { "command", "args", "url", "headers" } } }`
-    /// JSON blob and link every server found to `bundleId`. Returns the count added.
+    /// Parse a standard `{ "mcpServers": { "<name>": { "command", "args", "url", "serverUrl", "headers" } } }`
+    /// (or VS Code `{ "servers": { ... } }` or bare server dictionary) JSON blob and link every server
+    /// found to `bundleId` (or register globally when `bundleId` is empty). Returns the count added.
     @discardableResult
     func addFromJSON(
         _ json: String,
         linkedTo bundleId: String,
         persistToDisk: Bool = !AppDelegate.isHostingTests
     ) -> Int {
-        guard let data = json.data(using: .utf8),
+        let sanitized = Self.sanitizeJSONInput(json)
+        guard let data = sanitized.data(using: .utf8),
             let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let mcp = root["mcpServers"] as? [String: Any]
+            let mcp = Self.extractServerMap(from: root)
         else { return 0 }
+        let trimmedBundle = bundleId.trimmingCharacters(in: .whitespacesAndNewlines)
         var count = 0
         for (name, value) in mcp {
             guard let cfg = value as? [String: Any] else { continue }
             let command = (cfg["command"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let url = (cfg["url"] as? String ?? cfg["serverUrl"] as? String)?
+            let url = (cfg["url"] as? String ?? cfg["serverUrl"] as? String ?? cfg["httpUrl"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !url.isEmpty {
                 let bearer = Self.extractBearerToken(from: cfg["headers"] as? [String: Any])
@@ -506,28 +531,97 @@ final class MCPServerManager: ObservableObject {
                     args: [],
                     transportKind: .httpSSE,
                     url: url,
-                    hasCustomToken: bearer != nil
+                    hasCustomToken: bearer != nil,
+                    isGlobal: trimmedBundle.isEmpty
                 )
-                add(server, linkedTo: bundleId, persistToDisk: persistToDisk)
-                if let bearer,
-                    let saved = servers.first(where: {
+                let savedID: UUID?
+                if trimmedBundle.isEmpty {
+                    savedID = addGlobal(server, persistToDisk: persistToDisk)
+                } else {
+                    add(server, linkedTo: trimmedBundle, persistToDisk: persistToDisk)
+                    savedID = servers.first(where: {
                         $0.name.caseInsensitiveCompare(name) == .orderedSame && $0.url == url
-                    })
-                {
-                    setBearerToken(bearer, for: saved.id)
+                    })?.id
+                }
+                if let bearer, let savedID {
+                    setBearerToken(bearer, for: savedID, persistToDisk: persistToDisk)
                 }
                 count += 1
             } else if !command.isEmpty {
                 let args = (cfg["args"] as? [String]) ?? []
-                let transport = (cfg["transport"] as? String) ?? "stdio"
-                add(
-                    MCPServerConfig(name: name, command: command, args: args, transport: transport),
-                    linkedTo: bundleId,
-                    persistToDisk: persistToDisk)
+                let transport = (cfg["transport"] as? String ?? cfg["type"] as? String) ?? "stdio"
+                let server = MCPServerConfig(
+                    name: name,
+                    command: command,
+                    args: args,
+                    transport: transport,
+                    isGlobal: trimmedBundle.isEmpty
+                )
+                if trimmedBundle.isEmpty {
+                    addGlobal(server, persistToDisk: persistToDisk)
+                } else {
+                    add(server, linkedTo: trimmedBundle, persistToDisk: persistToDisk)
+                }
                 count += 1
             }
         }
         return count
+    }
+
+    /// Normalizes macOS curly smart quotes and repairs literal line wraps pasted inside JSON string literals.
+    nonisolated static func sanitizeJSONInput(_ raw: String) -> String {
+        let normalizedQuotes = raw
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        var out = ""
+        out.reserveCapacity(normalizedQuotes.count)
+        var inString = false
+        var escaped = false
+        for ch in normalizedQuotes {
+            if escaped {
+                out.append(ch)
+                escaped = false
+                continue
+            }
+            if ch == "\\" && inString {
+                out.append(ch)
+                escaped = true
+                continue
+            }
+            if ch == "\"" {
+                inString.toggle()
+                out.append(ch)
+                continue
+            }
+            if ch == "\n" && inString {
+                // Soft-wrapped tokens/URLs copied out of narrow terminal/UI panes often carry a literal
+                // newline inside a JSON string (e.g. `"Bearer\n9c3d..."`); collapse nicely.
+                if out.last == " " { continue }
+                let prevWord = out.split(whereSeparator: { $0 == "\"" || $0 == " " }).last.map(String.init) ?? ""
+                if prevWord.lowercased() == "bearer" {
+                    out.append(" ")
+                }
+                continue
+            }
+            out.append(ch)
+        }
+        return out
+    }
+
+    private nonisolated static func extractServerMap(from root: [String: Any]) -> [String: Any]? {
+        if let mcp = root["mcpServers"] as? [String: Any] { return mcp }
+        if let servers = root["servers"] as? [String: Any] { return servers }
+        // Bare map `{ "macworkspace": { "serverUrl": "..." } }`
+        let looksLikeBareServerMap = !root.isEmpty && root.values.contains { val in
+            guard let dict = val as? [String: Any] else { return false }
+            return dict["command"] != nil || dict["url"] != nil || dict["serverUrl"] != nil || dict["httpUrl"] != nil
+        }
+        return looksLikeBareServerMap ? root : nil
     }
 
     private static func extractBearerToken(from headers: [String: Any]?) -> String? {
@@ -546,11 +640,31 @@ final class MCPServerManager: ObservableObject {
 
     // MARK: - Persistence
 
+    nonisolated static func migrateLegacyURLs(in list: inout [MCPServerConfig]) -> Bool {
+        var changed = false
+        let staleRexURLs: Set<String> = [
+            "https://superlogical.com/rex/api/mcp",
+            "https://www.superlogical.com/rex/api/mcp",
+        ]
+        for idx in list.indices {
+            let trimmed = list[idx].url.trimmingCharacters(in: .whitespacesAndNewlines)
+            if staleRexURLs.contains(trimmed.lowercased()) {
+                list[idx].url = Self.rexCommunityMCPURL
+                changed = true
+            }
+        }
+        return changed
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL),
-            let decoded = try? JSONDecoder().decode([MCPServerConfig].self, from: data)
+            var decoded = try? JSONDecoder().decode([MCPServerConfig].self, from: data)
         else { return }
+        let migrated = Self.migrateLegacyURLs(in: &decoded)
         servers = decoded
+        if migrated && !AppDelegate.isHostingTests {
+            save()
+        }
     }
 
     private func save() {
