@@ -32,15 +32,24 @@ final class GlobalSearchIndexBuilder {
         isStarted = true
         loadApplications()
         let workspace = NSWorkspace.shared.notificationCenter
-        for name in [
-            NSWorkspace.didLaunchApplicationNotification,
-            NSWorkspace.didTerminateApplicationNotification,
-        ] {
-            observers.append(
-                workspace.addObserver(forName: name, object: nil, queue: .main) { _ in
-                    MainActor.assumeIsolated { GlobalSearchIndexBuilder.shared.rebuild() }
-                })
-        }
+        observers.append(
+            workspace.addObserver(
+                forName: NSWorkspace.didLaunchApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    GlobalSearchIndexBuilder.shared.refreshApplications()
+                }
+            })
+        observers.append(
+            workspace.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { GlobalSearchIndexBuilder.shared.rebuild() }
+            })
         observers.append(
             NotificationCenter.default.addObserver(
                 forName: NSApplication.didBecomeActiveNotification,
@@ -49,6 +58,10 @@ final class GlobalSearchIndexBuilder {
             ) { _ in
                 MainActor.assumeIsolated {
                     BrowserURLLibraryService.shared.checkFullDiskAccessTransition()
+                    // Installers can add an app while Context-Dock stays open. Refresh when
+                    // the user brings the launcher forward so the first search after install
+                    // sees the current Applications folders, even if that app has never run.
+                    GlobalSearchIndexBuilder.shared.refreshApplications()
                 }
             })
         NotificationCenter.default.publisher(for: .globalSearchIndexRebuildRequested)
@@ -70,6 +83,13 @@ final class GlobalSearchIndexBuilder {
                 then?(apps)
             }
         }
+    }
+
+    /// Re-scan at launcher activation and when an app is first opened, so installs and
+    /// uninstalls made while Context-Dock is idle do not require a restart.
+    func refreshApplications() {
+        AppCatalogService.shared.invalidate()
+        loadApplications()
     }
 
     // MARK: - Helpers the index and the old launcher share
