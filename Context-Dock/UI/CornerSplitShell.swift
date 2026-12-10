@@ -141,6 +141,7 @@ struct CornerSplitStrip: View {
     @ObservedObject private var shelf = DropShelfController.shared.presentation
     @ObservedObject private var shelfStore = DropShelfController.shared.store
     @ObservedObject private var actionFeedback = CornerActionFeedback.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The resting dock's own icon size, so an icon is the same size in the dock and beside
     /// the field (owner 2026-10-08: "stay the same size, bigger, in both").
@@ -266,27 +267,29 @@ struct CornerSplitStrip: View {
                 toolButton("doc.on.clipboard", title: "Clipboard", tinted: clipboard.isBoardOpen) {
                     ClipboardPanelController.shared.toggle()
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
             if tools.shelf {
                 DropShelfIcon(presentation: shelf, store: shelfStore, style: .control)
                     .frame(width: Self.toolSize, height: Self.toolSize)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
             // What the last action came to — a quit, an open — at the end of the dock, as on
             // the resting strip, rather than beside the field (owner 2026-10-12).
             if let result = actionFeedback.glyph {
                 ActionFeedbackGlyph(feedback: result, size: icon)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
-        .animation(.smooth(duration: 0.2), value: tools.clipboard)
-        .animation(.smooth(duration: 0.2), value: tools.shelf)
-        .animation(.smooth(duration: 0.2), value: actionFeedback.glyph?.id)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: tools.clipboard)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: tools.shelf)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: actionFeedback.glyph?.id)
         .padding(.horizontal, Self.horizontalPadding)
         .frame(width: width, height: height)
         .frame(maxHeight: inset ? .infinity : nil)
         .modifier(StripChrome(inset: inset))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Running apps and dock tools")
         // A file or folder dropped on the apps beside the field is pinned, as on the resting
         // dock (owner 2026-10-08: "allow the user to place files and folders on the dock").
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -331,11 +334,13 @@ struct CornerSplitStrip: View {
         Rectangle()
             .fill(Color.primary.opacity(0.18))
             .frame(width: 1, height: icon * 0.6)
+            .accessibilityHidden(true)
     }
 
     /// A pinned extension, command or file: its icon, and the resting dock's click.
     private func pinButton(_ pin: DockPin) -> some View {
         let document = pin.documentID.flatMap { GlobalSearchService.shared.document(withID: $0) }
+        let isAvailable = pin.kind.isAvailable
         return Button {
             model.openStripPin(pin, document: document)
         } label: {
@@ -350,7 +355,9 @@ struct CornerSplitStrip: View {
                     }
                 }
                 .frame(width: max(icon - 8, 20), height: max(icon - 8, 20))
+                .opacity(isAvailable ? 1 : 0.4)
                 Circle().fill(Color.clear).frame(width: 3, height: 3)
+                    .accessibilityHidden(true)
             }
             .frame(width: icon, height: icon)
             .contentShape(Rectangle())
@@ -358,10 +365,15 @@ struct CornerSplitStrip: View {
         .buttonStyle(.plain)
         .help(pin.title)
         .accessibilityLabel(pin.title)
+        .accessibilityValue(CornerAccessibility.dockSlotValue(isRunning: false, isPinned: true, isAvailable: isAvailable))
+        .accessibilityHint("Opens pinned item")
     }
 
     private func appButton(_ slot: DockAppSlot) -> some View {
-        Button {
+        let isAvailable = slot.pin.map(\.kind.isAvailable) ?? true
+        let isActiveScope = !model.isGlobalScope
+            && slot.bundleID.caseInsensitiveCompare(model.appBundleID) == .orderedSame
+        return Button {
             open(slot)
         } label: {
             VStack(spacing: 1) {
@@ -375,10 +387,11 @@ struct CornerSplitStrip: View {
                     }
                 }
                 .frame(width: max(icon - 8, 20), height: max(icon - 8, 20))
-                .opacity((slot.pin.map { $0.kind.isAvailable } ?? true) ? 1 : 0.4)
+                .opacity(isAvailable ? 1 : 0.4)
                 Circle()
                     .fill(Color.primary.opacity(slot.isRunning ? 0.55 : 0))
                     .frame(width: 3, height: 3)
+                    .accessibilityHidden(true)
             }
             .frame(width: icon, height: icon)
             .contentShape(Rectangle())
@@ -386,6 +399,23 @@ struct CornerSplitStrip: View {
         .buttonStyle(.plain)
         .help(slot.title)
         .accessibilityLabel(slot.title)
+        .accessibilityValue(
+            CornerAccessibility.dockSlotValue(
+                isRunning: slot.isRunning,
+                isPinned: slot.pin != nil || model.isAppPinIcon(slot.bundleID),
+                isAvailable: isAvailable,
+                isActiveScope: isActiveScope
+            )
+        )
+        .accessibilityHint(
+            CornerAccessibility.dockSlotHint(
+                title: slot.title,
+                isRunning: slot.isRunning,
+                isTab: model.isTabIcon(slot.bundleID),
+                isAppPin: model.isAppPinIcon(slot.bundleID)
+            )
+        )
+        .accessibilityAddTraits(isActiveScope ? .isSelected : [])
     }
 
     /// What a click on the resting strip's icon does, minus the hover previews: an app bar's
@@ -411,6 +441,8 @@ struct CornerSplitStrip: View {
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(title)
+        .accessibilityValue(tinted ? "Open" : "")
+        .accessibilityAddTraits(tinted ? .isSelected : [])
     }
 }
 

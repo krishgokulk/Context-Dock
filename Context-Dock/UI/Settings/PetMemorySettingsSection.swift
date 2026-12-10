@@ -87,6 +87,7 @@ struct PetMemorySettingsSection: View {
     @State private var editingKey: String?
     @State private var editingDraft = ""
     @State private var pendingDeletion: PendingDeletion?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var onChanged: (() -> Void)?
 
@@ -140,13 +141,16 @@ struct PetMemorySettingsSection: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("What Dora and each App Pet remember")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.body.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(totalMemoryCount == 0
                              ? "Confirm inferred habits, edit or pin Pet facts, and remove memories from future prompts."
                              : "\(totalMemoryCount) saved memor\(totalMemoryCount == 1 ? "y" : "ies") across \(groupCount) scope\(groupCount == 1 ? "" : "s"). Expand a group to inspect or clean up.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .accessibilityElement(children: .combine)
                     Spacer()
                     Button {
                         reload()
@@ -155,25 +159,30 @@ struct PetMemorySettingsSection: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityLabel("Refresh saved memories")
                 }
 
                 if totalMemoryCount > 0 {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 12))
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         TextField("Filter memories…", text: $searchQuery)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 12))
+                            .font(.footnote)
+                            .accessibilityLabel("Filter memories")
                         if !searchQuery.isEmpty {
                             Button {
                                 searchQuery = ""
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 12))
+                                    .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
+                            .help("Clear memory filter")
+                            .accessibilityLabel("Clear memory filter")
                         }
                     }
                     .padding(.horizontal, 9)
@@ -276,12 +285,13 @@ struct PetMemorySettingsSection: View {
                         if index > 0 { Divider() }
                         HStack(spacing: 10) {
                             Text(fact.fact)
-                                .font(.system(size: 12))
+                                .font(.footnote)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
 
                             Text(fact.relativePath)
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(.system(.caption2, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -291,10 +301,11 @@ struct PetMemorySettingsSection: View {
                                 pendingDeletion = .markdownFact(fact)
                             } label: {
                                 Image(systemName: "trash")
-                                    .font(.system(size: 11))
+                                    .font(.caption)
                             }
                             .buttonStyle(.borderless)
                             .help("Delete memory")
+                            .accessibilityLabel(PetMemoryAccessibility.recordActionLabel("Delete", fact: fact.fact))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -440,26 +451,32 @@ struct PetMemorySettingsSection: View {
         let expanded = isExpanded(groupID)
         return HStack(spacing: 10) {
             Button {
-                withAnimation(.snappy(duration: 0.18)) {
+                if reduceMotion {
                     toggleExpanded(groupID)
+                } else {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        toggleExpanded(groupID)
+                    }
                 }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 12)
+                        .accessibilityHidden(true)
 
                     Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(iconColor)
+                        .accessibilityHidden(true)
 
                     Text(title)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(.primary)
 
                     Text("\(count)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .font(.system(.caption2, design: .monospaced).weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -467,7 +484,7 @@ struct PetMemorySettingsSection: View {
 
                     if pendingCount > 0 {
                         Text("\(pendingCount) pending")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
@@ -479,12 +496,23 @@ struct PetMemorySettingsSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(PetMemoryAccessibility.groupHeaderLabel(
+                title: title,
+                count: count,
+                pendingCount: pendingCount
+            ))
+            .accessibilityValue(PetMemoryAccessibility.groupHeaderValue(isExpanded: expanded))
+            .accessibilityHint(PetMemoryAccessibility.groupHeaderHint(isExpanded: expanded))
+            .accessibilityAddTraits([.isButton, .isHeader])
 
             Button("Clear", role: .destructive, action: onClear)
                 .buttonStyle(.borderless)
-                .font(.system(size: 11))
+                .font(.caption)
                 .foregroundStyle(.red.opacity(0.85))
                 .help("Clear all memories in \(title)")
+                .accessibilityLabel(PetMemoryAccessibility.clearGroupLabel(title: title))
+                .accessibilityInputLabels(["Clear", "Clear \(title)"])
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -495,7 +523,7 @@ struct PetMemorySettingsSection: View {
             showAllGroups.insert(groupID)
         } label: {
             Text("Show all \(totalCount) memories…")
-                .font(.system(size: 11, weight: .medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(Color.accentColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -522,7 +550,8 @@ struct PetMemorySettingsSection: View {
                 HStack(spacing: 8) {
                     TextField("Memory fact", text: $editingDraft)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12))
+                        .font(.footnote)
+                        .accessibilityLabel("Edit memory fact")
                         .onSubmit {
                             onSaveEdit(editingDraft)
                             editingKey = nil
@@ -547,37 +576,41 @@ struct PetMemorySettingsSection: View {
                         HStack(spacing: 5) {
                             if record.isPinned {
                                 Image(systemName: "pin.fill")
-                                    .font(.system(size: 10))
+                                    .font(.caption2)
                                     .foregroundStyle(.orange)
+                                    .accessibilityHidden(true)
                             }
                             Text(record.fact)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.footnote.weight(.medium))
+                                .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         }
 
                         HStack(spacing: 8) {
                             Text(sourceLabel(for: record.provenance))
-                                .font(.system(size: 10))
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
 
                             Text("·")
-                                .font(.system(size: 10))
+                                .font(.caption2)
                                 .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
 
                             Text(record.capturedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10))
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
 
                             if case .inferred(let confidence, let confirmed) = record.provenance {
                                 Text("·")
-                                    .font(.system(size: 10))
+                                    .font(.caption2)
                                     .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
                                 Text("\(Int((confidence * 100).rounded()))% confidence")
-                                    .font(.system(size: 10, weight: .medium))
+                                    .font(.caption2.weight(.medium))
                                     .foregroundStyle(confirmed ? .green : .orange)
                                 if !confirmed {
                                     Text("Pending")
-                                        .font(.system(size: 9, weight: .semibold))
+                                        .font(.caption2.weight(.semibold))
                                         .foregroundStyle(.orange)
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
@@ -586,6 +619,8 @@ struct PetMemorySettingsSection: View {
                             }
                         }
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(record.isPinned ? "Pinned" : "")
 
                     Spacer(minLength: 8)
 
@@ -597,15 +632,20 @@ struct PetMemorySettingsSection: View {
                             Button("Confirm", action: onConfirm)
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.mini)
+                                .accessibilityLabel(PetMemoryAccessibility.recordActionLabel("Confirm", fact: record.fact))
                         }
 
                         if canPinAndConfirm {
                             Button(action: onPin) {
                                 Image(systemName: record.isPinned ? "pin.slash" : "pin")
-                                    .font(.system(size: 11))
+                                    .font(.caption)
                             }
                             .buttonStyle(.borderless)
                             .help(record.isPinned ? "Unpin memory" : "Pin memory")
+                            .accessibilityLabel(PetMemoryAccessibility.recordActionLabel(
+                                record.isPinned ? "Unpin" : "Pin",
+                                fact: record.fact
+                            ))
                         }
 
                         Button {
@@ -613,17 +653,19 @@ struct PetMemorySettingsSection: View {
                             editingKey = editKey
                         } label: {
                             Image(systemName: "pencil")
-                                .font(.system(size: 11))
+                                .font(.caption)
                         }
                         .buttonStyle(.borderless)
                         .help("Edit memory")
+                        .accessibilityLabel(PetMemoryAccessibility.recordActionLabel("Edit", fact: record.fact))
 
                         Button(role: .destructive, action: onDelete) {
                             Image(systemName: "trash")
-                                .font(.system(size: 11))
+                                .font(.caption)
                         }
                         .buttonStyle(.borderless)
                         .help("Delete memory")
+                        .accessibilityLabel(PetMemoryAccessibility.recordActionLabel("Delete", fact: record.fact))
                     }
                 }
             }
@@ -700,5 +742,28 @@ struct PetMemorySettingsSection: View {
         case .inferred:
             return "Inferred"
         }
+    }
+}
+
+enum PetMemoryAccessibility {
+    static func groupHeaderLabel(title: String, count: Int, pendingCount: Int) -> String {
+        let base = "\(title), \(count) memor\(count == 1 ? "y" : "ies")"
+        return pendingCount > 0 ? "\(base), \(pendingCount) pending confirmation" : base
+    }
+
+    static func groupHeaderValue(isExpanded: Bool) -> String {
+        isExpanded ? "Expanded" : "Collapsed"
+    }
+
+    static func groupHeaderHint(isExpanded: Bool) -> String {
+        isExpanded ? "Collapse memory group" : "Expand memory group"
+    }
+
+    static func clearGroupLabel(title: String) -> String {
+        "Clear all memories for \(title)"
+    }
+
+    static func recordActionLabel(_ action: String, fact: String) -> String {
+        "\(action) memory: \(fact)"
     }
 }

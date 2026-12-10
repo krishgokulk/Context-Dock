@@ -124,9 +124,11 @@ struct GeneralSettingsPage: View {
                         ) {
                             Stepper(value: $settings.clipboardHistoryLimit, in: 5...50, step: 5) {
                                 Text("\(settings.clipboardHistoryLimit)")
-                                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                    .font(.body.monospacedDigit().weight(.medium))
                                     .frame(minWidth: 34, alignment: .trailing)
                             }
+                            .accessibilityLabel("Clipboard History Limit")
+                            .accessibilityValue("\(settings.clipboardHistoryLimit) entries")
                         }
                         Divider()
                         SettingsPageRow(
@@ -137,9 +139,11 @@ struct GeneralSettingsPage: View {
                         ) {
                             Stepper(value: $settings.clipboardHistoryRetentionHours, in: 1...24, step: 1) {
                                 Text("\(settings.clipboardHistoryRetentionHours)h")
-                                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                    .font(.body.monospacedDigit().weight(.medium))
                                     .frame(minWidth: 40, alignment: .trailing)
                             }
+                            .accessibilityLabel("Auto-Remove Clipboard Entries After")
+                            .accessibilityValue("\(settings.clipboardHistoryRetentionHours) hours")
                         }
                     }
                 }
@@ -156,23 +160,27 @@ struct SettingsPageRow<Accessory: View>: View {
     let title: String
     let subtitle: String
     @ViewBuilder let accessory: () -> Accessory
+    @ScaledMetric(relativeTo: .body) private var iconBoxSize: CGFloat = 30
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(iconColor)
-                .frame(width: 30, height: 30)
+                .frame(width: iconBoxSize, height: iconBoxSize)
                 .background(iconColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.body.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
 
             Spacer(minLength: 12)
 

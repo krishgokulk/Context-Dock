@@ -66,13 +66,18 @@ struct PermissionsSettingsView: View {
                         : "Required to read Safari bookmarks, Reading List, and history. macOS may ask you to quit and reopen Context-Dock."
                 ) {
                     if hasFullDiskAccess {
-                        statusPill("Allowed", color: .green)
+                        statusPill("Allowed", permissionTitle: "Full Disk Access", color: .green)
                     } else {
                         Button("Open System Settings") {
                             PermissionPrompt.openSettings(PermissionPrompt.fullDiskAccess)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .accessibilityLabel(PermissionsAccessibility.actionButtonLabel(
+                            buttonTitle: "Open System Settings",
+                            permissionTitle: "Full Disk Access"
+                        ))
+                        .accessibilityInputLabels(["Open System Settings", "Open Full Disk Access Settings"])
                     }
                 }
 
@@ -85,12 +90,14 @@ struct PermissionsSettingsView: View {
                     subtitle: safariExtensionSubtitle
                 ) {
                     HStack(spacing: 8) {
-                        statusPill(safariExtensionBadge, color: safariExtensionColor)
+                        statusPill(safariExtensionBadge, permissionTitle: "Safari Web Extension", color: safariExtensionColor)
                         Button("Safari Settings…") {
                             openSafariExtensionPreferences()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .accessibilityLabel("Open Safari Extension Settings")
+                        .accessibilityInputLabels(["Safari Settings", "Open Safari Extension Settings"])
                     }
                 }
 
@@ -104,12 +111,14 @@ struct PermissionsSettingsView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(browserFooterTitle)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(.secondary)
                         Text("Global Context, Safari Scope, and AI tools read these live browser databases and never cache Bookmarks or History menus.")
-                            .font(.system(size: 11))
+                            .font(.caption)
                             .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .accessibilityElement(children: .combine)
                     Spacer()
                     Button {
                         triggerBrowserImport()
@@ -121,6 +130,7 @@ struct PermissionsSettingsView: View {
                                     .scaleEffect(0.75)
                             } else {
                                 Image(systemName: "arrow.triangle.2.circlepath")
+                                    .accessibilityHidden(true)
                             }
                             Text(isRefreshingBrowsers ? "Importing…" : "Import / Refresh Now")
                         }
@@ -128,6 +138,7 @@ struct PermissionsSettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(isRefreshingBrowsers)
+                    .accessibilityLabel(isRefreshingBrowsers ? "Importing browser library" : "Import or refresh browser library now")
                 }
                 .padding(.vertical, 12)
             }
@@ -135,26 +146,31 @@ struct PermissionsSettingsView: View {
     }
 
     private func browserSummaryRow(_ summary: BrowserLibraryImportSummary) -> some View {
-        HStack(spacing: 12) {
+        let subtitle = browserSummarySubtitle(summary)
+        return HStack(spacing: 12) {
             if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: summary.bundleId) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "globe")
-                    .font(.system(size: 16))
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.browserName)
-                    .font(.system(size: 13.5, weight: .medium))
-                Text(browserSummarySubtitle(summary))
-                    .font(.system(size: 12))
+                    .font(.body.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
                     .foregroundStyle(summary.requiresFullDiskAccess ? .orange : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
 
             Spacer()
 
@@ -164,14 +180,18 @@ struct PermissionsSettingsView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel("Open Full Disk Access Settings for \(summary.browserName)")
+                .accessibilityInputLabels(["Open Settings", "Open \(summary.browserName) Settings"])
             } else if summary.totalCount > 0 {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                    .font(.system(size: 16))
+                    .font(.body)
+                    .accessibilityLabel("\(summary.browserName) imported")
             } else {
                 Text("Empty")
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .accessibilityLabel("\(summary.browserName) library empty")
             }
         }
         .padding(.vertical, 10)
@@ -239,6 +259,7 @@ struct PermissionsSettingsView: View {
                         : "Required for live menu reading, frontmost-app context, and menu actions."
                 ) {
                     permissionControl(
+                        permissionTitle: "Accessibility",
                         granted: hasAccessibility,
                         buttonTitle: "Open Settings"
                     ) {
@@ -255,13 +276,19 @@ struct PermissionsSettingsView: View {
                     subtitle: "Voice dictation and speech input in General Chat and App Pet. Status: \(PermissionPrompt.describe(micStatus))."
                 ) {
                     if micStatus == .authorized {
-                        statusPill("Authorized", color: .green)
+                        statusPill("Authorized", permissionTitle: "Microphone", color: .green)
                     } else {
-                        Button(PermissionPrompt.canPrompt(micStatus) ? "Request Access" : "Open Settings") {
+                        let buttonTitle = PermissionPrompt.canPrompt(micStatus) ? "Request Access" : "Open Settings"
+                        Button(buttonTitle) {
                             Task { await requestMicrophone() }
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .accessibilityLabel(PermissionsAccessibility.actionButtonLabel(
+                            buttonTitle: buttonTitle,
+                            permissionTitle: "Microphone"
+                        ))
+                        .accessibilityInputLabels([buttonTitle, "\(buttonTitle) Microphone"])
                     }
                 }
 
@@ -276,6 +303,7 @@ struct PermissionsSettingsView: View {
                         : "Allows window previews and visual screen context when an app exposes no direct API or MCP."
                 ) {
                     permissionControl(
+                        permissionTitle: "Screen Recording",
                         granted: hasScreenRecording,
                         buttonTitle: "Request Access"
                     ) {
@@ -297,8 +325,13 @@ struct PermissionsSettingsView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .accessibilityLabel(PermissionsAccessibility.actionButtonLabel(
+                            buttonTitle: "Open Settings",
+                            permissionTitle: "Automation"
+                        ))
+                        .accessibilityInputLabels(["Open Settings", "Open Automation Settings"])
 
-                        Toggle("", isOn: $permissions.allowAutomation)
+                        Toggle(PermissionsAccessibility.toggleLabel(permissionTitle: "Automation"), isOn: $permissions.allowAutomation)
                             .labelsHidden()
                     }
                 }
@@ -312,6 +345,7 @@ struct PermissionsSettingsView: View {
                     subtitle: "Schedule search & event creation · \(PermissionPrompt.describe(calendarStatus))."
                 ) {
                     dataPermissionControls(
+                        permissionTitle: "Calendars",
                         toggle: $permissions.allowCalendars,
                         granted: isAuthorized(calendarStatus),
                         canPrompt: PermissionPrompt.canPrompt(calendarStatus),
@@ -328,6 +362,7 @@ struct PermissionsSettingsView: View {
                     subtitle: "Reminders search & task creation · \(PermissionPrompt.describe(remindersStatus))."
                 ) {
                     dataPermissionControls(
+                        permissionTitle: "Reminders",
                         toggle: $permissions.allowReminders,
                         granted: isAuthorized(remindersStatus),
                         canPrompt: PermissionPrompt.canPrompt(remindersStatus),
@@ -344,6 +379,7 @@ struct PermissionsSettingsView: View {
                     subtitle: "Photo library search · \(PermissionPrompt.describe(photosStatus))."
                 ) {
                     dataPermissionControls(
+                        permissionTitle: "Photos",
                         toggle: $permissions.allowPhotos,
                         granted: photosStatus == .authorized || photosStatus == .limited,
                         canPrompt: PermissionPrompt.canPrompt(photosStatus),
@@ -360,6 +396,7 @@ struct PermissionsSettingsView: View {
                     subtitle: "Contact lookup for calls, Mail, and Messages · \(PermissionPrompt.describe(contactsStatus))."
                 ) {
                     dataPermissionControls(
+                        permissionTitle: "Contacts",
                         toggle: $permissions.allowContacts,
                         granted: contactsStatus == .authorized,
                         canPrompt: PermissionPrompt.canPrompt(contactsStatus),
@@ -373,18 +410,29 @@ struct PermissionsSettingsView: View {
     // MARK: - Helpers & Actions
 
     @ViewBuilder
-    private func permissionControl(granted: Bool, buttonTitle: String, action: @escaping () -> Void) -> some View {
+    private func permissionControl(
+        permissionTitle: String,
+        granted: Bool,
+        buttonTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
         if granted {
-            statusPill("Authorized", color: .green)
+            statusPill("Authorized", permissionTitle: permissionTitle, color: .green)
         } else {
             Button(buttonTitle, action: action)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel(PermissionsAccessibility.actionButtonLabel(
+                    buttonTitle: buttonTitle,
+                    permissionTitle: permissionTitle
+                ))
+                .accessibilityInputLabels([buttonTitle, "\(buttonTitle) \(permissionTitle)"])
         }
     }
 
     @ViewBuilder
     private func dataPermissionControls(
+        permissionTitle: String,
         toggle: Binding<Bool>,
         granted: Bool,
         canPrompt: Bool,
@@ -392,24 +440,31 @@ struct PermissionsSettingsView: View {
     ) -> some View {
         HStack(spacing: 10) {
             if granted {
-                statusPill("Authorized", color: .green)
+                statusPill("Authorized", permissionTitle: permissionTitle, color: .green)
             } else {
-                Button(canPrompt ? "Request Access" : "Open Settings", action: action)
+                let buttonTitle = canPrompt ? "Request Access" : "Open Settings"
+                Button(buttonTitle, action: action)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityLabel(PermissionsAccessibility.actionButtonLabel(
+                        buttonTitle: buttonTitle,
+                        permissionTitle: permissionTitle
+                    ))
+                    .accessibilityInputLabels([buttonTitle, "\(buttonTitle) \(permissionTitle)"])
             }
-            Toggle("", isOn: toggle)
+            Toggle(PermissionsAccessibility.toggleLabel(permissionTitle: permissionTitle), isOn: toggle)
                 .labelsHidden()
         }
     }
 
-    private func statusPill(_ text: String, color: Color) -> some View {
+    private func statusPill(_ text: String, permissionTitle: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(color.opacity(0.14), in: Capsule())
+            .accessibilityLabel(PermissionsAccessibility.statusPillLabel(permissionTitle: permissionTitle, badge: text))
     }
 
     private var micColor: Color {
@@ -540,5 +595,19 @@ struct PermissionsSettingsView: View {
         let fmt = RelativeDateTimeFormatter()
         fmt.unitsStyle = .short
         return fmt.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+enum PermissionsAccessibility {
+    static func statusPillLabel(permissionTitle: String, badge: String) -> String {
+        "\(permissionTitle) status: \(badge)"
+    }
+
+    static func toggleLabel(permissionTitle: String) -> String {
+        "Allow \(permissionTitle) in Context-Dock"
+    }
+
+    static func actionButtonLabel(buttonTitle: String, permissionTitle: String) -> String {
+        "\(buttonTitle) for \(permissionTitle)"
     }
 }

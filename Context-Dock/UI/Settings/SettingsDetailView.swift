@@ -79,25 +79,29 @@ struct SettingsDetailView: View {
 struct SettingsPageHeader: View {
     let page: SettingsPage
     var contentWidth: CGFloat? = nil
+    @ScaledMetric(relativeTo: .title2) private var badgeSize: CGFloat = 38
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 38, height: 38)
+                    .frame(width: badgeSize, height: badgeSize)
                 Image(systemName: page.icon)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
             }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(page.title)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.title2.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Text(page.subtitle)
-                    .font(.system(size: 12))
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
@@ -118,10 +122,17 @@ struct SettingsPlaceholderPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Label(title, systemImage: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: icon)
+                        .accessibilityHidden(true)
+                }
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
                 Text(message)
-                    .font(.system(size: 13))
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

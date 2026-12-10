@@ -64,6 +64,7 @@ struct CornerDockStrip: View {
             .fill(Color.primary.opacity(0.18))
             .frame(width: 1, height: M.dockIconSize * 0.7)
             .modifier(StripToolVisibility(shown: toolsShown))
+            .accessibilityHidden(true)
     }
 
     /// What gathers into the field fades late on the way in — after it has flown to the
@@ -71,6 +72,7 @@ struct CornerDockStrip: View {
     /// The app icon's own fade: it stays whole for the whole flight into the chip and goes
     /// in the instant the chip's icon takes over; back, it is there at once.
     private var appIconHandover: Animation {
+        if reduceMotion { return .linear(duration: 0.05) }
         let full = AppChatPromptMetrics.dockMorphDuration
         return isDock
             ? .linear(duration: 0.04)
@@ -78,6 +80,7 @@ struct CornerDockStrip: View {
     }
 
     private var movingFade: Animation {
+        if reduceMotion { return .easeOut(duration: 0.12) }
         let full = AppChatPromptMetrics.dockMorphDuration
         return isDock
             ? .easeOut(duration: full * 0.2)
@@ -114,6 +117,7 @@ struct CornerDockStrip: View {
     /// in order, so the row unrolls from the magnifier back to the pins. Read when the body
     /// is rebuilt for the new state, so `gathered` is where the row is heading.
     private func gatherAnimation(index: Int, count: Int) -> Animation {
+        if reduceMotion { return .easeOut(duration: 0.12) }
         let full = AppChatPromptMetrics.dockMorphDuration
         let step = gathered ? max(0, count - 1 - index) : index
         return .smooth(duration: full * 0.55).delay(Double(step) * full * 0.05)
@@ -257,6 +261,7 @@ struct CornerDockStrip: View {
                                 .frame(width: 1, height: M.dockIconSize * 0.7)
                                 .offset(x: (glyphEdge + appEdge) / 2)
                                 .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                     }
                     // The field's own magnifier opens on this exact spot; this one hands over.
@@ -336,6 +341,7 @@ struct CornerDockStrip: View {
                 Rectangle()
                     .fill(Color.primary.opacity(0.18))
                     .frame(width: 1, height: M.dockIconSize * 0.7)
+                    .accessibilityHidden(true)
                 ForEach(plan.composition.otherPins) { pin in
                     if plan.composition.widgetSlots[pin.id] != nil,
                         let pluginID = pin.kind.pluginID,
@@ -348,6 +354,9 @@ struct CornerDockStrip: View {
                             .overlay(RightClickReporter { menuID = pin.id.uuidString })
                             .popover(isPresented: menuBinding(pin.id.uuidString), arrowEdge: .top) {
                                 DockIconMenu(items: pinnedMenuItems(pin))
+                            }
+                            .accessibilityAction(named: "Show Actions Menu") {
+                                menuID = pin.id.uuidString
                             }
                     } else {
                         pinnedIcon(pin)
@@ -378,11 +387,12 @@ struct CornerDockStrip: View {
         // The same curve and length as the shell's morph: the icons are still travelling
         // into the pill while the field opens, which is the whole point of the flow.
         .animation(
-            .smooth(duration: AppChatPromptMetrics.dockMorphDuration * 0.8), value: gathered)
-        .animation(.smooth(duration: 0.25), value: feedback.current?.id)
-        .animation(.smooth(duration: 0.25), value: clipboard.showsDockIcon)
-        .animation(.smooth(duration: 0.25), value: model.selection != nil)
-        .animation(.smooth(duration: 0.25), value: model.showsShelf)
+            reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: AppChatPromptMetrics.dockMorphDuration * 0.8),
+            value: gathered)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: feedback.current?.id)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: clipboard.showsDockIcon)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.selection != nil)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.showsShelf)
         .padding(.horizontal, plan.layout.leadingInset)
         // The dock's own height at rest; the open field's while it is up, so the pins and
         // the shelf it keeps at the field's end sit on the field's centre line.
@@ -450,6 +460,7 @@ struct CornerDockStrip: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Dock")
+        .accessibilityAction(named: "Expand Search") { expandField() }
     }
 
     // MARK: Icons
@@ -463,16 +474,20 @@ struct CornerDockStrip: View {
     @ViewBuilder
     private func appIconBody(_ slot: DockAppSlot, scale: CGFloat) -> some View {
         let id = slot.id
+        let isAvailable = slot.pin.map { $0.kind.isAvailable } ?? true
+        let isActiveScope = !model.isGlobalScope
+            && slot.bundleID.caseInsensitiveCompare(model.appBundleID) == .orderedSame
+        let isFocusedPill = !isDock && model.focusedPill.map {
+            $0.bundleID == slot.bundleID || $0.id == slot.bundleID
+        } == true
         DockStripIcon(
             image: slot.running?.icon ?? slot.pin?.kind.icon, title: slot.title,
             isRunning: slot.isRunning,
-            isAvailable: slot.pin.map { $0.kind.isAvailable } ?? true,
+            isAvailable: isAvailable,
             scale: scale
         )
         // As the field's pill, the one Tab and ←/→ have highlighted (`DockKeyRules`).
-        .dockKeyboardFocus((!isDock && model.focusedPill.map {
-            $0.bundleID == slot.bundleID || $0.id == slot.bundleID
-        } == true) || (reduceMotion && isDock && hoveredID == id))
+        .dockKeyboardFocus(isFocusedPill || (reduceMotion && isDock && hoveredID == id))
         .onHover { inside in
             // As the field's pill, resting on an app asks for the dock back, as the field's
             // own pill did.
@@ -508,8 +523,27 @@ struct CornerDockStrip: View {
         .popover(isPresented: menuBinding(id), arrowEdge: .top) {
             DockIconMenu(items: appMenuItems(slot))
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(slot.title)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(
+            CornerAccessibility.dockSlotValue(
+                isRunning: slot.isRunning,
+                isPinned: slot.pin != nil || model.isAppPinIcon(slot.bundleID),
+                isAvailable: isAvailable,
+                isActiveScope: isActiveScope
+            )
+        )
+        .accessibilityHint(
+            CornerAccessibility.dockSlotHint(
+                title: slot.title,
+                isRunning: slot.isRunning,
+                isTab: model.isTabIcon(slot.bundleID),
+                isAppPin: model.isAppPinIcon(slot.bundleID)
+            )
+        )
+        .accessibilityAddTraits((isActiveScope || isFocusedPill) ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.handleStripClick(slot) }
+        .accessibilityAction(named: "Show Actions Menu") { menuID = id }
     }
 
     /// A pin that is not an app — a command, a CLI tool, a file, a folder. Apps never come
@@ -573,8 +607,13 @@ struct CornerDockStrip: View {
                 }
             }
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(pin.title)
+        .accessibilityValue(CornerAccessibility.dockSlotValue(isRunning: false, isPinned: true, isAvailable: available))
+        .accessibilityHint("Opens pinned item")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(pin, document: document) }
+        .accessibilityAction(named: "Show Actions Menu") { menuID = pin.id.uuidString }
     }
 
     @ViewBuilder
@@ -582,16 +621,17 @@ struct CornerDockStrip: View {
         if model.showsTabBar,
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: model.appBundleID)
         {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 24, height: 24)
-                .frame(width: M.dockIconSize, height: M.dockIconSize)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: action)
-                .help("Ask \(model.appName)")
-                .accessibilityLabel("Ask \(model.appName)")
-                .accessibilityAddTraits(.isButton)
+            Button(action: action) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 24, height: 24)
+                    .frame(width: M.dockIconSize, height: M.dockIconSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Ask \(model.appName)")
+            .accessibilityLabel("Ask \(model.appName)")
         } else {
             toolIcon("magnifyingglass", title: "Search", action: action)
         }
@@ -613,20 +653,21 @@ struct CornerDockStrip: View {
             toolIcon("doc.on.clipboard", title: "Clipboard") {
                 ClipboardPanelController.shared.toggle()
             }
+            .accessibilityValue(clipboard.isBoardOpen ? "Open" : "")
             .modifier(StripToolVisibility(shown: toolsShown))
-            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
         case .selection:
             toolIcon("text.cursor", title: "Selection") {
                 CornerDockController.shared.showSelectionScopeFromDock()
             }
             .modifier(StripToolVisibility(shown: toolsShown))
-            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
         case .feedback:
             // What the last action came to, for a few seconds — the dock's inline result, in
             // the corner's own idiom: the clipboard's slot and lifetime.
             if let result = feedback.glyph {
                 ActionFeedbackGlyph(feedback: result, size: M.dockIconSize)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         case .shelf:
             DropShelfIcon(
@@ -639,15 +680,16 @@ struct CornerDockStrip: View {
     private func toolIcon(_ symbol: String, title: String, action: @escaping () -> Void)
         -> some View
     {
-        Image(systemName: symbol)
-            .font(.system(size: 20, weight: .medium))
-            .foregroundStyle(.secondary)
-            .frame(width: M.dockIconSize, height: M.dockIconSize)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .help(title)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(.isButton)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: M.dockIconSize, height: M.dockIconSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     // MARK: Menus
@@ -805,13 +847,20 @@ struct CornerDockStrip: View {
     }
 
     private func overflowPill(_ count: Int) -> some View {
-        Text("+\(count)")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: M.dockIconSize, height: M.dockIconSize)
-            .background(Color.primary.opacity(0.08), in: Circle())
-            .onTapGesture { model.expandFromDock(seeding: nil) }
-            .accessibilityLabel("\(count) more running apps")
+        Button {
+            _ = model.expandFromDock(seeding: nil)
+        } label: {
+            Text("+\(count)")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: M.dockIconSize, height: M.dockIconSize)
+                .background(Color.primary.opacity(0.08), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("\(count) more running apps")
+        .accessibilityLabel("\(count) more running apps")
+        .accessibilityHint("Expands search and running apps")
     }
 
     /// The resting row scrolls its apps rather than ending on "+N" (owner 2026-10-08: "fit
@@ -1035,6 +1084,7 @@ struct DockStripIcon: View {
             Circle()
                 .fill(Color.primary.opacity(isRunning ? 0.6 : 0))
                 .frame(width: 4, height: 4)
+                .accessibilityHidden(true)
         }
         .frame(
             width: AppChatPromptMetrics.dockIconSize, height: AppChatPromptMetrics.dockIconSize)
@@ -1094,12 +1144,17 @@ struct DockIconMenu: View {
                     }
                     .buttonStyle(DockMenuButtonStyle())
                 } else {
-                    Divider().padding(.horizontal, 8).padding(.vertical, 2)
+                    Divider()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .padding(6)
         .frame(minWidth: 170)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Dock item actions")
     }
 }
 
@@ -1161,6 +1216,7 @@ private struct StripToolVisibility: ViewModifier {
         content
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
             .animation(.easeInOut(duration: 0.2), value: shown)
     }
 }

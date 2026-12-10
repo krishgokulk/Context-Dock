@@ -7,13 +7,19 @@ struct SettingsView: View {
     // Sidebar visibility lives in shared chrome state so the native titlebar
     // button (added in AppDelegate) toggles the same value.
     @ObservedObject private var chrome = SettingsChromeState.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var sidebarBaseWidth: CGFloat = 204
+
+    private var effectiveSidebarWidth: CGFloat {
+        min(max(sidebarBaseWidth, 204), 280)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             if chrome.sidebarVisible {
                 SettingsSidebar(selectedPage: $selectedPage)
-                    .frame(width: 204)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .frame(width: effectiveSidebarWidth)
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
 
                 Divider()
             }
@@ -28,6 +34,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .accessibilityLabel(SettingsNavigation.sectionPickerAccessibilityLabel(for: selectedPage))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
                 }
@@ -39,6 +46,16 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .topLeading) {
+            Button("Search Settings") {
+                chrome.focusSearch(reduceMotion: reduceMotion)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .environment(\.usesSettingsCards, true)
         .onReceive(NotificationCenter.default.publisher(for: .openSettingsPage)) { note in
             // The one decoder: typed integration payloads and bare legacy page raw values

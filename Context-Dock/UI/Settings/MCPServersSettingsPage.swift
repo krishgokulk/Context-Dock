@@ -8,6 +8,7 @@ import SwiftUI
 struct MCPServersSettingsPage: View {
     @ObservedObject private var mcpManager = MCPServerManager.shared
     @ObservedObject private var adapterManager = AppAdapterManager.shared
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     @State private var validationResults: [UUID: MCPValidationResult] = [:]
     @State private var validatingIDs: Set<UUID> = []
@@ -113,6 +114,7 @@ struct MCPServersSettingsPage: View {
             Image(systemName: "server.rack")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             VStack(spacing: 6) {
                 Text("No MCP servers yet.")
                     .font(.headline)
@@ -177,30 +179,54 @@ struct MCPServersSettingsPage: View {
     }
 
     private func serverRow(_ config: MCPServerConfig) -> some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(statusColor(for: config))
-                .frame(width: 8, height: 8)
-                .padding(.leading, 12)
+        let isValidating = validatingIDs.contains(config.id)
+        let isSigningIn = signingInIDs.contains(config.id)
+        let validation = validationResults[config.id]
+
+        return HStack(spacing: 12) {
+            if differentiateWithoutColor {
+                Image(systemName: MCPServerAccessibility.statusSymbol(
+                    isEnabled: config.isEnabled,
+                    validationResult: validation
+                ))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(statusColor(for: config))
+                .frame(width: 14)
+                .padding(.leading, 10)
                 .accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(statusColor(for: config))
+                    .frame(width: 8, height: 8)
+                    .padding(.leading, 12)
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(config.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.body.weight(.medium))
                     transportBadge(config.transportKind)
                     if !config.bundleIds.isEmpty {
                         Text("\(config.bundleIds.count) \(config.bundleIds.count == 1 ? "app" : "apps")")
-                            .font(.system(size: 10))
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Text(subtitleText(for: config))
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.middle)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(config.name)
+            .accessibilityValue(MCPServerAccessibility.rowSummaryValue(
+                config: config,
+                isValidating: isValidating,
+                isSigningIn: isSigningIn,
+                validationResult: validation
+            ))
 
             Spacer()
 
@@ -296,6 +322,7 @@ struct MCPServersSettingsPage: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Actions for \(config.name)")
+        .accessibilityHint("Edit, test connection, link to apps, or remove server")
     }
 
     // MARK: Link to Apps sheet
@@ -362,5 +389,58 @@ struct MCPServersSettingsPage: View {
         case .valid: return .green
         case .invalid: return .red
         }
+    }
+}
+
+enum MCPServerAccessibility {
+    static func statusDescription(
+        isEnabled: Bool,
+        isValidating: Bool,
+        isSigningIn: Bool,
+        validationResult: MCPValidationResult?
+    ) -> String {
+        guard isEnabled else { return "Disabled" }
+        if isSigningIn { return "Waiting for browser sign-in" }
+        if isValidating { return "Testing connection" }
+        guard let validationResult else { return "Enabled, not tested" }
+        switch validationResult {
+        case .valid(let detail):
+            return detail.isEmpty ? "Connected" : "Connected, \(detail)"
+        case .invalid(let reason):
+            return reason.isEmpty ? "Connection failed" : "Connection failed, \(reason)"
+        }
+    }
+
+    static func statusSymbol(isEnabled: Bool, validationResult: MCPValidationResult?) -> String {
+        guard isEnabled else { return "minus.circle" }
+        guard let validationResult else { return "circle.dotted" }
+        switch validationResult {
+        case .valid: return "checkmark.circle.fill"
+        case .invalid: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    static func rowSummaryValue(
+        config: MCPServerConfig,
+        isValidating: Bool,
+        isSigningIn: Bool,
+        validationResult: MCPValidationResult?
+    ) -> String {
+        let transport = config.transportKind == .stdio ? "stdio" : "HTTP+SSE"
+        let status = statusDescription(
+            isEnabled: config.isEnabled,
+            isValidating: isValidating,
+            isSigningIn: isSigningIn,
+            validationResult: validationResult
+        )
+        var parts = [status, transport]
+        if !config.bundleIds.isEmpty {
+            let count = config.bundleIds.count
+            parts.append("\(count) linked \(count == 1 ? "app" : "apps")")
+        }
+        if !config.endpointDisplay.isEmpty {
+            parts.append(config.endpointDisplay)
+        }
+        return parts.joined(separator: " · ")
     }
 }

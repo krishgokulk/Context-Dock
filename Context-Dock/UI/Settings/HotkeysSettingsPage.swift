@@ -30,26 +30,34 @@ struct HotkeysSettingsPage: View {
             VStack(spacing: 16) {
                 TextField("Find a shortcut by action or keys", text: $query)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Filter shortcuts")
+                    .accessibilityHint("Search shortcuts by action name or modifier key")
                 if !conflicts.isEmpty {
                     Label("Configured shortcut conflicts: " + conflicts.joined(separator: "; "), systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if matches("Launch Shortcut Double-press Command Option ⌘⌘ ⌥⌥ \(settings.globalContextHotkeyDisplayString)") {
                     CardSection(title: "Launch Shortcut", systemImage: "bolt.fill") {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 12) {
                                 Text("⌘⌘")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.subheadline.bold())
                                     .foregroundStyle(.teal)
-                                    .frame(width: 38, height: 30)
+                                    .frame(minWidth: 38, minHeight: 30)
                                     .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Double-press Command (⌘⌘)")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.body.weight(.semibold))
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("Primary launch trigger. Summons Context-Dock at your chosen presentation (Centre of Display or Bottom Dock, configured in Appearance).")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
+                                .accessibilityElement(children: .combine)
                                 Spacer()
                                 Toggle("Double-press Command", isOn: Binding(
                                     get: { settings.useDoubleCommandGlobalContext },
@@ -63,12 +71,15 @@ struct HotkeysSettingsPage: View {
                             .padding(.top, 8)
 
                             HStack(spacing: 12) {
-                                Color.clear.frame(width: 38, height: 1)
+                                Color.clear
+                                    .frame(width: 38, height: 1)
+                                    .accessibilityHidden(true)
                                 Text("or record a custom launch key")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 HotkeyRecorderControl(
+                                    actionTitle: "Custom Launch",
                                     displayString: settings.globalContextHotkeyDisplayString,
                                     onClear: {
                                         settings.globalContextHotkeyKeyCode = 0
@@ -87,17 +98,21 @@ struct HotkeysSettingsPage: View {
 
                             HStack(spacing: 12) {
                                 Text("⌥⌥")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.subheadline.bold())
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 38, height: 30)
+                                    .frame(minWidth: 38, minHeight: 30)
                                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Alternative: Double-press Option (⌥⌥)")
-                                        .font(.system(size: 13, weight: .medium))
+                                        .font(.body.weight(.medium))
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("Optional secondary trigger to directly pop the centre screen spotlight search.")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
+                                .accessibilityElement(children: .combine)
                                 Spacer()
                                 Toggle("Double-press Option", isOn: Binding(
                                     get: { settings.useDoubleOptionLaunch },
@@ -282,18 +297,26 @@ struct HotkeysSettingsPage: View {
             : URL(fileURLWithPath: path).lastPathComponent
         return HStack(spacing: 12) {
             Image(systemName: "folder.fill")
-                .font(.system(size: 16)).foregroundStyle(.blue)
+                .font(.body)
+                .foregroundStyle(.blue)
                 .frame(width: 26)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Save captured screenshots to")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.body.weight(.medium))
                 Text(displayName)
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
             Spacer()
             if !path.isEmpty {
                 Button("Reset") { settings.captureSaveFolderPath = "" }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Reset capture save folder to Pictures")
             }
             Button("Choose…") {
                 let panel = NSOpenPanel()
@@ -307,6 +330,7 @@ struct HotkeysSettingsPage: View {
                 }
             }
             .controlSize(.small)
+            .accessibilityLabel("Choose capture save folder")
         }
         .padding(.vertical, 6).padding(.horizontal, 4)
     }
@@ -343,10 +367,10 @@ private struct DockNavigationDiagram: View {
 
             VStack(spacing: 2) {
                 Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.footnote.bold())
                     .foregroundStyle(.blue)
                 Text("← / →")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
 
@@ -358,15 +382,17 @@ private struct DockNavigationDiagram: View {
                 modeChip("music.note", "Media Dock", "Now playing controls", .pink)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(HotkeyAccessibility.navigationDiagramLabel)
     }
 
     private var arrowBetween: some View {
         VStack(spacing: 1) {
             Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 11, weight: .bold))
+                .font(.caption.bold())
                 .foregroundStyle(.blue)
             Text("↑ / ↓")
-                .font(.system(size: 8, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
         }
     }
@@ -376,22 +402,23 @@ private struct DockNavigationDiagram: View {
     {
         HStack(spacing: 9) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 24, height: 24)
                 .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                 Text(subtitle)
-                    .font(.system(size: 10))
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(width: 240, alignment: .leading)
+        .frame(minWidth: 220, maxWidth: 260, alignment: .leading)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(tint.opacity(0.2)))
     }
@@ -406,23 +433,36 @@ private struct ClipboardHotkeyRecorderRow: View {
     let displayString: String
     let onClear: (() -> Void)?
     let apply: (UInt32, UInt32) -> Void
+    @ScaledMetric(relativeTo: .body) private var iconBoxSize: CGFloat = 32
 
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(iconColor)
-                .frame(width: 32, height: 32)
+                .frame(width: iconBoxSize, height: iconBoxSize)
                 .background(iconColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
 
             Spacer()
 
-            HotkeyRecorderControl(displayString: displayString, onClear: onClear, apply: apply)
+            HotkeyRecorderControl(
+                actionTitle: title,
+                displayString: displayString,
+                onClear: onClear,
+                apply: apply
+            )
         }
     }
 }
@@ -430,6 +470,7 @@ private struct ClipboardHotkeyRecorderRow: View {
 /// The recorder itself — the key chip, "Press keys…" while listening, and the clear button.
 /// One copy, used by every recorder row and by the ⌘⌘ row's optional key.
 private struct HotkeyRecorderControl: View {
+    let actionTitle: String
     let displayString: String
     let onClear: (() -> Void)?
     let apply: (UInt32, UInt32) -> Void
@@ -441,35 +482,57 @@ private struct HotkeyRecorderControl: View {
         HStack(spacing: 8) {
             if isRecording {
                 Text("Press keys…")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.red)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                Button("Cancel") { stopRecording() }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    .accessibilityLabel(HotkeyAccessibility.recorderLabel(actionTitle: actionTitle))
+                    .accessibilityValue(HotkeyAccessibility.recorderValue(displayString: displayString, isRecording: true))
+                    .accessibilityHint(HotkeyAccessibility.recorderHint(isRecording: true))
+                Button("Cancel") { stopRecording() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(HotkeyAccessibility.cancelButtonLabel(actionTitle: actionTitle))
             } else {
                 Button { startRecording() } label: {
                     Text(displayString)
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .font(.system(.footnote, design: .monospaced).weight(.semibold))
                         .foregroundStyle(displayString == "Not Set" ? .tertiary : .primary)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(HotkeyAccessibility.recorderLabel(actionTitle: actionTitle))
+                .accessibilityValue(HotkeyAccessibility.recorderValue(displayString: displayString, isRecording: false))
+                .accessibilityHint(HotkeyAccessibility.recorderHint(isRecording: false))
+                .accessibilityInputLabels(["\(actionTitle) shortcut", actionTitle])
 
                 if let clear = onClear, displayString != "Not Set" {
                     Button { clear() } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary).font(.system(size: 14))
-                    }.buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.plain)
+                    .help(HotkeyAccessibility.clearButtonLabel(actionTitle: actionTitle))
+                    .accessibilityLabel(HotkeyAccessibility.clearButtonLabel(actionTitle: actionTitle))
                 }
             }
         }
+        .onDisappear { stopRecording() }
     }
 
     private func startRecording() {
         isRecording = true
+        AccessibilityNotification.Announcement(
+            "Recording \(actionTitle) shortcut. Press a modifier key combination, or press Escape to cancel."
+        ).post()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == UInt16(kVK_Escape) {
+                self.stopRecording()
+                return nil
+            }
             var carbon: UInt32 = 0
             if event.modifierFlags.contains(.command) { carbon |= UInt32(cmdKey) }
             if event.modifierFlags.contains(.option) { carbon |= UInt32(optionKey) }
@@ -503,6 +566,62 @@ enum HotkeyModifierRule {
     }
 }
 
+enum HotkeyAccessibility {
+    static let navigationDiagramLabel =
+        "Dock navigation map: Left and Right arrows switch between General Chat and the Dock. Up and Down arrows cycle between Global Context, Context Dock, and Media Dock."
+
+    static func spokenKeys(_ display: String) -> String {
+        let trimmed = display.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "Not Set" {
+            return "Not set"
+        }
+        if trimmed == "⌘⌘" {
+            return "Double-press Command"
+        }
+        if trimmed == "⌥⌥" {
+            return "Double-press Option"
+        }
+        let expanded = trimmed
+            .replacingOccurrences(of: "⌘", with: "Command ")
+            .replacingOccurrences(of: "⌥", with: "Option ")
+            .replacingOccurrences(of: "⌃", with: "Control ")
+            .replacingOccurrences(of: "⇧", with: "Shift ")
+            .replacingOccurrences(of: "↩", with: "Return ")
+            .replacingOccurrences(of: "⎋", with: "Escape ")
+            .replacingOccurrences(of: "␣", with: "Space ")
+            .replacingOccurrences(of: "⌫", with: "Delete ")
+            .replacingOccurrences(of: "↑", with: "Up Arrow ")
+            .replacingOccurrences(of: "↓", with: "Down Arrow ")
+            .replacingOccurrences(of: "←", with: "Left Arrow ")
+            .replacingOccurrences(of: "→", with: "Right Arrow ")
+        return expanded
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
+
+    static func recorderLabel(actionTitle: String) -> String {
+        "\(actionTitle) shortcut"
+    }
+
+    static func recorderValue(displayString: String, isRecording: Bool) -> String {
+        isRecording ? "Recording, press shortcut keys" : spokenKeys(displayString)
+    }
+
+    static func recorderHint(isRecording: Bool) -> String {
+        isRecording
+            ? "Press a modifier key combination, or press Escape to cancel."
+            : "Activate to record a new keyboard shortcut."
+    }
+
+    static func clearButtonLabel(actionTitle: String) -> String {
+        "Clear \(actionTitle) shortcut"
+    }
+
+    static func cancelButtonLabel(actionTitle: String) -> String {
+        "Cancel recording \(actionTitle) shortcut"
+    }
+}
+
 private struct HotkeysInfoRow: View {
     let keys: String
     let action: String
@@ -510,16 +629,19 @@ private struct HotkeysInfoRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(keys)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .frame(width: 58)
-                .frame(minHeight: 28)
+                .font(.system(.footnote, design: .rounded).weight(.semibold))
+                .padding(.horizontal, 6)
+                .frame(minWidth: 58, minHeight: 28)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
             Text(action)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
         .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(action), \(HotkeyAccessibility.spokenKeys(keys))")
     }
 }
 
