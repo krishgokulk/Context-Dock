@@ -69,7 +69,13 @@ enum ApprovalCardAccessibility {
     }
 
     static func denyButtonLabel(for request: ApprovalRequest) -> String {
-        request.wasRestored ? "Cancel: \(request.title)" : "Deny: \(request.title)"
+        "Deny: \(request.title)"
+    }
+
+    /// Spoken when a card appears: the card arrives without moving focus, so VoiceOver
+    /// users would otherwise not know a turn is blocked on them.
+    static func announcement(for request: ApprovalRequest) -> String {
+        "Approval required: \(request.title). \(request.risk.label) risk."
     }
 
     static func alwaysAllowButtonLabel(for request: ApprovalRequest) -> String {
@@ -106,6 +112,7 @@ enum ApprovalCardAccessibility {
         return parts.joined(separator: ". ")
     }
 
+    @MainActor
     static func messagesSummaryLabel(pending: AICapabilityApprovalCenter.PendingApproval) -> String {
         let rawRecipient = pending.plan.input["recipient"] ?? ""
         let resolvedName: String
@@ -194,6 +201,21 @@ struct ApprovalCard: View {
     }
 
     var body: some View {
+        Group {
+            cardBody
+        }
+        .onAppear { announce() }
+        .onChange(of: request.id) { _, _ in announce() }
+    }
+
+    private func announce() {
+        AccessibilityNotification.Announcement(
+            ApprovalCardAccessibility.announcement(for: request)
+        ).post()
+    }
+
+    @ViewBuilder
+    private var cardBody: some View {
         if let pending = messagesPending {
             MessagesSendApprovalCard(pending: pending)
                 .accessibilityElement(children: .contain)
@@ -217,12 +239,14 @@ struct ApprovalCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: symbol)
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(request.risk.tint)
                         .accessibilityHidden(true)
+                    // Text styles rather than point sizes so the card follows the system
+                    // text size; on macOS these resolve to the sizes the card always used.
                     Text(request.title)
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(2)
                     Spacer(minLength: 6)
                     HStack(spacing: 3) {
                         if request.risk != .low {
@@ -239,7 +263,7 @@ struct ApprovalCard: View {
 
                 if let subtitle = request.subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -252,7 +276,7 @@ struct ApprovalCard: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                         Text("\u{201C}\(claim)\u{201D}")
-                            .font(.caption.italic())
+                            .font(.subheadline.italic())
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -273,7 +297,7 @@ struct ApprovalCard: View {
                 // body, the message text — is the whole question the card is asking.
                 ScrollView(.vertical) {
                     Text(body)
-                        .font(.caption.monospaced())
+                        .font(.subheadline.monospaced())
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -289,19 +313,17 @@ struct ApprovalCard: View {
             }
 
             HStack(spacing: 8) {
-                Button(request.wasRestored ? "Cancel" : "Deny") { center.deny(request) }
+                Button("Deny") { center.deny(request) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .keyboardShortcut(.cancelAction)
                     .focused($focusedAction, equals: .deny)
                     .onKeyPress(.return) {
                         center.deny(request)
                         return .handled
                     }
                     .accessibilityLabel(ApprovalCardAccessibility.denyButtonLabel(for: request))
-                    .accessibilityHint("Rejects this request without running it, Escape")
+                    .accessibilityHint("Rejects this request without running it")
                     .accessibilityInputLabels([
-                        request.wasRestored ? "Cancel" : "Deny",
                         "Deny",
                         "Cancel",
                         ApprovalCardAccessibility.denyButtonLabel(for: request),

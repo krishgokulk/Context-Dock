@@ -184,7 +184,7 @@ struct RichFileCard: View {
                 .accessibilityInputLabels(["Reveal in Finder", "Show in Finder", model.revealAccessibilityLabel])
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
+            .controlSize(.mini)
             .disabled(!fileExists)
         }
         .padding(.horizontal, 9)

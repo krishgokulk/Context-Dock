@@ -125,7 +125,7 @@ struct ChatAttachmentChip: View {
             attachmentSummaryView(
                 VStack(alignment: .leading, spacing: 1) {
                     Text(displayName)
-                        .font(.footnote.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                     Text(kindLabel)
                         .font(.caption)
