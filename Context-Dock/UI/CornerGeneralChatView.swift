@@ -450,6 +450,7 @@ struct CornerGeneralChatView: View {
                 promptModel.livePanelOpen.toggle()
             } label: {
                 Image(systemName: "sidebar.right")
+                    .accessibilityLabel(promptModel.livePanelOpen ? "Hide the panel" : "Show the panel")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(promptModel.livePanelOpen ? Color.accentColor : .secondary)
                     .frame(width: 26, height: 26)
@@ -472,6 +473,7 @@ struct CornerGeneralChatView: View {
                         opening: .general, title: "General Chat", seed: model.messages)
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .accessibilityLabel("Open in full window")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 26, height: 26)
@@ -487,6 +489,7 @@ struct CornerGeneralChatView: View {
                 model.clearActiveThread()
             } label: {
                 Image(systemName: "trash")
+                    .accessibilityLabel("Clear conversation")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
@@ -501,6 +504,7 @@ struct CornerGeneralChatView: View {
                 model.minimizeConversation()
             } label: {
                 Image(systemName: "chevron.down")
+                    .accessibilityLabel("Minimize conversation")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
@@ -516,6 +520,7 @@ struct CornerGeneralChatView: View {
             } label: {
                 let pinned = CornerDockController.shared.chatPresentation.isGeneralPinned
                 Image(systemName: pinned ? "pin.fill" : "pin")
+                    .accessibilityLabel(pinned ? "Unpin conversation" : "Keep conversation open")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(pinned ? Color.accentColor : .secondary)
                     .frame(width: 26, height: 26)
