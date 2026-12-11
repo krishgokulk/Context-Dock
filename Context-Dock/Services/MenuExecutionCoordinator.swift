@@ -138,6 +138,16 @@ final class MenuExecutionCoordinator {
                         quitting ? "Quit \(name)" : "Couldn't quit \(name)",
                         icon: "xmark.circle.fill", success: quitting,
                         subject: name, bundleID: sourceApp.bundleIdentifier)
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: "Quit \(name)",
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "menu(\(name): \(request.path.joined(separator: " ▸ ")))",
+                                output: quitting ? "Quit \(name)" : "Couldn't quit \(name)",
+                                success: quitting
+                            )
+                        ])
                     callbacks.scheduleTerminationRefresh(sourceApp)
                     callbacks.refreshRunningApps()
                     callbacks.clearLiveDockMenuState()
@@ -153,6 +163,16 @@ final class MenuExecutionCoordinator {
                 if case let .handled(success, message, icon, tint) = directResult {
                     await MainActor.run {
                         DockActionFeedback.showResult(message, icon: icon, success: success)
+                        TaskRunStore.current.recordStandaloneRun(
+                            request: "Finder ▸ \(request.path.joined(separator: " ▸ "))",
+                            provider: "deterministic",
+                            receipts: [
+                                DoraXActionReceipt(
+                                    command: "menu(Finder: \(request.path.joined(separator: " ▸ ")))",
+                                    output: message,
+                                    success: success
+                                )
+                            ])
                         MenuWarmCacheService.shared.frontmostAppDidChange(sourceApp)
                         callbacks.refreshRunningApps()
                         callbacks.refocusDockInput()
@@ -214,6 +234,20 @@ final class MenuExecutionCoordinator {
                     in: pid
                 )
             {
+                let appDisplayName = sourceApp.localizedName ?? request.path.first ?? "Passwords"
+                let menuPathLabel = executablePath.joined(separator: " ▸ ")
+                await MainActor.run {
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: "\(appDisplayName) ▸ \(menuPathLabel)",
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "menu(\(appDisplayName): \(menuPathLabel))",
+                                output: "Executed menu action",
+                                success: true
+                            )
+                        ])
+                }
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 await MainActor.run {
                     callbacks.refreshRunningApps()
@@ -282,6 +316,21 @@ final class MenuExecutionCoordinator {
 
             if !actionSent {
                 AXActionResolver.shared.execute(menuPath: executablePath, in: sourceApp)
+            }
+
+            let appDisplayName = sourceApp.localizedName ?? request.path.first ?? "App"
+            let menuPathLabel = executablePath.joined(separator: " ▸ ")
+            await MainActor.run {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: "\(appDisplayName) ▸ \(menuPathLabel)",
+                    provider: "deterministic",
+                    receipts: [
+                        DoraXActionReceipt(
+                            command: "menu(\(appDisplayName): \(menuPathLabel))",
+                            output: actionSent ? "Executed menu action" : "Dispatched via AX fallback",
+                            success: true
+                        )
+                    ])
             }
 
             try? await Task.sleep(nanoseconds: 250_000_000)

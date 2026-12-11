@@ -1167,7 +1167,7 @@ extension AppChatPromptModel {
             let currentQuery = query
             query = ""
             updateGlobalTyping(for: "")
-            Task { @MainActor in
+            Task {
                 let result = await DoraxPackV3Runtime.shared.runCommand(
                     bound.command,
                     in: bound.pack,
@@ -1175,6 +1175,19 @@ extension AppChatPromptModel {
                     forceRefresh: true)
                 switch result {
                 case .success(let out):
+                    let toastSummary = out.toast
+                        ?? out.notch?.title
+                        ?? "Done — \(bound.command.title)"
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: bound.command.title,
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "pack(\(bound.pack.id)/\(bound.command.id))",
+                                output: toastSummary,
+                                success: true
+                            )
+                        ])
                     if out.toast == nil && out.notch == nil {
                         DynamicNotchState.shared.publishTransientToast(
                             packID: bound.pack.id,
@@ -1186,6 +1199,18 @@ extension AppChatPromptModel {
                             durationSeconds: 3.0)
                     }
                 case .failure(let err):
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: bound.command.title,
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "pack(\(bound.pack.id)/\(bound.command.id))",
+                                output: err.message,
+                                success: false
+                            )
+                        ],
+                        status: .failed,
+                        failure: err.message)
                     DynamicNotchState.shared.publishTransientToast(
                         packID: bound.pack.id,
                         packName: bound.pack.name,
@@ -2591,9 +2616,21 @@ extension AppChatPromptModel {
             selectionReader.refreshLightweight(from: app)
         }
         let context = selectionReader.current
-        Task { @MainActor [weak self] in
+        Task { [weak self] in
             let result = await AppAdapterManager.shared.execute(
                 action, context: context, targetBundleId: bundleID)
+            if action.type != .aiPrompt {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: action.name,
+                    provider: "deterministic",
+                    receipts: [
+                        DoraXActionReceipt(
+                            command: "adapter_action(\(action.id))",
+                            output: result.1,
+                            success: result.0
+                        )
+                    ])
+            }
             // An AI-prompt action is a question: its resolved prompt is asked here, through
             // the Corner's own ask path, and answered in the Corner chat (task 6). The Dock
             // pre-fills its field with it instead; asked here, the answer is where the user is.

@@ -15,6 +15,18 @@ struct AdvancedSettingsPage: View {
 
                 CardSection(title: "Maintenance", systemImage: "wrench.and.screwdriver") {
                     VStack(spacing: 0) {
+                        SettingsPageRow(icon: "checklist.checked", iconColor: .teal, title: "Receipts & History",
+                                        subtitle: "Inspect what DoraX did today, action receipts, verification state, and failures.") {
+                            Button("Open") {
+                                NotificationCenter.default.post(
+                                    name: .openSettingsPage,
+                                    object: nil,
+                                    userInfo: ["page": SettingsPage.receiptsHistory.rawValue]
+                                )
+                            }
+                            .accessibilityLabel("Open Receipts and History")
+                        }
+                        Divider()
                         SettingsPageRow(icon: "internaldrive", iconColor: .blue, title: "Storage & Backups",
                                         subtitle: "Export settings, manage local memory, and clear individual caches.") {
                             Button("Open") { SettingsSearch.open(.dataStorage) }

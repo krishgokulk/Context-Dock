@@ -280,6 +280,23 @@ enum AppScopedChatService {
                 skillOverride: instructions)
         }
 
+        if TaskRunStore.activeRunID == nil,
+           (!AppDelegate.isHostingTests || TaskRunStore.testStoreOverride != nil)
+        {
+            return try await TaskRunStore.current.track(
+                request: query,
+                provider: "deterministic",
+                resumedFrom: nil,
+                maxToolCalls: max(4, alternatives.count + 2)
+            ) {
+                try await execute(
+                    route: route, query: query, history: history, scope: scope,
+                    appName: appName, attachments: attachments,
+                    extraAppNames: extraAppNames, finderSelection: finderSelection,
+                    alternatives: alternatives)
+            }
+        }
+
         log.notice("route: \(route.kind.rawValue, privacy: .public) \(route.title, privacy: .public)")
         // The console belongs to the conversation, not to the app the route came from.
         // Logging under the route's app sent the receipt to a thread the user was not
@@ -300,13 +317,16 @@ enum AppScopedChatService {
                 ChatConsoleLog.shared.append(
                     .note, title: "blocked · \(route.title)", output: explanation,
                     success: false, scope: scope)
+                let blockedReceipt = DoraXActionReceipt(
+                    command: "authority(\(route.appName), \(mechanism.rawValue))",
+                    output: explanation,
+                    success: false)
+                TaskRunStore.current.recordReceipt(blockedReceipt)
+                TaskRunStore.current.markFailed(explanation)
                 return Answer(
                     text: explanation,
                     toolChips: ["\(route.kind.rawValue) · blocked"],
-                    evidenceReceipts: [DoraXActionReceipt(
-                        command: "authority(\(route.appName), \(mechanism.rawValue))",
-                        output: explanation,
-                        success: false)])
+                    evidenceReceipts: [blockedReceipt])
             }
         }
 
@@ -334,6 +354,10 @@ enum AppScopedChatService {
                 after: route, output: result.output, wasCancelled: result.wasCancelled,
                 in: alternatives)
         {
+            TaskRunStore.current.recordReceipt(DoraXActionReceipt(
+                command: Self.routeReceiptCommand(for: route),
+                output: result.output.isEmpty ? "Primary route failed; falling back." : result.output,
+                success: false))
             log.notice("route fell through: \(route.kind.rawValue, privacy: .public) → \(next.kind.rawValue, privacy: .public)")
             return try await execute(
                 route: next, query: query, history: history, scope: scope,
@@ -463,7 +487,7 @@ enum AppScopedChatService {
                 ?? result.output
         }
         var receipts = [DoraXActionReceipt(
-            command: "route(\(route.kind.rawValue), \(route.title))",
+            command: Self.routeReceiptCommand(for: route),
             output: result.output.isEmpty
                 ? (result.success ? "Executor confirmed success." : "Executor returned no output.")
                 : result.output,
@@ -484,6 +508,14 @@ enum AppScopedChatService {
                 output: verification,
                 success: true))
         }
+        for receipt in receipts {
+            TaskRunStore.current.recordReceipt(receipt)
+        }
+        if !result.success {
+            TaskRunStore.current.markFailed(result.output.isEmpty ? "`\(route.title)` didn't run." : result.output)
+        } else if status == .contradicted {
+            TaskRunStore.current.markFailed(verificationEvidence ?? "Verification contradicted the action outcome.")
+        }
         return Answer(
             text: phrased,
             toolChips: route.isReadOnly || status == .notApplicable
@@ -491,6 +523,13 @@ enum AppScopedChatService {
                 : ["\(route.kind.rawValue) · \(route.title)", status.chipLabel],
             consoleOutput: result.output.isEmpty ? nil : result.output,
             evidenceReceipts: receipts)
+    }
+
+    private static func routeReceiptCommand(for route: ChatRoute) -> String {
+        if route.isReadOnly, PrivateContextPolicy.isPrivateApp(bundleId: route.bundleId) {
+            return "route(\(route.kind.rawValue), \(route.title), \(route.bundleId))"
+        }
+        return "route(\(route.kind.rawValue), \(route.title))"
     }
 
     /// Adds a plural form of every word alongside the original, so a query written in the
@@ -1545,31 +1584,45 @@ enum AppScopedChatService {
         // The chat and what its user typed are bound for the turn, so the Claude Code CLI knows
         // whether it may hold its own network and shell (E1c), and the outbound gate knows which
         // addresses the user typed rather than the follow-up prompts DoraX composes.
-        var (answer, withheld, carried) = try await PrivateContextPolicy.trackTurn {
+        let ((answer, trackedRunIDs), withheld, carried) = try await PrivateContextPolicy.trackTurn {
             try await TurnRecorder.run(provider: AppSettings.shared.selectedAIProvider.rawValue) {
                 try await ClaudeCodeChat.$scope.withValue(scope) {
                     try await TurnEffect.$current.withValue(TurnEffect.decide(query)) {
                         try await TurnUserText.bind(history: history, query: query) {
-                            try await sendUntraced(
-                                scope: scope, appName: appName, query: query, history: history,
-                                attachments: attachments, extraAppNames: extraAppNames,
-                                finderSelection: finderSelection, skillOverride: skillOverride,
-                                onStream: onStream, onStatus: onStatus)
+                            try await TaskRunStore.observeTrackedRuns {
+                                try await sendUntraced(
+                                    scope: scope, appName: appName, query: query, history: history,
+                                    attachments: attachments, extraAppNames: extraAppNames,
+                                    finderSelection: finderSelection, skillOverride: skillOverride,
+                                    onStream: onStream, onStatus: onStatus)
+                            }
                         }
                     }
                 }
             }
         }
+        var mutableAnswer = answer
+        if !mutableAnswer.evidenceReceipts.isEmpty {
+            if trackedRunIDs.isEmpty {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: query,
+                    provider: "deterministic",
+                    receipts: mutableAnswer.evidenceReceipts)
+            } else if let primaryRunID = trackedRunIDs.first {
+                TaskRunStore.current.mergeReceipts(
+                    mutableAnswer.evidenceReceipts, onto: primaryRunID)
+            }
+        }
         // Private context was left out of this turn: say so under the answer, once.
-        if withheld, !answer.text.contains(PrivateContextPolicy.withheldNote) {
-            answer.text += "\n\n" + PrivateContextPolicy.withheldNote
+        if withheld, !mutableAnswer.text.contains(PrivateContextPolicy.withheldNote) {
+            mutableAnswer.text += "\n\n" + PrivateContextPolicy.withheldNote
         }
         // #205: a verified read the model just solved is kept, so the next one like it skips the
         // model. Taken here, after the answer is assembled, so every provider pass is included.
         let captureOutcome = SolvedSkillCapture.captureIfEligible(
-            query: query, scope: scope, answer: answer,
+            query: query, scope: scope, answer: mutableAnswer,
             toolCalls: SolvedSkillToolCallCollector.shared.take(scope: scope))
-        var tagged = answer
+        var tagged = mutableAnswer
         tagged.usedPrivateContext = carried
         tagged.savedSkill = captureOutcome.savedSkill
         tagged.pendingWriteSkillOffer = captureOutcome.pendingWriteSkillOffer
@@ -1707,13 +1760,23 @@ enum AppScopedChatService {
         // are answered from local data before the provider runs. Without this the query
         // reaches the AI provider which hallucinates about data it cannot see.
         if scope.isGeneralChat,
-           ReadOnlyDataRouter.domain(for: query)?.isOSPrimitive == true,
+           let domain = ReadOnlyDataRouter.domain(for: query),
+           domain.isOSPrimitive,
            let readAnswer = await DockEngine.shared.core.readOnlyCapabilityAnswer(query: query)
         {
             log.notice("stage: read-only OS primitive")
             TurnRecorder.current?.noteRouteSource(.rule)
             onStatus?("Reading local data…")
-            return Answer(text: readAnswer, toolChips: [])
+            return Answer(
+                text: readAnswer,
+                toolChips: [],
+                evidenceReceipts: [
+                    DoraXActionReceipt(
+                        command: "read_local_data(\(domain.rawValue))",
+                        output: readAnswer,
+                        success: true
+                    )
+                ])
         }
         // Open tabs, browser history, and bookmarks stay local when asked without
         // attachments or selection — avoids spending CLI provider quota (and avoids
@@ -2705,6 +2768,11 @@ enum AppScopedChatService {
                         .tool, title: call.id,
                         output: recovered.output.isEmpty ? "(no output)" : recovered.output,
                         success: recovered.succeeded, scope: scope)
+                    executed.append(
+                        AIProviderService.ExecutedCommand(
+                            command: "run_capability(\(call.id))",
+                            output: recovered.output,
+                            success: recovered.succeeded))
                 }
                 text = recovered.text
             }
@@ -2812,6 +2880,11 @@ enum AppScopedChatService {
                 text = result.success
                     ? "Done — \(route.title)."
                     : "`\(route.title)` didn't run — \(result.output)"
+                executed.append(
+                    AIProviderService.ExecutedCommand(
+                        command: Self.routeReceiptCommand(for: route),
+                        output: result.output,
+                        success: result.success))
                 // One route carries the request. Trying the next app after a route already
                 // ran would perform the same intent twice in two apps.
                 break
@@ -2900,6 +2973,11 @@ enum AppScopedChatService {
         {
             text += ComputerUseFallback.note(for: pressed)
             computerUseChips = [pressed.displayCommand]
+            executed.append(
+                AIProviderService.ExecutedCommand(
+                    command: pressed.displayCommand,
+                    output: pressed.output,
+                    success: pressed.success))
         }
 
         let producedRows = ChatResultRowCollector.shared.take(scope: scope)

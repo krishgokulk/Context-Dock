@@ -1425,7 +1425,7 @@ class AIProviderService: ObservableObject {
             self.output = output
             self.success = success
             self.isVerification = isVerification
-            TaskRunStore.shared.record(self)
+            TaskRunStore.current.record(self)
         }
     }
 
@@ -1468,7 +1468,7 @@ class AIProviderService: ObservableObject {
 
         try AISubscriptionGuard.check(provider)
 
-        let resume = TaskRunStore.shared.resolve(message)
+        let resume = TaskRunStore.current.resolve(message)
         let effectiveMessage = resume.message
         let turnEffect = TurnEffect.decide(TurnUserText.current?.last ?? effectiveMessage)
         let effectiveRefusesChanges = refusesChanges || (TurnToolBudget.current?.surfaceReadsOnly ?? false)
@@ -1480,7 +1480,7 @@ class AIProviderService: ObservableObject {
         onStatus?("Looking through the available app adapters and tools…")
         let guardedCommandExecutor: (String, String, Bool) async -> (Bool, String, Int32) = {
             command, purpose, approval in
-            if let cached = TaskRunStore.shared.cachedSuccessfulCommand(command, from: resume.source) {
+            if let cached = TaskRunStore.current.cachedSuccessfulCommand(command, from: resume.source) {
                 return (true, "Resumed from durable receipt: \(cached.output)", 0)
             }
             return await commandExecutor(command, purpose, approval)
@@ -1504,7 +1504,7 @@ class AIProviderService: ObservableObject {
             observedStream = onStream
         }
 
-        return try await TaskRunStore.shared.track(
+        return try await TaskRunStore.current.track(
             request: resume.source?.request ?? message,
             provider: String(describing: provider),
             resumedFrom: resume.source?.id,

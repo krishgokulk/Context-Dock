@@ -11,7 +11,25 @@ enum TurnDeadlineOutcome<T: Sendable>: Sendable {
 /// this records machine work and is intentionally independent from any chat surface.
 @MainActor
 final class TaskRunStore {
-    static let shared = TaskRunStore()
+    nonisolated static let defaultDirectory = ContextDockStore.root
+        .appendingPathComponent("task-runs", isDirectory: true)
+    static let shared = TaskRunStore(directory: defaultDirectory, isDefaultShared: true)
+    @TaskLocal static var testStoreOverride: TaskRunStore?
+    static var current: TaskRunStore { testStoreOverride ?? shared }
+
+    private final class RunObservationBox: Sendable {
+        private let runIDs = Mutex<[UUID]>([])
+
+        func note(_ id: UUID) {
+            runIDs.withLock { $0.append(id) }
+        }
+
+        var recorded: [UUID] {
+            runIDs.withLock { $0 }
+        }
+    }
+
+    @TaskLocal private static var activeObservation: RunObservationBox?
 
     private static let deadlineLog = Logger(
         subsystem: "com.krishgokul.ContextDock", category: "TaskRunStore")
@@ -182,19 +200,27 @@ final class TaskRunStore {
         }
     }
 
+    private struct DiskStamp: Equatable, Sendable {
+        let modDate: Date?
+        let size: Int
+    }
+
     @TaskLocal static var activeRunID: UUID?
 
-    private let directory = ContextDockStore.root
-        .appendingPathComponent("task-runs", isDirectory: true)
+    let directory: URL
+    private let isDefaultShared: Bool
     private var runs: [UUID: Run] = [:]
+    private var loadedFileStamps: [String: DiskStamp] = [:]
     private var clocks: [UUID: RunClock] = [:]
     private var turnToRunID: [UUID: UUID] = [:]
     var clockNow: () -> ContinuousClock.Instant = { .now }
 
-    private init() {
+    init(directory: URL, isDefaultShared: Bool = false) {
+        self.directory = directory
+        self.isDefaultShared = isDefaultShared
         try? FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
-        loadRuns()
+        loadRuns(incremental: false)
         // A process cannot still own a run loaded from disk. Preserve it for resume instead
         // of pretending it completed or silently discarding it.
         for id in runs.keys where runs[id]?.status == .running {
@@ -202,6 +228,62 @@ final class TaskRunStore {
             runs[id]?.updatedAt = Date()
             persist(id)
         }
+    }
+
+    /// Runs `operation` and returns every `Run.id` tracked or recorded inside it, so an
+    /// outer turn dispatcher can record standalone deterministic receipts only when no
+    /// inner provider tool loop already created a `Run`.
+    static func observeTrackedRuns<T>(
+        _ operation: () async throws -> T
+    ) async rethrows -> (result: T, trackedRunIDs: [UUID]) {
+        let box = RunObservationBox()
+        let result = try await $activeObservation.withValue(box) {
+            try await operation()
+        }
+        return (result, box.recorded)
+    }
+
+    /// All persisted and in-memory runs, newest first.
+    func allRuns(reloadingFromDisk: Bool = false) -> [Run] {
+        if reloadingFromDisk {
+            loadRuns(incremental: true)
+        }
+        return sortedRuns()
+    }
+
+    /// Non-blocking incremental reload from disk: enumerates and decodes changed JSON files
+    /// off the main actor before merging into `runs`.
+    func allRunsAsync(reloadingFromDisk: Bool = true) async -> [Run] {
+        if reloadingFromDisk {
+            let known = loadedFileStamps
+            let dir = directory
+            let delta = await Self.scanDiskDelta(directory: dir, known: known)
+            for deleted in delta.deletedFileNames {
+                loadedFileStamps.removeValue(forKey: deleted)
+                let stem = (deleted as NSString).deletingPathExtension
+                if let id = UUID(uuidString: stem), clocks[id] == nil {
+                    runs.removeValue(forKey: id)
+                }
+            }
+            for item in delta.loaded {
+                if clocks[item.run.id] == nil {
+                    runs[item.run.id] = item.run
+                }
+                loadedFileStamps[item.fileName] = item.stamp
+            }
+        }
+        return sortedRuns()
+    }
+
+    private func sortedRuns() -> [Run] {
+        runs.values.sorted {
+            if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+            return $0.id.uuidString > $1.id.uuidString
+        }
+    }
+
+    func run(id: UUID) -> Run? {
+        runs[id]
     }
 
     func resolve(_ message: String) -> ResumeRequest {
@@ -376,7 +458,8 @@ final class TaskRunStore {
         operation: @escaping @Sendable () async throws -> T
     ) async throws -> TurnDeadlineOutcome<T> {
         let targetRunID = runID ?? Self.activeRunID
-        let initialState = TaskRunStore.shared.remainingWallClock(runID: targetRunID, token: token)
+        let store = TaskRunStore.current
+        let initialState = store.remainingWallClock(runID: targetRunID, token: token)
         guard let initialState else {
             return .finished(try await operation())
         }
@@ -412,7 +495,7 @@ final class TaskRunStore {
                 }
                 let watcherTask = Task {
                     while !Task.isCancelled {
-                        let state = await TaskRunStore.shared.remainingWallClock(
+                        let state = store.remainingWallClock(
                             runID: targetRunID, token: token)
                         guard let (remaining, isPaused) = state else {
                             return
@@ -457,17 +540,122 @@ final class TaskRunStore {
     }
 
     func record(_ command: AIProviderService.ExecutedCommand) {
-        guard let id = Self.activeRunID, var run = runs[id] else { return }
-        run.receipts.append(Receipt(
+        recordReceipt(Receipt(
             command: command.command,
             output: command.output,
             success: command.success,
             isVerification: command.isVerification,
             recordedAt: Date()
         ))
-        run.updatedAt = Date()
-        runs[id] = run
-        persist(id)
+    }
+
+    @discardableResult
+    func recordReceipt(
+        _ receipt: Receipt,
+        runID: UUID? = nil,
+        token: AgentTurnToken? = nil
+    ) -> Bool {
+        guard let id = resolveRunID(runID: runID, token: token), var run = runs[id] else {
+            return false
+        }
+        if !run.receipts.contains(where: { Self.sameReceiptContent($0, receipt) }) {
+            run.receipts.append(receipt)
+            run.updatedAt = Date.now
+            runs[id] = run
+            persist(id)
+        }
+        return true
+    }
+
+    /// Records receipts produced by a deterministic route or fast-path outside an active
+    /// provider tool loop. If a run is already active on this task (or `existingRunID` is
+    /// supplied), appends the receipts to that run instead of creating a duplicate entry.
+    @discardableResult
+    func recordStandaloneRun(
+        request: String,
+        provider: String,
+        receipts: [Receipt],
+        status: Status? = nil,
+        failure: String? = nil,
+        createdAt: Date = Date.now,
+        existingRunID: UUID? = nil
+    ) -> Run? {
+        guard !receipts.isEmpty else { return nil }
+        if let targetID = existingRunID ?? Self.activeRunID, runs[targetID] != nil {
+            mergeReceipts(receipts, onto: targetID)
+            if status == .failed, let failure {
+                markFailed(failure, runID: targetID)
+                if clocks[targetID] == nil, var updated = runs[targetID] {
+                    updated.status = .failed
+                    runs[targetID] = updated
+                    persist(targetID)
+                }
+            }
+            return runs[targetID]
+        }
+        if isDefaultShared && AppDelegate.isHostingTests {
+            return nil
+        }
+        let resolvedStatus = status ?? (receipts.allSatisfy(\.success) ? .completed : .failed)
+        let resolvedFailure = failure
+            ?? (resolvedStatus == .failed
+                ? receipts.first(where: { !$0.success }).map(\.observation)
+                : nil)
+        let trimmedRequest = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveRequest = trimmedRequest.isEmpty
+            ? (receipts.first?.command ?? "Direct action")
+            : trimmedRequest
+        let run = Run(
+            id: UUID(),
+            request: effectiveRequest,
+            provider: provider,
+            createdAt: createdAt,
+            updatedAt: createdAt,
+            status: resolvedStatus,
+            receipts: receipts,
+            finalResponse: nil,
+            failure: resolvedFailure,
+            resumedFrom: nil,
+            objective: effectiveRequest,
+            currentNode: nil,
+            completedNodes: receipts.filter(\.success).map(\.command),
+            budget: Budget(
+                maxToolCalls: max(1, receipts.count),
+                maxAttempts: 1,
+                maxWallClockSeconds: Budget.defaultMaxWallClockSeconds,
+                maxTokens: 0,
+                usedToolCalls: receipts.count,
+                usedTokens: 0),
+            failures: [],
+            actionCheckpoints: []
+        )
+        runs[run.id] = run
+        Self.activeObservation?.note(run.id)
+        persist(run.id)
+        return run
+    }
+
+    /// Merges any receipts not already recorded onto `runID`, supporting post-loop recovery
+    /// steps that ran after an inner `track(...)` scope closed (even if that loop already
+    /// recorded earlier tool receipts).
+    func mergeReceipts(_ receipts: [Receipt], onto runID: UUID) {
+        guard !receipts.isEmpty, var run = runs[runID] else { return }
+        var changed = false
+        for receipt in receipts where !run.receipts.contains(where: { Self.sameReceiptContent($0, receipt) }) {
+            run.receipts.append(receipt)
+            changed = true
+        }
+        guard changed else { return }
+        run.updatedAt = Date.now
+        runs[runID] = run
+        persist(runID)
+    }
+
+    private static func sameReceiptContent(_ lhs: Receipt, _ rhs: Receipt) -> Bool {
+        lhs.command == rhs.command
+            && lhs.output == rhs.output
+            && lhs.success == rhs.success
+            && lhs.isVerification == rhs.isVerification
     }
 
     func cachedSuccessfulCommand(_ command: String, from source: Run?) -> Receipt? {
@@ -568,16 +756,27 @@ final class TaskRunStore {
             failures: [], actionCheckpoints: [])
         runs[run.id] = run
         clocks[run.id] = RunClock(startedAt: clockNow(), limit: wallClockLimit)
+        Self.activeObservation?.note(run.id)
         persist(run.id)
         return run
+    }
+
+    func markFailed(_ reason: String, runID: UUID? = nil, token: AgentTurnToken? = nil) {
+        guard let id = resolveRunID(runID: runID, token: token), var run = runs[id] else { return }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        run.failure = trimmed.isEmpty ? "Action failed." : trimmed
+        run.updatedAt = Date()
+        runs[id] = run
+        persist(id)
     }
 
     private func finish(_ id: UUID, status: Status, failure: String? = nil) {
         clocks.removeValue(forKey: id)
         turnToRunID = turnToRunID.filter { $0.value != id }
         guard var run = runs[id] else { return }
-        run.status = status
-        run.failure = failure
+        let mergedFailure = failure ?? run.failure
+        run.status = (status == .completed && mergedFailure != nil) ? .failed : status
+        run.failure = mergedFailure
         run.updatedAt = Date()
         runs[id] = run
         persist(id)
@@ -601,20 +800,88 @@ final class TaskRunStore {
     }
 
     private func persist(_ id: UUID) {
+        guard !(isDefaultShared && AppDelegate.isHostingTests) else { return }
         guard let run = runs[id], let data = try? JSONEncoder.taskRun.encode(run) else { return }
-        try? data.write(to: url(for: id), options: .atomic)
+        let targetURL = url(for: id)
+        try? data.write(to: targetURL, options: .atomic)
+        let values = try? targetURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        loadedFileStamps[targetURL.lastPathComponent] = DiskStamp(
+            modDate: values?.contentModificationDate,
+            size: values?.fileSize ?? data.count
+        )
     }
 
-    private func loadRuns() {
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil)
-        else { return }
-        for url in urls where url.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: url),
-                  let run = try? JSONDecoder.taskRun.decode(Run.self, from: data)
-            else { continue }
-            runs[run.id] = run
+    private func loadRuns(incremental: Bool) {
+        let delta = Self.readDiskDeltaSync(
+            directory: directory,
+            known: incremental ? loadedFileStamps : [:]
+        )
+        if incremental {
+            for name in delta.deletedFileNames {
+                loadedFileStamps.removeValue(forKey: name)
+                let stem = (name as NSString).deletingPathExtension
+                if let id = UUID(uuidString: stem), clocks[id] == nil {
+                    runs.removeValue(forKey: id)
+                }
+            }
         }
+        for item in delta.loaded {
+            if clocks[item.run.id] != nil { continue }
+            runs[item.run.id] = item.run
+            loadedFileStamps[item.fileName] = item.stamp
+        }
+    }
+
+    private struct DiskDeltaResult: Sendable {
+        let loaded: [(fileName: String, run: Run, stamp: DiskStamp)]
+        let deletedFileNames: [String]
+    }
+
+    @concurrent
+    private static func scanDiskDelta(
+        directory: URL,
+        known: [String: DiskStamp]
+    ) async -> DiskDeltaResult {
+        readDiskDeltaSync(directory: directory, known: known)
+    }
+
+    nonisolated private static func readDiskDeltaSync(
+        directory: URL,
+        known: [String: DiskStamp]
+    ) -> DiskDeltaResult {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return DiskDeltaResult(loaded: [], deletedFileNames: [])
+        }
+        let jsonURLs = urls.filter { $0.pathExtension == "json" }
+        let presentNames = Set(jsonURLs.map(\.lastPathComponent))
+        let deleted = known.keys.filter { !presentNames.contains($0) }
+
+        var loaded: [(fileName: String, run: Run, stamp: DiskStamp)] = []
+        let decoder = JSONDecoder.taskRun
+        for fileURL in jsonURLs {
+            let name = fileURL.lastPathComponent
+            let values = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let stamp = DiskStamp(
+                modDate: values?.contentModificationDate,
+                size: values?.fileSize ?? 0
+            )
+            if let previous = known[name],
+               let prevDate = previous.modDate,
+               let curDate = stamp.modDate,
+               curDate < prevDate || (curDate == prevDate && previous.size == stamp.size && stamp.size > 0)
+            {
+                continue
+            }
+            guard let data = try? Data(contentsOf: fileURL),
+                  let run = try? decoder.decode(Run.self, from: data)
+            else { continue }
+            loaded.append((name, run, stamp))
+        }
+        return DiskDeltaResult(loaded: loaded, deletedFileNames: deleted)
     }
 }
 
