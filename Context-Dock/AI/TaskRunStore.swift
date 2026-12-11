@@ -200,12 +200,17 @@ final class TaskRunStore {
         }
     }
 
+    private struct DiskStamp: Equatable, Sendable {
+        let modDate: Date?
+        let size: Int
+    }
+
     @TaskLocal static var activeRunID: UUID?
 
     let directory: URL
     private let isDefaultShared: Bool
     private var runs: [UUID: Run] = [:]
-    private var loadedFileModDates: [String: Date] = [:]
+    private var loadedFileStamps: [String: DiskStamp] = [:]
     private var clocks: [UUID: RunClock] = [:]
     private var turnToRunID: [UUID: UUID] = [:]
     var clockNow: () -> ContinuousClock.Instant = { .now }
@@ -243,7 +248,35 @@ final class TaskRunStore {
         if reloadingFromDisk {
             loadRuns(incremental: true)
         }
-        return runs.values.sorted {
+        return sortedRuns()
+    }
+
+    /// Non-blocking incremental reload from disk: enumerates and decodes changed JSON files
+    /// off the main actor before merging into `runs`.
+    func allRunsAsync(reloadingFromDisk: Bool = true) async -> [Run] {
+        if reloadingFromDisk {
+            let known = loadedFileStamps
+            let dir = directory
+            let delta = await Self.scanDiskDelta(directory: dir, known: known)
+            for deleted in delta.deletedFileNames {
+                loadedFileStamps.removeValue(forKey: deleted)
+                let stem = (deleted as NSString).deletingPathExtension
+                if let id = UUID(uuidString: stem), clocks[id] == nil {
+                    runs.removeValue(forKey: id)
+                }
+            }
+            for item in delta.loaded {
+                if clocks[item.run.id] == nil {
+                    runs[item.run.id] = item.run
+                }
+                loadedFileStamps[item.fileName] = item.stamp
+            }
+        }
+        return sortedRuns()
+    }
+
+    private func sortedRuns() -> [Run] {
+        runs.values.sorted {
             if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
             return $0.id.uuidString > $1.id.uuidString
         }
@@ -425,7 +458,8 @@ final class TaskRunStore {
         operation: @escaping @Sendable () async throws -> T
     ) async throws -> TurnDeadlineOutcome<T> {
         let targetRunID = runID ?? Self.activeRunID
-        let initialState = TaskRunStore.shared.remainingWallClock(runID: targetRunID, token: token)
+        let store = TaskRunStore.current
+        let initialState = store.remainingWallClock(runID: targetRunID, token: token)
         guard let initialState else {
             return .finished(try await operation())
         }
@@ -461,7 +495,7 @@ final class TaskRunStore {
                 }
                 let watcherTask = Task {
                     while !Task.isCancelled {
-                        let state = await TaskRunStore.shared.remainingWallClock(
+                        let state = store.remainingWallClock(
                             runID: targetRunID, token: token)
                         guard let (remaining, isPaused) = state else {
                             return
@@ -515,22 +549,27 @@ final class TaskRunStore {
         ))
     }
 
+    @discardableResult
     func recordReceipt(
         _ receipt: Receipt,
         runID: UUID? = nil,
         token: AgentTurnToken? = nil
-    ) {
-        guard let id = resolveRunID(runID: runID, token: token), var run = runs[id] else { return }
-        guard !run.receipts.contains(receipt) else { return }
-        run.receipts.append(receipt)
-        run.updatedAt = Date()
-        runs[id] = run
-        persist(id)
+    ) -> Bool {
+        guard let id = resolveRunID(runID: runID, token: token), var run = runs[id] else {
+            return false
+        }
+        if !run.receipts.contains(where: { Self.sameReceiptContent($0, receipt) }) {
+            run.receipts.append(receipt)
+            run.updatedAt = Date.now
+            runs[id] = run
+            persist(id)
+        }
+        return true
     }
 
     /// Records receipts produced by a deterministic route or fast-path outside an active
-    /// provider tool loop. If a run is already active on this task, appends the receipts to
-    /// that run instead of creating a duplicate entry.
+    /// provider tool loop. If a run is already active on this task (or `existingRunID` is
+    /// supplied), appends the receipts to that run instead of creating a duplicate entry.
     @discardableResult
     func recordStandaloneRun(
         request: String,
@@ -538,18 +577,22 @@ final class TaskRunStore {
         receipts: [Receipt],
         status: Status? = nil,
         failure: String? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date.now,
+        existingRunID: UUID? = nil
     ) -> Run? {
         guard !receipts.isEmpty else { return nil }
-        if let activeID = Self.activeRunID, runs[activeID] != nil {
-            for receipt in receipts {
-                recordReceipt(receipt, runID: activeID)
+        if let targetID = existingRunID ?? Self.activeRunID, runs[targetID] != nil {
+            mergeReceipts(receipts, onto: targetID)
+            if status == .failed, let failure {
+                markFailed(failure, runID: targetID)
+                if clocks[targetID] == nil, var updated = runs[targetID] {
+                    updated.status = .failed
+                    runs[targetID] = updated
+                    persist(targetID)
+                }
             }
-            return runs[activeID]
+            return runs[targetID]
         }
-        // Keep background unit-test runs on `TaskRunStore.shared` from writing synthetic
-        // records into the user's real Application Support folder; isolated test stores
-        // (`TaskRunStore(directory:)` or `testStoreOverride`) always persist.
         if isDefaultShared && AppDelegate.isHostingTests {
             return nil
         }
@@ -592,14 +635,27 @@ final class TaskRunStore {
         return run
     }
 
-    /// Backfills receipts onto an existing run when recovery/verification ran just after
-    /// the inner provider loop closed its `track(...)` scope.
-    func backfillReceiptsIfEmpty(_ receipts: [Receipt], onto runID: UUID) {
-        guard !receipts.isEmpty, var run = runs[runID], run.receipts.isEmpty else { return }
-        run.receipts = receipts
-        run.updatedAt = Date()
+    /// Merges any receipts not already recorded onto `runID`, supporting post-loop recovery
+    /// steps that ran after an inner `track(...)` scope closed (even if that loop already
+    /// recorded earlier tool receipts).
+    func mergeReceipts(_ receipts: [Receipt], onto runID: UUID) {
+        guard !receipts.isEmpty, var run = runs[runID] else { return }
+        var changed = false
+        for receipt in receipts where !run.receipts.contains(where: { Self.sameReceiptContent($0, receipt) }) {
+            run.receipts.append(receipt)
+            changed = true
+        }
+        guard changed else { return }
+        run.updatedAt = Date.now
         runs[runID] = run
         persist(runID)
+    }
+
+    private static func sameReceiptContent(_ lhs: Receipt, _ rhs: Receipt) -> Bool {
+        lhs.command == rhs.command
+            && lhs.output == rhs.output
+            && lhs.success == rhs.success
+            && lhs.isVerification == rhs.isVerification
     }
 
     func cachedSuccessfulCommand(_ command: String, from source: Run?) -> Receipt? {
@@ -744,51 +800,88 @@ final class TaskRunStore {
     }
 
     private func persist(_ id: UUID) {
+        guard !(isDefaultShared && AppDelegate.isHostingTests) else { return }
         guard let run = runs[id], let data = try? JSONEncoder.taskRun.encode(run) else { return }
         let targetURL = url(for: id)
         try? data.write(to: targetURL, options: .atomic)
-        if let mod = try? targetURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
-            loadedFileModDates[targetURL.lastPathComponent] = mod
-        }
+        let values = try? targetURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        loadedFileStamps[targetURL.lastPathComponent] = DiskStamp(
+            modDate: values?.contentModificationDate,
+            size: values?.fileSize ?? data.count
+        )
     }
 
     private func loadRuns(incremental: Bool) {
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        let jsonURLs = urls.filter { $0.pathExtension == "json" }
+        let delta = Self.readDiskDeltaSync(
+            directory: directory,
+            known: incremental ? loadedFileStamps : [:]
+        )
         if incremental {
-            let presentNames = Set(jsonURLs.map(\.lastPathComponent))
-            for name in loadedFileModDates.keys where !presentNames.contains(name) {
-                loadedFileModDates.removeValue(forKey: name)
+            for name in delta.deletedFileNames {
+                loadedFileStamps.removeValue(forKey: name)
                 let stem = (name as NSString).deletingPathExtension
                 if let id = UUID(uuidString: stem), clocks[id] == nil {
                     runs.removeValue(forKey: id)
                 }
             }
         }
+        for item in delta.loaded {
+            if clocks[item.run.id] != nil { continue }
+            runs[item.run.id] = item.run
+            loadedFileStamps[item.fileName] = item.stamp
+        }
+    }
+
+    private struct DiskDeltaResult: Sendable {
+        let loaded: [(fileName: String, run: Run, stamp: DiskStamp)]
+        let deletedFileNames: [String]
+    }
+
+    @concurrent
+    private static func scanDiskDelta(
+        directory: URL,
+        known: [String: DiskStamp]
+    ) async -> DiskDeltaResult {
+        readDiskDeltaSync(directory: directory, known: known)
+    }
+
+    nonisolated private static func readDiskDeltaSync(
+        directory: URL,
+        known: [String: DiskStamp]
+    ) -> DiskDeltaResult {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return DiskDeltaResult(loaded: [], deletedFileNames: [])
+        }
+        let jsonURLs = urls.filter { $0.pathExtension == "json" }
+        let presentNames = Set(jsonURLs.map(\.lastPathComponent))
+        let deleted = known.keys.filter { !presentNames.contains($0) }
+
+        var loaded: [(fileName: String, run: Run, stamp: DiskStamp)] = []
+        let decoder = JSONDecoder.taskRun
         for fileURL in jsonURLs {
             let name = fileURL.lastPathComponent
-            let modDate = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            if incremental,
-               let modDate,
-               let previous = loadedFileModDates[name],
-               previous >= modDate
+            let values = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let stamp = DiskStamp(
+                modDate: values?.contentModificationDate,
+                size: values?.fileSize ?? 0
+            )
+            if let previous = known[name],
+               let prevDate = previous.modDate,
+               let curDate = stamp.modDate,
+               curDate < prevDate || (curDate == prevDate && previous.size == stamp.size && stamp.size > 0)
             {
                 continue
             }
             guard let data = try? Data(contentsOf: fileURL),
-                  let run = try? JSONDecoder.taskRun.decode(Run.self, from: data)
+                  let run = try? decoder.decode(Run.self, from: data)
             else { continue }
-            // Never clobber an actively running in-memory run with an older disk snapshot.
-            if clocks[run.id] != nil { continue }
-            runs[run.id] = run
-            if let modDate {
-                loadedFileModDates[name] = modDate
-            }
+            loaded.append((name, run, stamp))
         }
+        return DiskDeltaResult(loaded: loaded, deletedFileNames: deleted)
     }
 }
 

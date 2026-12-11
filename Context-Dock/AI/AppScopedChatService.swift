@@ -354,6 +354,10 @@ enum AppScopedChatService {
                 after: route, output: result.output, wasCancelled: result.wasCancelled,
                 in: alternatives)
         {
+            TaskRunStore.current.recordReceipt(DoraXActionReceipt(
+                command: Self.routeReceiptCommand(for: route),
+                output: result.output.isEmpty ? "Primary route failed; falling back." : result.output,
+                success: false))
             log.notice("route fell through: \(route.kind.rawValue, privacy: .public) → \(next.kind.rawValue, privacy: .public)")
             return try await execute(
                 route: next, query: query, history: history, scope: scope,
@@ -483,7 +487,7 @@ enum AppScopedChatService {
                 ?? result.output
         }
         var receipts = [DoraXActionReceipt(
-            command: "route(\(route.kind.rawValue), \(route.title))",
+            command: Self.routeReceiptCommand(for: route),
             output: result.output.isEmpty
                 ? (result.success ? "Executor confirmed success." : "Executor returned no output.")
                 : result.output,
@@ -519,6 +523,13 @@ enum AppScopedChatService {
                 : ["\(route.kind.rawValue) · \(route.title)", status.chipLabel],
             consoleOutput: result.output.isEmpty ? nil : result.output,
             evidenceReceipts: receipts)
+    }
+
+    private static func routeReceiptCommand(for route: ChatRoute) -> String {
+        if route.isReadOnly, PrivateContextPolicy.isPrivateApp(bundleId: route.bundleId) {
+            return "route(\(route.kind.rawValue), \(route.title), \(route.bundleId))"
+        }
+        return "route(\(route.kind.rawValue), \(route.title))"
     }
 
     /// Adds a plural form of every word alongside the original, so a query written in the
@@ -1597,9 +1608,9 @@ enum AppScopedChatService {
                     request: query,
                     provider: "deterministic",
                     receipts: mutableAnswer.evidenceReceipts)
-            } else if let latestRunID = trackedRunIDs.last {
-                TaskRunStore.current.backfillReceiptsIfEmpty(
-                    mutableAnswer.evidenceReceipts, onto: latestRunID)
+            } else if let primaryRunID = trackedRunIDs.first {
+                TaskRunStore.current.mergeReceipts(
+                    mutableAnswer.evidenceReceipts, onto: primaryRunID)
             }
         }
         // Private context was left out of this turn: say so under the answer, once.
@@ -2757,6 +2768,11 @@ enum AppScopedChatService {
                         .tool, title: call.id,
                         output: recovered.output.isEmpty ? "(no output)" : recovered.output,
                         success: recovered.succeeded, scope: scope)
+                    executed.append(
+                        AIProviderService.ExecutedCommand(
+                            command: "run_capability(\(call.id))",
+                            output: recovered.output,
+                            success: recovered.succeeded))
                 }
                 text = recovered.text
             }
@@ -2864,6 +2880,11 @@ enum AppScopedChatService {
                 text = result.success
                     ? "Done — \(route.title)."
                     : "`\(route.title)` didn't run — \(result.output)"
+                executed.append(
+                    AIProviderService.ExecutedCommand(
+                        command: Self.routeReceiptCommand(for: route),
+                        output: result.output,
+                        success: result.success))
                 // One route carries the request. Trying the next app after a route already
                 // ran would perform the same intent twice in two apps.
                 break
@@ -2952,6 +2973,11 @@ enum AppScopedChatService {
         {
             text += ComputerUseFallback.note(for: pressed)
             computerUseChips = [pressed.displayCommand]
+            executed.append(
+                AIProviderService.ExecutedCommand(
+                    command: pressed.displayCommand,
+                    output: pressed.output,
+                    success: pressed.success))
         }
 
         let producedRows = ChatResultRowCollector.shared.take(scope: scope)

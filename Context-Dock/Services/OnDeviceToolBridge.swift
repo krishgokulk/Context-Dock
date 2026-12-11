@@ -19,6 +19,7 @@ import Vision
 import CoreGraphics
 import ScreenCaptureKit
 import Contacts
+import Synchronization
 
 // MARK: - The outbound gate for one on-device turn (E1c)
 
@@ -130,29 +131,26 @@ struct OnDeviceTurnGate: Sendable {
 /// that case we still return the real CLI result instead of a vague "Done" response.
 /// Not `fileprivate`: `CLIAdapterTool` takes it, and that tool's init is internal so a
 /// test can drive the gate the tool enforces.
-final class OnDeviceToolRunRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [(command: String, output: String, success: Bool)] = []
+final class OnDeviceToolRunRecorder: Sendable {
+    private let entries = Mutex<[(command: String, output: String, success: Bool)]>([])
 
     func record(command: String, output: String, success: Bool) {
-        lock.lock()
-        entries.append((command, output, success))
-        lock.unlock()
+        entries.withLock { $0.append((command, output, success)) }
+    }
+
+    var entryCount: Int {
+        entries.withLock { $0.count }
     }
 
     func allReceipts() -> [DoraXActionReceipt] {
-        lock.lock()
-        let snapshot = entries
-        lock.unlock()
+        let snapshot = entries.withLock { $0 }
         return snapshot.map {
             DoraXActionReceipt(command: $0.command, output: $0.output, success: $0.success)
         }
     }
 
     func fallbackResponse() -> String? {
-        lock.lock()
-        let snapshot = entries
-        lock.unlock()
+        let snapshot = entries.withLock { $0 }
         guard !snapshot.isEmpty else { return nil }
 
         return snapshot.map { entry in
@@ -161,6 +159,58 @@ final class OnDeviceToolRunRecorder: @unchecked Sendable {
             guard !result.isEmpty else { return heading }
             return "\(heading)\n\(String(result.prefix(4_000)))"
         }.joined(separator: "\n\n")
+    }
+
+    nonisolated static func looksLikeFailure(_ output: String) -> Bool {
+        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let failurePrefixes = [
+            "Cancelled", "Error:", "Failed", "Permission", "Unattended runs cannot",
+            "Did not run", "Not allowed", "Blocked", "Withheld — ",
+        ]
+        return failurePrefixes.contains { trimmed.hasPrefix($0) }
+    }
+}
+
+@available(macOS 26.0, *)
+private struct RecordingOnDeviceTool<Base: Tool>: Tool where Base.Output == String {
+    let base: Base
+    let recorder: OnDeviceToolRunRecorder
+
+    var name: String { base.name }
+    var description: String { base.description }
+    var parameters: GenerationSchema { base.parameters }
+    var includesSchemaInInstructions: Bool { base.includesSchemaInInstructions }
+
+    func call(arguments: Base.Arguments) async throws -> String {
+        let before = recorder.entryCount
+        do {
+            let output = try await base.call(arguments: arguments)
+            if recorder.entryCount == before {
+                recorder.record(
+                    command: base.name,
+                    output: output,
+                    success: !OnDeviceToolRunRecorder.looksLikeFailure(output)
+                )
+            }
+            return output
+        } catch {
+            if recorder.entryCount == before {
+                recorder.record(
+                    command: base.name,
+                    output: error.localizedDescription,
+                    success: false
+                )
+            }
+            throw error
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+extension Tool where Output == String {
+    fileprivate func recorded(in recorder: OnDeviceToolRunRecorder?) -> any Tool {
+        guard let recorder else { return self }
+        return RecordingOnDeviceTool(base: self, recorder: recorder)
     }
 }
 
@@ -1517,8 +1567,8 @@ final class OnDeviceToolSession {
             return [
                 ShellCommandTool(
                     axContext: axContext, recorder: recorder, allowedExecutable: cliCmd,
-                    gate: gate),
-                SpawnWorkerTool(allowedExecutable: cliCmd, gate: gate),
+                    gate: gate).recorded(in: recorder),
+                SpawnWorkerTool(allowedExecutable: cliCmd, gate: gate).recorded(in: recorder),
             ]
         }
 
@@ -1540,17 +1590,17 @@ final class OnDeviceToolSession {
                 bundleId: bundleId,
                 appName: resolvedAppName,
                 processIdentifier: resolvedPID
-            ),
-            ResolveMetadataTool(gate: gate),
+            ).recorded(in: recorder),
+            ResolveMetadataTool(gate: gate).recorded(in: recorder),
             // Vision tools
-            OCRTool(gate: gate),
-            ScreenCaptureTool(gate: gate),
+            OCRTool(gate: gate).recorded(in: recorder),
+            ScreenCaptureTool(gate: gate).recorded(in: recorder),
             // EventKit — read tools
-            GetCalendarEventsTool(gate: gate),
-            GetRemindersTool(gate: gate),
-            SearchContactsTool(gate: gate),
-            SearchPhotosTool(gate: gate),
-            SearchNotesTool(gate: gate),
+            GetCalendarEventsTool(gate: gate).recorded(in: recorder),
+            GetRemindersTool(gate: gate).recorded(in: recorder),
+            SearchContactsTool(gate: gate).recorded(in: recorder),
+            SearchPhotosTool(gate: gate).recorded(in: recorder),
+            SearchNotesTool(gate: gate).recorded(in: recorder),
         ]
         if !blocksWrites {
             let writeTools: [any Tool] = [
@@ -1559,33 +1609,33 @@ final class OnDeviceToolSession {
                     appName: resolvedAppName,
                     processIdentifier: resolvedPID,
                     gate: gate
-                ),
+                ).recorded(in: recorder),
                 ExecuteAppMenuPathTool(
                     bundleId: bundleId,
                     appName: resolvedAppName,
                     gate: gate
-                ),
-                ShellCommandTool(axContext: axContext, recorder: recorder, gate: gate),
-                SpawnWorkerTool(gate: gate),
-                StartNotchTimerTool(),
-                SendKeysTool(gate: gate),
-                AddCalendarEventTool(gate: gate),
-                AddReminderTool(gate: gate),
-                CreateNoteTool(gate: gate),
+                ).recorded(in: recorder),
+                ShellCommandTool(axContext: axContext, recorder: recorder, gate: gate).recorded(in: recorder),
+                SpawnWorkerTool(gate: gate).recorded(in: recorder),
+                StartNotchTimerTool().recorded(in: recorder),
+                SendKeysTool(gate: gate).recorded(in: recorder),
+                AddCalendarEventTool(gate: gate).recorded(in: recorder),
+                AddReminderTool(gate: gate).recorded(in: recorder),
+                CreateNoteTool(gate: gate).recorded(in: recorder),
             ]
             baseTools.append(contentsOf: writeTools)
         }
 
         if bundleId == "com.apple.mail" {
-            baseTools.append(SearchMailTool(gate: gate))
-            baseTools.append(GetMailMailboxSnapshotTool(gate: gate))
+            baseTools.append(SearchMailTool(gate: gate).recorded(in: recorder))
+            baseTools.append(GetMailMailboxSnapshotTool(gate: gate).recorded(in: recorder))
         }
 
         if bundleId == "com.apple.MobileSMS" {
-            baseTools.append(SearchMessagesTool(gate: gate))
-            baseTools.append(GetMessagesConversationSnapshotTool(gate: gate))
+            baseTools.append(SearchMessagesTool(gate: gate).recorded(in: recorder))
+            baseTools.append(GetMessagesConversationSnapshotTool(gate: gate).recorded(in: recorder))
             if !blocksWrites {
-                baseTools.append(ComposeMessageTool(gate: gate))
+                baseTools.append(ComposeMessageTool(gate: gate).recorded(in: recorder))
             }
         }
 
@@ -1594,12 +1644,13 @@ final class OnDeviceToolSession {
             // CLI tool actions get a parameterized tool so the model can pass subcommands/flags.
             // All other action types use the self-contained AdapterActionTool.
             if action.type == .cliTool {
-                return CLIAdapterTool(action: action, recorder: recorder, gate: gate) as any Tool
+                return CLIAdapterTool(action: action, recorder: recorder, gate: gate).recorded(in: recorder) as any Tool
             }
             return AdapterActionTool(
-                action: action, bundleId: bundleId, axContext: axContext, gate: gate) as any Tool
+                action: action, bundleId: bundleId, axContext: axContext, gate: gate
+            ).recorded(in: recorder) as any Tool
         }
-        adapterTools.append(ListAdaptersTool(bundleId: bundleId))
+        adapterTools.append(ListAdaptersTool(bundleId: bundleId).recorded(in: recorder))
 
         return baseTools + adapterTools
     }
@@ -1681,30 +1732,51 @@ final class OnDeviceToolSession {
         )
 
         let response: LanguageModelSession.Response<String>
-        if !imageURLs.isEmpty {
-            let ocrText = ocrExtractedText(from: imageURLs)
-            let finalMessage = ocrText.isEmpty ? message : "\(ocrText)\n\n\(message)"
-            let imagePrompts = OnDeviceImagePrompt.prompts(from: imageURLs)
-            if !imagePrompts.isEmpty {
-                response = try await session.respond {
-                    imagePrompts
-                    finalMessage
+        do {
+            if !imageURLs.isEmpty {
+                let ocrText = ocrExtractedText(from: imageURLs)
+                let finalMessage = ocrText.isEmpty ? message : "\(ocrText)\n\n\(message)"
+                let imagePrompts = OnDeviceImagePrompt.prompts(from: imageURLs)
+                if !imagePrompts.isEmpty {
+                    response = try await session.respond {
+                        imagePrompts
+                        finalMessage
+                    }
+                } else {
+                    response = try await session.respond(to: finalMessage)
                 }
             } else {
-                response = try await session.respond(to: finalMessage)
+                response = try await session.respond(to: message)
             }
-        } else {
-            response = try await session.respond(to: message)
+        } catch is CancellationError {
+            let partial = recorder.allReceipts()
+            if !partial.isEmpty {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: message,
+                    provider: AIProvider.onDevice.rawValue,
+                    receipts: partial,
+                    status: .interrupted)
+            }
+            throw CancellationError()
+        } catch {
+            let partial = recorder.allReceipts()
+            if !partial.isEmpty {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: message,
+                    provider: AIProvider.onDevice.rawValue,
+                    receipts: partial,
+                    status: .failed,
+                    failure: error.localizedDescription)
+            }
+            throw error
         }
         let content = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         let recordedReceipts = recorder.allReceipts()
         if !recordedReceipts.isEmpty {
-            await MainActor.run {
-                TaskRunStore.current.recordStandaloneRun(
-                    request: message,
-                    provider: AIProvider.onDevice.rawValue,
-                    receipts: recordedReceipts)
-            }
+            TaskRunStore.current.recordStandaloneRun(
+                request: message,
+                provider: AIProvider.onDevice.rawValue,
+                receipts: recordedReceipts)
         }
 
         // If the model ran tools silently without producing text, ask it to summarize the result.
@@ -1732,6 +1804,7 @@ final class OnDeviceToolSession {
         onError: @escaping @Sendable (String) -> Void
     ) {
         Task {
+            let recorder = OnDeviceToolRunRecorder()
             do {
                 let model = SystemLanguageModel.default
                 guard case .available = model.availability else {
@@ -1754,7 +1827,6 @@ final class OnDeviceToolSession {
                 // This is an app-scoped tool session, so always attach that app's tools.
                 // Natural requests such as "draft a reply" or "what did they say?" do not
                 // necessarily contain command verbs, but still require live app/MCP data.
-                let recorder = OnDeviceToolRunRecorder()
                 // E1c: one registry turn, so the outbound tools ask the gate with what this
                 // turn read.
                 let gate = OnDeviceTurnGate.begin(
@@ -1800,19 +1872,35 @@ final class OnDeviceToolSession {
                 // result instead of a blank bubble or a generic success message.
                 let recordedReceipts = recorder.allReceipts()
                 if !recordedReceipts.isEmpty {
-                    await MainActor.run {
-                        TaskRunStore.current.recordStandaloneRun(
-                            request: message,
-                            provider: AIProvider.onDevice.rawValue,
-                            receipts: recordedReceipts)
-                    }
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: message,
+                        provider: AIProvider.onDevice.rawValue,
+                        receipts: recordedReceipts)
                 }
                 if finalContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     onComplete(recorder.fallbackResponse() ?? "Done — the requested app tool completed successfully.")
                 } else {
                     onComplete(finalContent)
                 }
+            } catch is CancellationError {
+                let partial = recorder.allReceipts()
+                if !partial.isEmpty {
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: message,
+                        provider: AIProvider.onDevice.rawValue,
+                        receipts: partial,
+                        status: .interrupted)
+                }
             } catch {
+                let partial = recorder.allReceipts()
+                if !partial.isEmpty {
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: message,
+                        provider: AIProvider.onDevice.rawValue,
+                        receipts: partial,
+                        status: .failed,
+                        failure: error.localizedDescription)
+                }
                 let typedErr: OnDeviceError = OnDeviceError.generationFailed(error.localizedDescription)
                 onError(typedErr.localizedDescription)
             }

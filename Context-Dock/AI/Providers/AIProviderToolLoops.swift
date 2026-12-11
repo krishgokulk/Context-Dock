@@ -140,7 +140,7 @@ extension AIProviderService {
         {
             return (false, stopped.output)
         }
-        if let budgetMessage = await TaskRunStore.shared.reserveToolCall(name, token: turn) {
+        if let budgetMessage = await TaskRunStore.current.reserveToolCall(name, token: turn) {
             return (false, budgetMessage)
         }
         let (success, output) = await L2ExtensionManager.shared.execute(toolName: name, arguments: arguments)
@@ -222,7 +222,7 @@ extension AIProviderService {
                 recorder?.noteStopReason("cancelled")
                 return ("Stopped.", executedCommands)
             }
-            if let _ = await TaskRunStore.shared.wallClockExceededMessage() {
+            if let _ = await TaskRunStore.current.wallClockExceededMessage() {
                 recorder?.noteStopReason("wall_clock")
                 return (
                     Self.budgetStopMessage(
@@ -231,7 +231,7 @@ extension AIProviderService {
                     executedCommands
                 )
             }
-            if let _ = await TaskRunStore.shared.tokenBudgetExceededMessage() {
+            if let _ = await TaskRunStore.current.tokenBudgetExceededMessage() {
                 recorder?.noteStopReason("token_limit")
                 return (
                     Self.budgetStopMessage(
@@ -296,7 +296,7 @@ extension AIProviderService {
                 result = boxed.value.output
             }
 
-            if await TaskRunStore.shared.wallClockExceededMessage() != nil {
+            if await TaskRunStore.current.wallClockExceededMessage() != nil {
                 recorder?.noteStopReason("wall_clock")
                 return (
                     Self.budgetStopMessage(
@@ -326,7 +326,7 @@ extension AIProviderService {
                     outputTokens: usage.outputTokens
                 )
                 let roundTokens = (input ?? 0) + (usage.outputTokens ?? 0)
-                await TaskRunStore.shared.recordTokens(roundTokens)
+                await TaskRunStore.current.recordTokens(roundTokens)
             }
 
             switch result.outcome {
@@ -344,7 +344,7 @@ extension AIProviderService {
                 return (text.isEmpty ? "(no response)" : text, executedCommands)
 
             case .toolCalls(let calls):
-                if await TaskRunStore.shared.tokenBudgetExceededMessage() != nil {
+                if await TaskRunStore.current.tokenBudgetExceededMessage() != nil {
                     recorder?.noteStopReason("token_limit")
                     return (
                         Self.budgetStopMessage(

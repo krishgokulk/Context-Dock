@@ -85,6 +85,13 @@ struct ReceiptsHistoryTodaySummary: Equatable, Sendable {
     let actionReceiptCount: Int
     let verifiedCount: Int
     let failedCount: Int
+
+    static let empty = ReceiptsHistoryTodaySummary(
+        runCount: 0,
+        actionReceiptCount: 0,
+        verifiedCount: 0,
+        failedCount: 0
+    )
 }
 
 struct ReceiptsHistorySnapshot: Sendable {
@@ -92,6 +99,13 @@ struct ReceiptsHistorySnapshot: Sendable {
     let todayRuns: [TaskRunStore.Run]
     let earlierRuns: [TaskRunStore.Run]
     let totalVisibleCount: Int
+
+    static let empty = ReceiptsHistorySnapshot(
+        todaySummary: .empty,
+        todayRuns: [],
+        earlierRuns: [],
+        totalVisibleCount: 0
+    )
 
     var isEmpty: Bool {
         todayRuns.isEmpty && earlierRuns.isEmpty
@@ -102,12 +116,11 @@ enum ReceiptsHistoryPresentation {
 
     // MARK: - Snapshot, Grouping & Filtering
 
-    @MainActor
     static func buildSnapshot(
         from rawRuns: [TaskRunStore.Run],
         filter: ReceiptsHistoryFilterScope = .all,
         query: String = "",
-        now: Date = Date(),
+        now: Date = Date.now,
         calendar: Calendar = .current
     ) -> ReceiptsHistorySnapshot {
         let sorted = rawRuns
@@ -150,10 +163,8 @@ enum ReceiptsHistoryPresentation {
         var failedCount = 0
 
         for run in runs {
-            let actions = run.receipts.filter { !$0.isVerification }
-            let verifications = run.receipts.filter(\.isVerification)
-            actionCount += actions.count
-            verifiedCount += verifications.filter(\.success).count
+            actionCount += run.receipts.count(where: { !$0.isVerification })
+            verifiedCount += run.receipts.count(where: { $0.isVerification && $0.success })
             if runHasFailure(run) {
                 failedCount += 1
             }
@@ -192,31 +203,33 @@ enum ReceiptsHistoryPresentation {
         }
     }
 
-    @MainActor
     private static func matchesQuery(_ run: TaskRunStore.Run, trimmedQuery: String) -> Bool {
         guard !trimmedQuery.isEmpty else { return true }
-        if displayTitle(for: run).localizedCaseInsensitiveContains(trimmedQuery) { return true }
-        if statusLabel(for: run).localizedCaseInsensitiveContains(trimmedQuery) { return true }
+        if displayTitle(for: run).localizedStandardContains(trimmedQuery) { return true }
+        if statusLabel(for: run).localizedStandardContains(trimmedQuery) { return true }
         let providerInfo = providerSummary(for: run.provider)
-        if providerInfo.displayName.localizedCaseInsensitiveContains(trimmedQuery) { return true }
-        if (providerInfo.isLocal ? "local" : "cloud").localizedCaseInsensitiveContains(trimmedQuery) {
+        if providerInfo.displayName.localizedStandardContains(trimmedQuery) { return true }
+        if (providerInfo.isLocal ? "local" : "cloud").localizedStandardContains(trimmedQuery) {
             return true
         }
-        if let failure = run.failure, scrubSecrets(failure).localizedCaseInsensitiveContains(trimmedQuery) {
+        if let failure = run.failure, scrubSecrets(failure).localizedStandardContains(trimmedQuery) {
             return true
         }
         return run.receipts.contains { receipt in
-            if scrubSecrets(receipt.command).localizedCaseInsensitiveContains(trimmedQuery) {
+            if scrubSecrets(receipt.command).localizedStandardContains(trimmedQuery) {
                 return true
             }
-            if badge(for: receipt).label.localizedCaseInsensitiveContains(trimmedQuery) {
+            if badge(for: receipt).label.localizedStandardContains(trimmedQuery) {
+                return true
+            }
+            if isWithheldFromCloud(receipt) && "withheld from cloud".localizedStandardContains(trimmedQuery) {
                 return true
             }
             // Respect #37: do not match against unrevealed private-read payloads.
             guard !isPrivateReadReceipt(receipt) || isWithheldFromCloud(receipt) else {
                 return false
             }
-            return scrubSecrets(receipt.observation).localizedCaseInsensitiveContains(trimmedQuery)
+            return scrubSecrets(receipt.observation).localizedStandardContains(trimmedQuery)
         }
     }
 
@@ -299,6 +312,20 @@ enum ReceiptsHistoryPresentation {
             let action = String(trimmed.dropFirst(5)[..<endTick])
             return scrubSecrets(oneLine(action, limit: 120))
         }
+        if trimmed.hasPrefix("Command output of `"),
+           let endTick = trimmed.dropFirst("Command output of `".count).firstIndex(of: "`")
+        {
+            let start = trimmed.index(trimmed.startIndex, offsetBy: "Command output of `".count)
+            let cmd = String(trimmed[start..<endTick])
+            return "Command output: \(scrubSecrets(oneLine(cmd, limit: 100)))"
+        }
+        if trimmed.hasPrefix("Command output:\n") {
+            if let qRange = trimmed.range(of: "Answer the original question from this output: ") {
+                let original = String(trimmed[qRange.upperBound...])
+                return scrubSecrets(oneLine(original, limit: 120))
+            }
+            return "Command output summary"
+        }
         if trimmed.hasPrefix("Resume this interrupted task:") {
             let rest = trimmed
                 .dropFirst("Resume this interrupted task:".count)
@@ -323,7 +350,7 @@ enum ReceiptsHistoryPresentation {
 
     static func formatTimestamp(
         _ date: Date,
-        now: Date = Date(),
+        now: Date = Date.now,
         calendar: Calendar = .current
     ) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
@@ -338,7 +365,6 @@ enum ReceiptsHistoryPresentation {
 
     // MARK: - #37 Privacy Boundaries (Locality, Private Reads & Secret Redaction)
 
-    @MainActor
     static func providerSummary(for rawProvider: String) -> (displayName: String, isLocal: Bool) {
         switch rawProvider {
         case "deterministic":
@@ -354,25 +380,49 @@ enum ReceiptsHistoryPresentation {
     }
 
     static func isWithheldFromCloud(_ receipt: DoraXActionReceipt) -> Bool {
-        receipt.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            == PrivateContextPolicy.withheldToolResult
+        receipt.output.contains(PrivateContextPolicy.withheldToolResult)
     }
 
     /// True when the receipt's output comes from a `#37` private local data source (Mail,
-    /// Messages, Notes, Calendar, Contacts, Reminders, Browser pages/history, Clipboard, or
-    /// live selection/app-state reads), so its raw payload is hidden on screen by default
-    /// until explicitly revealed on this Mac.
+    /// Messages, Notes, Calendar, Contacts, Reminders, Browser pages/history, Clipboard,
+    /// files/screenshots/AX snapshots, MCP tool reads, or compacted tool-result reads), so
+    /// its raw payload is hidden on screen by default until explicitly revealed on this Mac.
     static func isPrivateReadReceipt(_ receipt: DoraXActionReceipt) -> Bool {
         if isWithheldFromCloud(receipt) { return false }
         let cmd = receipt.command.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = cmd.lowercased()
 
+        //`look(menus)` inspects static menu structure (non-private per PrivateContextPolicy).
+        if lower == "look(menus)" || lower == "dorax_look(menus)" || lower == "context_dock_look(menus)" {
+            return false
+        }
+
         let directPrefixes = [
             "read_selection", "read_page", "local browser data", "read_local_data(",
             "read_app_state(", "dorax_selection", "dorax_browser_tabs", "dorax_frontmost_app",
+            "dorax_screenshot", "dorax_find_files", "find_files", "read_file",
+            "read_tool_result", "run_mcp_tool", "ax_snapshot",
+            "look", "dorax_look", "context_dock_look",
             "get_today_events", "calendar.list",
+            // On-device read tool names:
+            "get_calendar_events", "get_reminders", "search_contacts", "search_photos",
+            "search_notes", "search_mail", "get_mail_mailbox_snapshot",
+            "search_messages", "get_messages_conversation_snapshot", "ocr_image",
+            "capture_screen",
         ]
-        if directPrefixes.contains(where: { lower.hasPrefix($0) }) {
+        if directPrefixes.contains(where: { lower == $0 || lower.hasPrefix($0 + "(") || lower.hasPrefix($0) && $0.hasSuffix("(") }) {
+            return true
+        }
+
+        // External MCP tool execution (`<tool> via <server>`) is classified private by PrivateContextPolicy.
+        if lower.contains(" via ") {
+            return true
+        }
+
+        // Deterministic read route on a #37 private app (`route(kind, title, bundleId)`).
+        if lower.hasPrefix("route("), let bundleID = extractedTrailingRouteBundleID(from: cmd),
+           PrivateContextPolicy.isPrivateApp(bundleId: bundleID)
+        {
             return true
         }
 
@@ -392,7 +442,7 @@ enum ReceiptsHistoryPresentation {
         isRevealed: Bool
     ) -> String {
         if isWithheldFromCloud(receipt) {
-            return PrivateContextPolicy.withheldToolResult
+            return scrubSecrets(receipt.observation)
         }
         if isPrivateReadReceipt(receipt) && !isRevealed {
             return "Private local data — hidden by default. Select Show Output to inspect on this Mac."
@@ -419,26 +469,42 @@ enum ReceiptsHistoryPresentation {
     }
 
     private static func extractedCapabilityID(from command: String) -> String? {
-        for wrapper in ["run_capability(", "dorax_run_capability(", "adapter_action("] {
-            if command.hasPrefix(wrapper), command.hasSuffix(")") {
-                let inner = command.dropFirst(wrapper.count).dropLast()
-                let id = inner.split(separator: ",").first.map {
-                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-                if let id, !id.isEmpty { return id }
-            }
+        let lower = command.lowercased()
+        let wrappers = [
+            "run_capability(", "dorax_run_capability(", "adapter_action(",
+            "read_data(", "dorax_read_data(", "context_dock_read_data(",
+        ]
+        for wrapper in wrappers where lower.hasPrefix(wrapper) {
+            let afterPrefix = command.dropFirst(wrapper.count)
+            let token = afterPrefix
+                .prefix { $0 != ")" && $0 != "," }
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty { return token }
         }
-        // Bare capability ID such as `mail.unread` or `notes.search`.
-        if !command.contains("("), command.contains(".") {
-            return command
+        // Dotted capability ID with or without trailing arguments (`mail.unread` or `clipboard.read(latest)`).
+        let head = command.prefix { $0 != "(" && !$0.isWhitespace }
+        if head.contains(".") {
+            return String(head)
         }
         return nil
     }
 
+    private static func extractedTrailingRouteBundleID(from command: String) -> String? {
+        guard let open = command.firstIndex(of: "("),
+              let close = command.lastIndex(of: ")"),
+              open < close
+        else { return nil }
+        let parts = command[command.index(after: open)..<close]
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.count >= 3, let last = parts.last, last.contains(".") else { return nil }
+        return last
+    }
+
     private static func oneLine(_ text: String, limit: Int) -> String {
         let collapsed = text
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
+            .replacing("\n", with: " ")
+            .replacing("\r", with: " ")
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
         guard collapsed.count > limit else { return collapsed }
@@ -473,9 +539,12 @@ enum ReceiptsHistoryAccessibility {
         command: String,
         badgeLabel: String,
         timestamp: String,
-        isWithheld: Bool
+        isWithheld: Bool,
+        isPrivate: Bool = false
     ) -> String {
-        let withheldPart = isWithheld ? ", Withheld from cloud" : ""
-        return "\(command), \(badgeLabel)\(withheldPart), \(timestamp)"
+        let privacyPart = isWithheld
+            ? ", Withheld from cloud"
+            : (isPrivate ? ", Private local read" : "")
+        return "\(command), \(badgeLabel)\(privacyPart), \(timestamp)"
     }
 }

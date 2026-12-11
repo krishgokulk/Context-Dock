@@ -348,7 +348,7 @@ enum AntigravityCLIService {
             if TaskRunStore.activeRunID != nil {
                 return try await runBody()
             }
-            return try await TaskRunStore.shared.track(
+            return try await TaskRunStore.current.track(
                 request: message,
                 provider: AIProvider.antigravitySubscription.rawValue,
                 resumedFrom: nil,

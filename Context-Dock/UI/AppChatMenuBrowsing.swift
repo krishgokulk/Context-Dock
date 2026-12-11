@@ -1167,7 +1167,7 @@ extension AppChatPromptModel {
             let currentQuery = query
             query = ""
             updateGlobalTyping(for: "")
-            Task { @MainActor in
+            Task {
                 let result = await DoraxPackV3Runtime.shared.runCommand(
                     bound.command,
                     in: bound.pack,

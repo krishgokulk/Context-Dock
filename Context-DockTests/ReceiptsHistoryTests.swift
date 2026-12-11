@@ -2,12 +2,13 @@
 // Context-DockTests
 //
 // Acceptance tests for Issue #38 (B5 · Receipts & history):
-// - Loading, incremental disk reload, standalone deterministic recording, and MCP tool
-//   receipt capture in `TaskRunStore` using `DoraXActionReceipt`.
+// - Loading, async incremental disk reload, standalone deterministic recording, post-loop
+//   receipt merging, and MCP tool receipt capture in `TaskRunStore` using `DoraXActionReceipt`.
 // - Grouping ("today" vs "earlier"), summary counts, and scope/text filtering.
 // - Honest verification badges (`Verified` vs `Succeeded` vs `Verification failed`).
-// - #37 privacy boundaries (provider locality, private-read concealment by default,
-//   withheld-from-cloud detection, and secret token redaction).
+// - #37 privacy boundaries (provider locality, comprehensive private-read concealment across
+//   capabilities/MCP/`dorax_read_data`/`look`/`ax_snapshot`/`route(..., bundleId)`,
+//   prefixed withheld-from-cloud detection, secret token redaction, and VoiceOver labels).
 // - Settings search discoverability for `"receipts"` and `"history"`.
 
 import Foundation
@@ -47,85 +48,120 @@ struct ReceiptsHistoryTests {
         }
     }
 
-    @Test("TaskRunStore persists tracked, standalone, and incremental disk runs with DoraXActionReceipt")
-    func taskRunStorePersistsAndReloadsRunsAndReceipts() async throws {
+    @Test("TaskRunStore persists tracked, standalone, merged post-loop, and async incremental disk runs")
+    func taskRunStorePersistsMergesAndReloadsAsync() async throws {
         let (dir, store) = makeIsolatedStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
+        var trackedRunID: UUID?
         try await TaskRunStore.$testStoreOverride.withValue(store) {
-            try await store.track(
-                request: "Create reminder to submit invoice",
-                provider: AIProvider.onDevice.rawValue,
-                resumedFrom: nil,
-                maxToolCalls: 4
-            ) {
-                _ = AIProviderService.ExecutedCommand(
-                    command: "run_capability(reminders.create)",
-                    output: "Created reminder 'Submit invoice'",
-                    success: true
-                )
-                _ = AIProviderService.ExecutedCommand(
-                    command: "verify_outcome(reminders.create)",
-                    output: "Observed 'Submit invoice' in open reminders",
-                    success: true,
-                    isVerification: true
-                )
-                // Standalone call inside an active run appends instead of duplicating the run.
-                store.recordStandaloneRun(
-                    request: "Nested helper",
-                    provider: "deterministic",
-                    receipts: [
-                        DoraXActionReceipt(
-                            command: "route(menuCommand, View ▸ Refresh)",
-                            output: "Done",
-                            success: true
-                        )
-                    ]
-                )
+            let (_, ids) = try await TaskRunStore.observeTrackedRuns {
+                try await store.track(
+                    request: "Create reminder to submit invoice",
+                    provider: AIProvider.onDevice.rawValue,
+                    resumedFrom: nil,
+                    maxToolCalls: 4
+                ) {
+                    _ = AIProviderService.ExecutedCommand(
+                        command: "run_capability(reminders.create)",
+                        output: "Created reminder 'Submit invoice'",
+                        success: true
+                    )
+                    _ = AIProviderService.ExecutedCommand(
+                        command: "verify_outcome(reminders.create)",
+                        output: "Observed 'Submit invoice' in open reminders",
+                        success: true,
+                        isVerification: true
+                    )
+                    // Standalone call inside an active run merges without duplicating.
+                    store.recordStandaloneRun(
+                        request: "Nested helper",
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "route(menuCommand, View ▸ Refresh)",
+                                output: "Done",
+                                success: true
+                            ),
+                            // Duplicate content with a newer Date is deduplicated cleanly.
+                            DoraXActionReceipt(
+                                command: "run_capability(reminders.create)",
+                                output: "Created reminder 'Submit invoice'",
+                                success: true
+                            ),
+                        ]
+                    )
+                }
+            }
+            trackedRunID = ids.first
+
+            // Post-loop recovery merges new receipts even when the run already has >=1 receipt.
+            if let primaryID = trackedRunID {
+                store.mergeReceipts([
+                    DoraXActionReceipt(
+                        command: "run_capability(reminders.create)",
+                        output: "Created reminder 'Submit invoice'",
+                        success: true
+                    ),
+                    DoraXActionReceipt(
+                        command: "run_command(echo post-loop-recovery)",
+                        output: "post-loop-recovery",
+                        success: true
+                    ),
+                ], onto: primaryID)
             }
 
-            store.recordStandaloneRun(
-                request: "Split window left",
+            // Cold-menu launch + follow-up action combine onto `existingRunID`.
+            let launchRun = store.recordStandaloneRun(
+                request: "Open Calculator scientific",
                 provider: "deterministic",
                 receipts: [
                     DoraXActionReceipt(
-                        command: "window.left(Finder)",
-                        output: "Applied Split Left to Finder",
+                        command: "adapter_action(appLaunch:com.apple.calculator)",
+                        output: "Opened Calculator",
                         success: true
                     )
                 ]
             )
+            store.recordStandaloneRun(
+                request: "Open Calculator scientific",
+                provider: "deterministic",
+                receipts: [
+                    DoraXActionReceipt(
+                        command: "adapter_action(View ▸ Scientific)",
+                        output: "Clicked Scientific",
+                        success: true
+                    )
+                ],
+                existingRunID: launchRun?.id
+            )
         }
 
         let reopened = TaskRunStore(directory: dir)
-        let loaded = reopened.allRuns()
+        let loaded = await reopened.allRunsAsync(reloadingFromDisk: false)
         #expect(loaded.count == 2)
 
         let tracked = try #require(loaded.first { $0.request == "Create reminder to submit invoice" })
         #expect(tracked.status == .completed)
-        #expect(tracked.receipts.count == 3)
-        #expect(tracked.receipts.contains { $0.command == "verify_outcome(reminders.create)" && $0.isVerification })
+        #expect(tracked.receipts.count == 4)
+        #expect(tracked.receipts.contains { $0.command == "run_command(echo post-loop-recovery)" })
 
-        // External file written after launch appears on `allRuns(reloadingFromDisk: true)`.
+        let combined = try #require(loaded.first { $0.request == "Open Calculator scientific" })
+        #expect(combined.receipts.count == 2)
+
+        // External file written after launch (and rapid in-place rewrite changing size) is picked up by allRunsAsync.
         let externalID = UUID()
-        let now = Date()
-        let externalRun = TaskRunStore.Run(
+        let now = Date.now
+        var externalRun = TaskRunStore.Run(
             id: externalID,
             request: "External disk run",
             provider: "deterministic",
             createdAt: now,
             updatedAt: now,
-            status: .failed,
-            receipts: [
-                DoraXActionReceipt(
-                    command: "pack(SystemUtilities/toggle-dark-mode)",
-                    output: "AppleEvents denied",
-                    success: false,
-                    recordedAt: now
-                )
-            ],
+            status: .completed,
+            receipts: [],
             finalResponse: nil,
-            failure: "AppleEvents denied",
+            failure: nil,
             resumedFrom: nil,
             objective: "External disk run",
             currentNode: nil,
@@ -134,16 +170,32 @@ struct ReceiptsHistoryTests {
             failures: [],
             actionCheckpoints: []
         )
-        let data = try JSONEncoder.taskRun.encode(externalRun)
-        try data.write(to: dir.appendingPathComponent("\(externalID.uuidString).json"), options: .atomic)
+        let targetFile = dir.appendingPathComponent("\(externalID.uuidString).json")
+        try JSONEncoder.taskRun.encode(externalRun).write(to: targetFile, options: .atomic)
+        _ = await reopened.allRunsAsync(reloadingFromDisk: true)
 
-        let refreshed = reopened.allRuns(reloadingFromDisk: true)
+        // Rapid rewrite in the same timestamp tick with added receipt & failure changes file size.
+        externalRun.status = .failed
+        externalRun.failure = "AppleEvents denied"
+        externalRun.receipts = [
+            DoraXActionReceipt(
+                command: "pack(SystemUtilities/toggle-dark-mode)",
+                output: "AppleEvents denied",
+                success: false,
+                recordedAt: now
+            )
+        ]
+        try JSONEncoder.taskRun.encode(externalRun).write(to: targetFile, options: .atomic)
+
+        let refreshed = await reopened.allRunsAsync(reloadingFromDisk: true)
         #expect(refreshed.count == 3)
-        #expect(refreshed.contains { $0.id == externalID && $0.status == .failed })
+        let reloadedExternal = try #require(refreshed.first { $0.id == externalID })
+        #expect(reloadedExternal.status == .failed)
+        #expect(reloadedExternal.receipts.count == 1)
     }
 
-    @Test("DoraXMCPServer tool execution records a DoraXActionReceipt onto the active CLI turn run")
-    func mcpServerToolCallRecordsReceiptOnActiveRun() async throws {
+    @Test("DoraXMCPServer records receipts on tracked turns, falls back for untracked tokens, and marks failures accurately")
+    func mcpServerRecordsTrackedUntrackedAndFailedCalls() async throws {
         let (dir, store) = makeIsolatedStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -165,12 +217,28 @@ struct ReceiptsHistoryTests {
                 )
                 #expect(!out.isEmpty)
             }
+
+            // Untracked AgentTurnToken (created outside TaskRunStore.track) falls back to standalone run instead of dropping.
+            let orphanTurn = AgentTurnToken()
+            let failedOut = await DoraXMCPServer.shared.callTool(
+                named: "dorax_read_data",
+                arguments: [:],
+                attended: false,
+                turn: orphanTurn
+            )
+            #expect(failedOut.contains("Data source / capability_id is required"))
         }
 
-        let run = try #require(store.allRuns().first)
-        #expect(run.receipts.count == 1)
-        #expect(run.receipts.first?.command == "dorax_list_capabilities")
-        #expect(run.receipts.first?.success == true)
+        let runs = store.allRuns()
+        #expect(runs.count == 2)
+        let tracked = try #require(runs.first { $0.request == "List capabilities via MCP" })
+        #expect(tracked.receipts.count == 1)
+        #expect(tracked.receipts.first?.command == "dorax_list_capabilities")
+        #expect(tracked.receipts.first?.success == true)
+
+        let fallback = try #require(runs.first { $0.provider == "mcpServer" })
+        #expect(fallback.status == .failed)
+        #expect(fallback.receipts.first?.success == false)
     }
 
     @Test("Grouping separates Today from Earlier, computes Today summary, and filters by scope and text")
@@ -192,7 +260,7 @@ struct ReceiptsHistoryTests {
             ]
         )
         let failedToday = makeRun(
-            request: "Run missing CLI",
+            request: "Command output:\n\nerror\n\nAnswer the original question from this output: Run missing CLI",
             provider: AIProvider.anthropic.rawValue,
             createdAt: earlierToday,
             status: .failed,
@@ -216,12 +284,13 @@ struct ReceiptsHistoryTests {
             receipts: []
         )
 
+        #expect(ReceiptsHistoryPresentation.displayTitle(for: failedToday) == "Run missing CLI")
+
         let runs = [chatOnlyYesterday, internalNoiseToday, failedToday, verifiedToday]
 
         let allSnapshot = ReceiptsHistoryPresentation.buildSnapshot(
             from: runs, filter: .all, query: "", now: now, calendar: calendar
         )
-        // Internal zero-receipt phrasing pass is filtered out automatically.
         #expect(allSnapshot.totalVisibleCount == 3)
         #expect(allSnapshot.todayRuns.map(\.id) == [verifiedToday.id, failedToday.id])
         #expect(allSnapshot.earlierRuns.map(\.id) == [chatOnlyYesterday.id])
@@ -289,7 +358,7 @@ struct ReceiptsHistoryTests {
         #expect(todayStamp != earlierStamp)
     }
 
-    @Test("Respects #37 privacy boundaries: locality classification, private-read concealment, withheld badge, and secret redaction")
+    @Test("Respects #37 privacy boundaries across capabilities, MCP tools, AX snapshots, routes, withheld notices, and VoiceOver")
     func respectsPrivacyBoundariesAndRedactsSecrets() {
         #expect(ReceiptsHistoryPresentation.providerSummary(for: "deterministic").isLocal)
         #expect(ReceiptsHistoryPresentation.providerSummary(for: AIProvider.onDevice.rawValue).isLocal)
@@ -297,22 +366,51 @@ struct ReceiptsHistoryTests {
         #expect(!ReceiptsHistoryPresentation.providerSummary(for: AIProvider.anthropic.rawValue).isLocal)
         #expect(!ReceiptsHistoryPresentation.providerSummary(for: AIProvider.chatGPTSubscription.rawValue).isLocal)
 
+        // All #37 private-read commands must be concealed by default:
+        let privateCommands = [
+            "run_capability(mail.unread)",
+            "run_capability(mail.unread) — out of scope",
+            "dorax_read_data(messages.recent)",
+            "read_data(notes.search)",
+            "clipboard.read(latest)",
+            "look(elements)",
+            "dorax_look(screen)",
+            "ax_snapshot(Safari)",
+            "run_mcp_tool(list_messages)",
+            "search_threads via gmail-mcp",
+            "read_tool_result(res-1, offset: 0)",
+            "dorax_find_files",
+            "read_file(/Users/test/notes.md)",
+            "route(adapterAction, Unread Mail, com.apple.mail)",
+            "search_mail",
+        ]
+        for cmd in privateCommands {
+            let receipt = DoraXActionReceipt(
+                command: cmd,
+                output: "Subject: Confidential board packet from CEO",
+                success: true
+            )
+            #expect(ReceiptsHistoryPresentation.isPrivateReadReceipt(receipt), "Expected private read for \(cmd)")
+            let concealed = ReceiptsHistoryPresentation.visibleObservation(for: receipt, isRevealed: false)
+            #expect(!concealed.contains("Confidential board packet"), "Expected concealed payload for \(cmd)")
+            let revealed = ReceiptsHistoryPresentation.visibleObservation(for: receipt, isRevealed: true)
+            #expect(revealed.contains("Confidential board packet"))
+        }
+
+        // Static menu-structure look is non-private per PrivateContextPolicy.
+        let menuLook = DoraXActionReceipt(command: "dorax_look(menus)", output: "File ▸ New", success: true)
+        #expect(!ReceiptsHistoryPresentation.isPrivateReadReceipt(menuLook))
+
+        // Unrevealed private-read payloads do not leak through substring search matching.
         let privateMailReceipt = DoraXActionReceipt(
-            command: "run_capability(mail.unread)",
+            command: "dorax_read_data(mail.unread)",
             output: "Subject: Confidential board packet from CEO",
             success: true
         )
-        #expect(ReceiptsHistoryPresentation.isPrivateReadReceipt(privateMailReceipt))
-        let concealed = ReceiptsHistoryPresentation.visibleObservation(for: privateMailReceipt, isRevealed: false)
-        #expect(!concealed.contains("Confidential board packet"))
-        let revealed = ReceiptsHistoryPresentation.visibleObservation(for: privateMailReceipt, isRevealed: true)
-        #expect(revealed.contains("Confidential board packet"))
-
-        // Unrevealed private-read payloads are not leaked through substring search matching.
         let privateRun = makeRun(
             request: "Check unread mail",
             provider: AIProvider.onDevice.rawValue,
-            createdAt: Date(),
+            createdAt: Date.now,
             status: .completed,
             receipts: [privateMailReceipt]
         )
@@ -329,13 +427,39 @@ struct ReceiptsHistoryTests {
         )
         #expect(!ReceiptsHistoryPresentation.isPrivateReadReceipt(mailSendReceipt))
 
-        let withheldReceipt = DoraXActionReceipt(
+        // Both direct and MCP-prefixed withheld strings are recognized as Withheld from cloud.
+        let directWithheld = DoraXActionReceipt(
             command: "read_selection",
             output: PrivateContextPolicy.withheldToolResult,
-            success: true
+            success: false
         )
-        #expect(ReceiptsHistoryPresentation.isWithheldFromCloud(withheldReceipt))
-        #expect(!ReceiptsHistoryPresentation.isPrivateReadReceipt(withheldReceipt))
+        let mcpPrefixedWithheld = DoraXMCPServer.mcpActionReceipt(
+            name: "dorax_run_capability",
+            arguments: ["capability_id": "mail.unread"],
+            output: "Did not run — \(PrivateContextPolicy.withheldToolResult)"
+        )
+        #expect(ReceiptsHistoryPresentation.isWithheldFromCloud(directWithheld))
+        #expect(ReceiptsHistoryPresentation.isWithheldFromCloud(mcpPrefixedWithheld))
+        #expect(!mcpPrefixedWithheld.success)
+
+        // VoiceOver summary announces "Private local read" and "Withheld from cloud" distinctly.
+        let privateVoiceOver = ReceiptsHistoryAccessibility.receiptSummaryLabel(
+            command: "dorax_read_data(mail.unread)",
+            badgeLabel: "Succeeded",
+            timestamp: "14:00:00",
+            isWithheld: false,
+            isPrivate: true
+        )
+        #expect(privateVoiceOver.contains("Private local read"))
+
+        let withheldVoiceOver = ReceiptsHistoryAccessibility.receiptSummaryLabel(
+            command: "dorax_run_capability(mail.unread)",
+            badgeLabel: "Failed",
+            timestamp: "14:00:00",
+            isWithheld: true,
+            isPrivate: false
+        )
+        #expect(withheldVoiceOver.contains("Withheld from cloud"))
 
         let secretBearing = DoraXActionReceipt(
             command: "run_command(curl -H 'Authorization: Bearer secretToken123456789')",
