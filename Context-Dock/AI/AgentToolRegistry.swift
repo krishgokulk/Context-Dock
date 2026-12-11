@@ -517,7 +517,7 @@ final class AgentToolRegistry {
             token, userText: userText, promptBlocks: promptBlocks, startsPrivate: startsPrivate,
             startsUntrusted: startsUntrusted)
         turnOrder.append(token)
-        TaskRunStore.shared.registerTurn(token)
+        TaskRunStore.current.registerTurn(token)
         while turnOrder.count > maxLiveTurns {
             // Live CLI turns are never evicted so a long CLI turn isn't refused partway
             // through when follow-up passes or replays open new turns (#504).

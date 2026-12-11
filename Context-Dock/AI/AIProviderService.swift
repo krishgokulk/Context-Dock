@@ -1425,7 +1425,7 @@ class AIProviderService: ObservableObject {
             self.output = output
             self.success = success
             self.isVerification = isVerification
-            TaskRunStore.shared.record(self)
+            TaskRunStore.current.record(self)
         }
     }
 

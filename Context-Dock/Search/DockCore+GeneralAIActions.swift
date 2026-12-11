@@ -853,11 +853,17 @@ extension DockCore {
                 // The typed record of the turn, built where the facts are. The wording is
                 // decided several branches below — one of them re-resolves and runs a second
                 // action — so the answer is attached by whichever surface ends up showing it.
+                let standaloneRun = TaskRunStore.current.recordStandaloneRun(
+                    request: query,
+                    provider: "deterministic",
+                    receipts: receipts,
+                    status: outcome == .contradicted ? .failed : .completed,
+                    failure: outcome == .contradicted ? verification.evidence : nil)
                 aiMode.pendingWorkflowResult = GeneralChatWorkflowResult(
                     answer: outcomeText,
                     route: .classifying(candidate.route),
                     executionRoute: candidate.route,
-                    taskRunID: TaskRunStore.activeRunID,
+                    taskRunID: TaskRunStore.activeRunID ?? standaloneRun?.id,
                     receipts: receipts,
                     verification: outcome)
                 aiMode.actionProgress = nil
@@ -954,6 +960,20 @@ extension DockCore {
             aiMode.loadingStatus = nil
             aiMode.actionProgress = nil
             aiMode.pendingToolChips = ["\(candidate.title) · \(candidate.routeLabel)"]
+            if !result.wasCancelled {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: query,
+                    provider: "deterministic",
+                    receipts: [
+                        DoraXActionReceipt(
+                            command: "adapter_action(\(candidate.adapterActionID ?? candidate.capabilityID ?? candidate.id))",
+                            output: result.message,
+                            success: false
+                        )
+                    ],
+                    status: .failed,
+                    failure: result.message)
+            }
         }
         var answer = "That didn't work: \(result.message)"
         // A fallback for a request naming an app has to be in that app. Asked to open App

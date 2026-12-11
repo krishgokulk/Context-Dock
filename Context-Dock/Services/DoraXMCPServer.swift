@@ -993,14 +993,27 @@ final class DoraXMCPServer: ObservableObject {
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
         nested: Bool = false, suppliedTurnID: String? = nil
     ) async -> String {
-        if let turn, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: turn) {
+        if let turn, let budgetMessage = TaskRunStore.current.reserveToolCall(name, token: turn) {
             return "Did not run — \(budgetMessage)"
         }
         let runCall: () async -> String = {
-            await TaskRunStore.shared.withRun(for: turn) {
-                await self.callToolUnbudgeted(
+            await TaskRunStore.current.withRun(for: turn) {
+                let output = await self.callToolUnbudgeted(
                     named: name, arguments: arguments, attended: attended, turn: turn,
                     nested: nested, suppliedTurnID: suppliedTurnID)
+                if !nested, !Self.nestedAskToolNames.contains(name) {
+                    let receipt = Self.mcpActionReceipt(
+                        name: name, arguments: arguments, output: output)
+                    if TaskRunStore.activeRunID != nil || turn != nil {
+                        TaskRunStore.current.recordReceipt(receipt, token: turn)
+                    } else {
+                        TaskRunStore.current.recordStandaloneRun(
+                            request: receipt.command,
+                            provider: "mcpServer",
+                            receipts: [receipt])
+                    }
+                }
+                return output
             }
         }
         if !attended && UnattendedRun.current == nil {

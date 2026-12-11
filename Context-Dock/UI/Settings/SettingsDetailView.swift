@@ -62,6 +62,8 @@ struct SettingsDetailView: View {
             HotkeysSettingsPage()
         case .searchSources:
             SearchSourcesSettingsPage()
+        case .receiptsHistory:
+            ReceiptsHistorySettingsPage()
         case .dataStorage:
             DataStorageSettingsPage()
         case .updates:

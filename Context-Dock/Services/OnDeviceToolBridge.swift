@@ -140,6 +140,15 @@ final class OnDeviceToolRunRecorder: @unchecked Sendable {
         lock.unlock()
     }
 
+    func allReceipts() -> [DoraXActionReceipt] {
+        lock.lock()
+        let snapshot = entries
+        lock.unlock()
+        return snapshot.map {
+            DoraXActionReceipt(command: $0.command, output: $0.output, success: $0.success)
+        }
+    }
+
     func fallbackResponse() -> String? {
         lock.lock()
         let snapshot = entries
@@ -1688,6 +1697,15 @@ final class OnDeviceToolSession {
             response = try await session.respond(to: message)
         }
         let content = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recordedReceipts = recorder.allReceipts()
+        if !recordedReceipts.isEmpty {
+            await MainActor.run {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: message,
+                    provider: AIProvider.onDevice.rawValue,
+                    receipts: recordedReceipts)
+            }
+        }
 
         // If the model ran tools silently without producing text, ask it to summarize the result.
         if content.isEmpty {
@@ -1780,6 +1798,15 @@ final class OnDeviceToolSession {
                 // Foundation Models can finish a tool turn with zero generated text.
                 // Preserve the command transcript so scoped CLI users receive the actual
                 // result instead of a blank bubble or a generic success message.
+                let recordedReceipts = recorder.allReceipts()
+                if !recordedReceipts.isEmpty {
+                    await MainActor.run {
+                        TaskRunStore.current.recordStandaloneRun(
+                            request: message,
+                            provider: AIProvider.onDevice.rawValue,
+                            receipts: recordedReceipts)
+                    }
+                }
                 if finalContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     onComplete(recorder.fallbackResponse() ?? "Done — the requested app tool completed successfully.")
                 } else {

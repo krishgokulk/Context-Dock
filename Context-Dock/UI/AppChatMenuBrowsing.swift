@@ -1175,6 +1175,19 @@ extension AppChatPromptModel {
                     forceRefresh: true)
                 switch result {
                 case .success(let out):
+                    let toastSummary = out.toast
+                        ?? out.notch?.title
+                        ?? "Done — \(bound.command.title)"
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: bound.command.title,
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "pack(\(bound.pack.id)/\(bound.command.id))",
+                                output: toastSummary,
+                                success: true
+                            )
+                        ])
                     if out.toast == nil && out.notch == nil {
                         DynamicNotchState.shared.publishTransientToast(
                             packID: bound.pack.id,
@@ -1186,6 +1199,18 @@ extension AppChatPromptModel {
                             durationSeconds: 3.0)
                     }
                 case .failure(let err):
+                    TaskRunStore.current.recordStandaloneRun(
+                        request: bound.command.title,
+                        provider: "deterministic",
+                        receipts: [
+                            DoraXActionReceipt(
+                                command: "pack(\(bound.pack.id)/\(bound.command.id))",
+                                output: err.message,
+                                success: false
+                            )
+                        ],
+                        status: .failed,
+                        failure: err.message)
                     DynamicNotchState.shared.publishTransientToast(
                         packID: bound.pack.id,
                         packName: bound.pack.name,

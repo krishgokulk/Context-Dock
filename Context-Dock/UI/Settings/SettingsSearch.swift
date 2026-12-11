@@ -30,6 +30,7 @@ enum SettingsSearch {
         case .appearance: return ["theme", "dark", "light", "look", "colour", "color"]
         case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey", "hotkeys"]
         case .searchSources: return ["find", "index", "folders", "search"]
+        case .receiptsHistory: return ["receipt", "receipts", "history", "audit", "runs", "run", "today", "actions", "activity", "verified", "verification", "trace"]
         case .dataStorage: return ["data", "storage", "backup", "cache", "memory", "pet", "pets", "remember", "facts"]
         case .updates: return ["update", "version", "upgrade"]
         case .mediaActions: return ["act", "media", "image", "video", "audio", "pdf", "selection"]
