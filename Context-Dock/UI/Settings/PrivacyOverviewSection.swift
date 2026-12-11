@@ -65,19 +65,23 @@ struct PrivacyOverviewSection: View {
                             .labelStyle(BulletLabelStyle())
                     }
                     Text("Pages on banking and sign-in sites are never read.")
-                        .font(.system(size: 12))
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Divider().padding(.vertical, 4)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Send private context to cloud models")
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.body.weight(.medium))
+                                .fixedSize(horizontal: false, vertical: true)
                             Text("Local models always get it.")
-                                .font(.system(size: 11.5))
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .accessibilityElement(children: .combine)
                         Spacer()
-                        Toggle("", isOn: $settings.allowSelectedTextCloudSharing)
+                        Toggle("Send private context to cloud models", isOn: $settings.allowSelectedTextCloudSharing)
                             .toggleStyle(.switch)
                             .labelsHidden()
                     }
@@ -106,7 +110,8 @@ struct PrivacyOverviewSection: View {
     }
 
     private func providerRow(_ provider: AIProvider, isLocal: Bool) -> some View {
-        SettingsPageRow(
+        let isInUse = provider == settings.selectedAIProvider
+        return SettingsPageRow(
             icon: isLocal ? "lock.laptopcomputer" : "cloud.fill",
             iconColor: isLocal ? .green : .blue,
             title: provider.displayName,
@@ -117,24 +122,40 @@ struct PrivacyOverviewSection: View {
                     : "Your question is sent to the provider's servers."
         ) {
             HStack(spacing: 6) {
-                if provider == settings.selectedAIProvider {
-                    Text("In use").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                if isInUse {
+                    Text("In use")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
                 Text(isLocal ? "Local" : "Cloud")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.caption2.bold())
                     .foregroundStyle(isLocal ? .green : .blue)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background((isLocal ? Color.green : Color.blue).opacity(0.15), in: Capsule())
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(PrivacyAccessibility.providerBadgeLabel(isLocal: isLocal, isInUse: isInUse))
         }
+    }
+}
+
+enum PrivacyAccessibility {
+    static func providerBadgeLabel(isLocal: Bool, isInUse: Bool) -> String {
+        let locality = isLocal ? "Local, stays on this Mac" : "Cloud"
+        return isInUse ? "\(locality), currently in use" : locality
     }
 }
 
 private struct BulletLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            configuration.icon.font(.system(size: 4)).foregroundStyle(.secondary)
-            configuration.title.font(.system(size: 12.5))
+            configuration.icon
+                .font(.system(size: 4))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            configuration.title
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

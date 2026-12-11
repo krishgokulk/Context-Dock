@@ -158,6 +158,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 extension SettingsPage: Sendable {}
 
+struct SettingsSidebarSection: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let pages: [SettingsPage]
+}
+
 enum SettingsNavigation {
     static let destinations: [[SettingsPage]] = [
         [.general, .about, .updates],
@@ -170,7 +176,49 @@ enum SettingsNavigation {
         [.advanced, .dataStorage, .labs]
     ]
 
+    static let sidebarSections: [SettingsSidebarSection] = [
+        SettingsSidebarSection(
+            id: "workspace",
+            title: "Workspace",
+            pages: [.general, .appearance, .hotkeys, .searchSources]
+        ),
+        SettingsSidebarSection(
+            id: "ai-extensions",
+            title: "AI & Extensions",
+            pages: [.aiProviders, .integrations]
+        ),
+        SettingsSidebarSection(
+            id: "privacy-system",
+            title: "Privacy & System",
+            pages: [.permissions, .advanced]
+        )
+    ]
+
     static func group(for page: SettingsPage) -> [SettingsPage] {
         destinations.first { $0.contains(page) } ?? [page]
+    }
+
+    static func isSidebarRowSelected(
+        _ rowPage: SettingsPage,
+        selectedPage: SettingsPage,
+        isSearching: Bool
+    ) -> Bool {
+        isSearching ? rowPage == selectedPage : group(for: rowPage).contains(selectedPage)
+    }
+
+    static func sidebarItemValue(
+        for rowPage: SettingsPage,
+        selectedPage: SettingsPage,
+        isSearching: Bool
+    ) -> String {
+        guard !isSearching else { return "" }
+        let pages = group(for: rowPage)
+        guard pages.contains(selectedPage), selectedPage != rowPage else { return "" }
+        return selectedPage.sectionTitle
+    }
+
+    static func sectionPickerAccessibilityLabel(for selectedPage: SettingsPage) -> String {
+        let primary = group(for: selectedPage).first ?? selectedPage
+        return "\(primary.title) section"
     }
 }

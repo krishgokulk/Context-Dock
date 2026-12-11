@@ -723,6 +723,7 @@ struct AppChatPromptPill: View {
                 .animation(nil, value: globalInputWidth)
                 .opacity(showsInput ? 1 : 0)
                 .allowsHitTesting(showsInput)
+                .accessibilityHidden(!showsInput)
                 .animation(fieldFade, value: model.phase)
 
             // Up while the dock or its field is: the strip fades its own apps and magnifier
@@ -731,11 +732,13 @@ struct AppChatPromptPill: View {
             CornerDockStrip(model: model)
                 .opacity(stripShown ? 1 : 0)
                 .allowsHitTesting(stripShown)
+                .accessibilityHidden(!stripShown)
                 .animation(stripFade, value: stripShown)
 
             miniContent
                 .opacity(model.phase == .mini ? 1 : 0)
                 .allowsHitTesting(model.phase == .mini)
+                .accessibilityHidden(model.phase != .mini)
                 .animation(.easeInOut(duration: 0.2), value: model.phase)
         }
         .frame(
@@ -874,11 +877,13 @@ struct AppChatPromptPill: View {
                 .animation(nil, value: legacyInputWidth)
                 .opacity(model.phase.showsInput ? 1 : 0)
                 .allowsHitTesting(model.phase.showsInput)
+                .accessibilityHidden(!model.phase.showsInput)
                 .animation(.easeOut(duration: 0.11), value: model.phase)
 
             miniContent
                 .opacity(model.phase == .mini ? 1 : 0)
                 .allowsHitTesting(model.phase == .mini)
+                .accessibilityHidden(model.phase != .mini)
                 .animation(.easeIn(duration: 0.16).delay(0.06), value: model.phase)
         }
         .frame(width: drawnWidth, height: size.height, alignment: .bottomLeading)
@@ -1088,6 +1093,7 @@ struct AppChatPromptPill: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 16)
+                            .accessibilityHidden(true)
                         Text(choice.title)
                             .font(.system(size: 12, weight: .medium))
                             .lineLimit(1)
@@ -1104,7 +1110,7 @@ struct AppChatPromptPill: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(choice.title)
+                .accessibilityLabel(CornerAccessibility.rowLabel(title: choice.title, subtitle: choice.routeLabel))
             }
         }
         .padding(.horizontal, 10)
@@ -1171,6 +1177,13 @@ struct AppChatPromptPill: View {
             .menuIndicator(.visible)
             .fixedSize(horizontal: true, vertical: false)
             .help("Switch running App Pet")
+            .accessibilityLabel(
+                CornerAccessibility.petSwitcherLabel(
+                    primaryTitle: identity.primaryTitle,
+                    subtitle: identity.subtitle
+                )
+            )
+            .accessibilityHint("Switches active App Pet or chat scope")
 
             let petID = AppPetID(dockBundleID: model.appBundleID)
             let supportedModes = petID.map { AppPetManifestRegistry.shared.supportedModes(for: $0) } ?? []
@@ -1219,6 +1232,9 @@ struct AppChatPromptPill: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .help("App Pet mode (/mods): \(activeMode.summary)")
+                .accessibilityLabel("App Pet mode")
+                .accessibilityValue(activeMode.name)
+                .accessibilityHint(activeMode.summary)
             }
             ForEach(identity.previewChips, id: \.self) { chip in
                 Text(chip)
@@ -1233,6 +1249,7 @@ struct AppChatPromptPill: View {
                         Capsule().strokeBorder(Color.accentColor.opacity(0.32), lineWidth: 0.5)
                     )
                     .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel("Participant \(chip)")
             }
 
             Spacer(minLength: 8)
@@ -1246,7 +1263,8 @@ struct AppChatPromptPill: View {
                     }
                     .buttonStyle(.plain)
                     .help(model.livePanelOpen ? "Hide the panel" : "Show progress, files and connectors")
-                    .accessibilityLabel(model.livePanelOpen ? "Hide the panel" : "Show the panel")
+                    .accessibilityLabel(model.livePanelOpen ? "Hide side panel" : "Show side panel")
+                    .accessibilityValue(model.livePanelOpen ? "Expanded" : "Collapsed")
                 }
 
                 // Expand opens this conversation in the full window
@@ -1268,6 +1286,7 @@ struct AppChatPromptPill: View {
                     .buttonStyle(.plain)
                     .disabled(expand == .disabled)
                     .help("Open this conversation in the full window")
+                    .accessibilityLabel("Expand conversation in window")
                 }
 
                 Button { model.togglePin() } label: {
@@ -1275,6 +1294,8 @@ struct AppChatPromptPill: View {
                 }
                 .buttonStyle(.plain)
                 .help(model.isPinned ? "Unpin" : "Keep this open")
+                .accessibilityLabel(model.isPinned ? "Unpin conversation" : "Keep conversation open")
+                .accessibilityValue(model.isPinned ? "Pinned" : "Unpinned")
 
                 // Secondary actions consolidated in an ellipsis menu to keep header uncluttered
                 Menu {
@@ -1313,6 +1334,7 @@ struct AppChatPromptPill: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .help("More options")
+                .accessibilityLabel("More conversation options")
             }
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -1346,6 +1368,7 @@ struct AppChatPromptPill: View {
                     .font(.system(size: model.isGlobalScope ? 20 : 15, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 22)
+                    .accessibilityHidden(true)
             } else if model.isGlobalScope {
                 globalLeadingChip
             } else if model.returnsToGlobalScope, !model.isAppStepIn {
@@ -1368,6 +1391,7 @@ struct AppChatPromptPill: View {
                             .font(.system(size: DockFieldLines.fontSize, weight: .medium))
                             .foregroundStyle(.secondary.opacity(0.6))
                             .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
                 } else if let submode = model.fileSubmode {
                     if submode.query.isEmpty {
@@ -1375,9 +1399,11 @@ struct AppChatPromptPill: View {
                             .font(.system(size: DockFieldLines.fontSize, weight: .medium))
                             .foregroundStyle(.secondary.opacity(0.65))
                             .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
                 } else if model.query.isEmpty {
                     placeholder
+                        .accessibilityHidden(true)
                 }
                 // What Tab would complete to, greyed behind the caret. Drawn in the field's
                 // own metrics with the typed part transparent, so the ghost lines up with
@@ -1399,11 +1425,30 @@ struct AppChatPromptPill: View {
                     .font(.system(size: DockFieldLines.fontSize, weight: .medium))
                     .lineLimit(1)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
                 // Wraps and grows upward to three lines, then scrolls inside (#189): the
                 // field's width is the shell's and never changes for what is typed.
                 TextField("", text: fieldText, axis: .vertical)
                     .textFieldStyle(.plain)
+                    .accessibilityLabel(
+                        CornerAccessibility.promptFieldLabel(
+                            isGlobalScope: model.isGlobalScope,
+                            isClipboardScope: model.isClipboardScope,
+                            fileSubmodeLabel: model.fileSubmode?.kind.shortLabel,
+                            isExtensionScope: model.showsExtensionPanel,
+                            extensionTitle: model.scopedPlugin?.name,
+                            isCLIScope: model.isCLIScope,
+                            cliCommand: model.cliCommand,
+                            appName: model.appName
+                        )
+                    )
+                    .accessibilityHint(
+                        CornerAccessibility.promptFieldHint(
+                            ghostCompletion: activeGhost,
+                            showsResultsCapsule: model.showResultsCapsule && model.phase == .prompt
+                        )
+                    )
                     .lineLimit(1...DockFieldLines.maximum)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         let lines = DockFieldLines.lines(measuredTextHeight: height)
@@ -1767,6 +1812,7 @@ struct AppChatPromptPill: View {
                 }
                 .frame(width: 38, height: 38)
                 .padding(.trailing, 14)
+                .accessibilityHidden(true)
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 .animation(.easeOut(duration: 0.1), value: model.focusedMenuIndex)
             }
@@ -1849,6 +1895,7 @@ struct AppChatPromptPill: View {
                 }
                 .buttonStyle(.plain)
                 .help("Stop")
+                .accessibilityLabel("Stop generating")
                 .transition(.opacity)
             } else if model.isCLIScope,
                 !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1865,6 +1912,7 @@ struct AppChatPromptPill: View {
                 }
                 .buttonStyle(.plain)
                 .help("Ask \(model.cliCommand)")
+                .accessibilityLabel("Ask \(model.cliCommand)")
                 .transition(.opacity)
             } else if !model.isSearchField,
                 !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1879,6 +1927,7 @@ struct AppChatPromptPill: View {
                 }
                 .buttonStyle(.plain)
                 .help("Send")
+                .accessibilityLabel("Send message")
                 .transition(.opacity)
             }
 
@@ -1945,6 +1994,7 @@ struct AppChatPromptPill: View {
         }
         .buttonStyle(.plain)
         .help("Show the current selection")
+        .accessibilityLabel("Show current selection")
         .transition(.opacity.combined(with: .scale(scale: 0.85)))
     }
 
@@ -1959,6 +2009,7 @@ struct AppChatPromptPill: View {
         }
         .buttonStyle(.plain)
         .help("Open the clipboard")
+        .accessibilityLabel("Open clipboard")
         .transition(.opacity.combined(with: .scale(scale: 0.85)))
     }
 
@@ -1982,6 +2033,7 @@ struct AppChatPromptPill: View {
         .menuIndicator(.hidden)
         .frame(width: 26, height: 26)
         .help("Add context")
+        .accessibilityLabel("Add attachment or context")
     }
 
     /// The App Pet composer's lower row, as Claude lays out its composer (owner 2026-11-12):
@@ -2023,6 +2075,7 @@ struct AppChatPromptPill: View {
         }
         .frame(width: 28, height: 28)
         .help(model.globalTopMatch.map { "Tab to open \($0.title)" } ?? "Search everything")
+        .accessibilityHidden(true)
     }
 
     /// What the field edits: the question, or — while the clipboard board is open — the
@@ -2057,21 +2110,23 @@ struct AppChatPromptPill: View {
             }
             .buttonStyle(.plain)
             .help("Back (Esc)")
+            .accessibilityLabel("Back from Clipboard")
 
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
                 Text("Clipboard")
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(Color.primary.opacity(0.07), in: Capsule())
         }
         .layoutPriority(1)
-        .accessibilityLabel("Back from the clipboard")
     }
 
     /// A tool, a command or a CLI stepped into from Global: the same back chip the clipboard
@@ -2087,52 +2142,54 @@ struct AppChatPromptPill: View {
     }
 
     private var appChip: some View {
-        HStack(spacing: 6) {
-            if let icon = appIcon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 16, height: 16)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                    // Opening an app bar, the bar's own app icon flies here and becomes this
-                    // one: hidden until it lands, then taking over in the same spot, so the
-                    // eye sees one icon, not a second copy fading in beside a moving one
-                    // (owner 2026-09-26).
-                    .opacity(chipIconShown ? 1 : 0)
-                    .animation(chipIconHandover, value: chipIconShown)
-            }
-            Text(model.appName)
-                .font(.system(size: 12.5, weight: .semibold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            // The app's settings card lives in its chip (owner 2026-09-28, layout C). Open, the
-            // gear turns into the arrow that puts it away (owner 2026-10-07). In a
-            // conversation the ⌄ puts the chat sheet away — the header's toggle has the panel
-            // (owner 2026-10-10).
-            Image(systemName: model.phase == .chat || chipIsOpen ? "chevron.down" : "gearshape")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            Color.primary.opacity(chipIsOpen ? 0.16 : 0.09), in: Capsule())
-        .contentShape(Capsule())
-        // Not a popover hanging off the chip (owner 2026-10-07): the app's card opens in the
-        // result board over the field, and in a conversation it is the chat's own side panel.
-        .onTapGesture {
+        Button {
             if model.phase == .chat {
-                model.hideConversation()
+                _ = model.hideConversation()
             } else {
                 model.isShowingScopeCard.toggle()
                 // Open or close the sheet the card is the right half of.
                 model.syncListPhase()
             }
+        } label: {
+            HStack(spacing: 6) {
+                if let icon = appIcon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        // Opening an app bar, the bar's own app icon flies here and becomes this
+                        // one: hidden until it lands, then taking over in the same spot, so the
+                        // eye sees one icon, not a second copy fading in beside a moving one
+                        // (owner 2026-09-26).
+                        .opacity(chipIconShown ? 1 : 0)
+                        .animation(chipIconHandover, value: chipIconShown)
+                        .accessibilityHidden(true)
+                }
+                Text(model.appName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                // The app's settings card lives in its chip (owner 2026-09-28, layout C). Open, the
+                // gear turns into the arrow that puts it away (owner 2026-10-07). In a
+                // conversation the ⌄ puts the chat sheet away — the header's toggle has the panel
+                // (owner 2026-10-10).
+                Image(systemName: model.phase == .chat || chipIsOpen ? "chevron.down" : "gearshape")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                Color.primary.opacity(chipIsOpen ? 0.16 : 0.09), in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
         .help(model.phase == .chat
             ? "Hide the conversation" : "What DoraX can do in \(model.appName)")
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(model.phase == .chat
-            ? "Hide the conversation" : "\(model.appName) settings")
+            ? "Hide conversation" : "\(model.appName) scope settings")
+        .accessibilityValue(chipIsOpen ? "Expanded" : "")
     }
 
     /// The app's card is open over the field. In a conversation the chip hides the chat
@@ -2205,6 +2262,7 @@ struct AppChatPromptPill: View {
                     ? "Unpin \(row.title) from \(model.appName)"
                     : "Pin \(row.title) to \(model.appName)")
                 .accessibilityLabel(pinned ? "Unpin \(row.title)" : "Pin \(row.title)")
+                .accessibilityValue(pinned ? "Pinned" : "Unpinned")
             } else {
                 keepOpenPin
             }
@@ -2243,6 +2301,8 @@ struct AppChatPromptPill: View {
         }
         .buttonStyle(.plain)
         .help(model.isPinned ? "Unpin" : "Keep this open")
+        .accessibilityLabel(model.isPinned ? "Unpin Dock" : "Keep Dock open")
+        .accessibilityValue(model.isPinned ? "Pinned" : "Unpinned")
     }
 
     private func controlGlyph(_ symbol: String, tinted: Bool = false) -> some View {
@@ -2318,13 +2378,15 @@ struct AppChatPromptPill: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: 28)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityHidden(true)
 
             Text(text)
                 .font(.system(size: 11.5, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .accessibilityLabel("Selected text: \(text)")
 
-            Button { model.leaveSelectionScope() } label: {
+            Button { _ = model.leaveSelectionScope() } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -2332,6 +2394,7 @@ struct AppChatPromptPill: View {
             }
             .buttonStyle(.plain)
             .help("Close the selection")
+            .accessibilityLabel("Remove selection")
         }
         .padding(.leading, 6)
         .padding(.trailing, 8)
@@ -2380,6 +2443,13 @@ struct AppChatPromptPill: View {
         .frame(
             width: AppChatPromptMetrics.miniSize.width,
             height: AppChatPromptMetrics.miniSize.height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.appName.isEmpty ? "Expand DoraX chat" : "Expand \(model.appName) chat")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            model.set(model.messages.isEmpty ? .prompt : .chat)
+            CornerDockController.shared.requestComposerFocus()
+        }
     }
 
     private var appIcon: NSImage? {
@@ -2439,11 +2509,13 @@ private struct ScopeBackChip: View {
                     .font(.system(size: 11, weight: .bold))
                     .frame(width: 22, height: 22)
                     .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
                 if let icon {
                     Image(nsImage: icon)
                         .resizable()
                         .frame(width: 16, height: 16)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .accessibilityHidden(true)
                 }
                 // The scope's name is the subject of everything else in this row, so it keeps
                 // its width and the placeholder gives way.
@@ -2483,6 +2555,7 @@ struct GhostTextOverlay: View {
         .font(.system(size: fontSize, weight: .medium))
         .lineLimit(1)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -2492,6 +2565,7 @@ struct GhostTextOverlay: View {
 /// Visible when a conversational query has no high-confidence local match.
 struct ShowResultsCapsule: View {
     @ObservedObject var model: AppChatPromptModel
+    @ScaledMetric(relativeTo: .caption) private var labelSize: CGFloat = 12
 
     var body: some View {
         Button {
@@ -2500,19 +2574,24 @@ struct ShowResultsCapsule: View {
             HStack(spacing: 6) {
                 Image(systemName: "globe")
                     .font(.system(size: 11, weight: .medium))
+                    .accessibilityHidden(true)
                 Image(systemName: "folder")
                     .font(.system(size: 11, weight: .medium))
+                    .accessibilityHidden(true)
                 Text("Show Results")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: min(labelSize, 15), weight: .medium))
                 Text("(\u{2193})")
                     .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Show Results")
+        .accessibilityHint("Press Down Arrow to open search results")
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 }

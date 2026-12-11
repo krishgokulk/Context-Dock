@@ -121,11 +121,13 @@ struct PluginsSettingsPage: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 22))
+                    .font(.title3)
                     .foregroundStyle(color)
+                    .accessibilityHidden(true)
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -158,15 +160,17 @@ struct PluginsSettingsPage: View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.isGlobal
                     ? "Installed to Global Context"
                     : "Installed & automatically bound to \(result.appName)")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                 Text("\(result.registeredCapabilityIDs.count) capabilities · \(result.registeredUTCPConnectionIDs.count) UTCP endpoints · \(result.registeredSkillIDs.count) skills")
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
             Spacer()
             if let bundleID = result.boundBundleID {
                 Button("Open in Apps →") {
@@ -178,14 +182,16 @@ struct PluginsSettingsPage: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel("Open \(result.appName) in Apps")
             }
             Button {
                 boundBanner = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss installation notification")
         }
         .padding(12)
         .background(
@@ -239,15 +245,16 @@ struct PluginsSettingsPage: View {
 
         return HStack(spacing: 12) {
             Image(systemName: pack.icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(pack.name).font(.system(size: 13, weight: .semibold))
+                    Text(pack.name).font(.body.weight(.semibold))
                     Text(scopeBadge)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(pack.targetApp != nil ? .teal : .indigo)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -256,13 +263,14 @@ struct PluginsSettingsPage: View {
                             in: Capsule())
                 }
                 Text(pack.description)
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("\(capCount) capabilit\(capCount == 1 ? "y" : "ies") · \(utcpCount) UTCP endpoint\(utcpCount == 1 ? "" : "s") · \(skillCount) skill\(skillCount == 1 ? "" : "s")")
-                    .font(.system(size: 10.5))
+                    .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
+            .accessibilityElement(children: .combine)
 
             Spacer(minLength: 8)
 
@@ -271,6 +279,7 @@ struct PluginsSettingsPage: View {
             }
             .buttonStyle(.borderless)
             .font(.caption)
+            .accessibilityLabel("Edit \(pack.name) in Creator")
 
             if isInstalled, let bundleID = pack.targetApp?.bundleId {
                 Button("View in Apps") {
@@ -282,14 +291,18 @@ struct PluginsSettingsPage: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel("View \(pack.name) in Apps")
             } else {
-                Button(isInstalled ? "Reinstall" : "Install") {
+                let actionTitle = isInstalled ? "Reinstall" : "Install"
+                Button(actionTitle) {
                     if let result = try? StorePackInstaller.install(pack) {
                         boundBanner = result
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .accessibilityLabel("\(actionTitle) \(pack.name)")
+                .accessibilityInputLabels([actionTitle, "\(actionTitle) \(pack.name)"])
             }
         }
         .padding(.horizontal, 12)
@@ -321,28 +334,32 @@ struct PluginsSettingsPage: View {
                         if index > 0 { Divider().padding(.leading, 44) }
                         HStack(spacing: 12) {
                             AppPackIcon(pack: pack, size: 24)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(pack.name).font(.system(size: 12.5, weight: .medium))
+                                    Text(pack.name).font(.body.weight(.medium))
                                     if pack.sendsDataOut { AppPackSendsDataOutLabel() }
                                 }
                                 Text(pack.counts.summary)
-                                    .font(.system(size: 11))
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
+                            .accessibilityElement(children: .combine)
                             Spacer()
                             Button("Configure") {
                                 AppPackLiveResources.openEditor(for: pack)
                             }
                             .buttonStyle(.borderless)
                             .font(.caption)
-                            Toggle("", isOn: Binding(
+                            .accessibilityLabel("Configure \(pack.name)")
+                            Toggle("Enable \(pack.name)", isOn: Binding(
                                 get: { pack.isEnabled },
                                 set: { AppPackLiveResources.setEnabled($0, pack: pack) }))
                                 .toggleStyle(.switch)
                                 .controlSize(.mini)
                                 .labelsHidden()
+                                .accessibilityLabel("\(pack.name) enabled")
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -391,6 +408,7 @@ struct PluginsSettingsPage: View {
                             Image(systemName: "pin.fill")
                                 .font(.caption2).foregroundStyle(.secondary)
                                 .help("In the corner dock")
+                                .accessibilityLabel("Pinned to corner dock")
                         }
                         if editedShipped.contains(plugin.id) {
                             // Edited built-ins are never overwritten by a new build, so this
@@ -400,11 +418,13 @@ struct PluginsSettingsPage: View {
                                 .font(.caption2).foregroundStyle(.orange)
                                 .help("You edited this built-in — a newer version ships with "
                                     + "the app. Reset from the ••• menu to take it.")
+                                .accessibilityLabel("Edited built-in plugin, reset available in actions menu")
                         }
-                        Toggle("", isOn: Binding(
+                        Toggle("Enable \(plugin.manifest.name)", isOn: Binding(
                             get: { plugin.isEnabled },
                             set: { registry.setEnabled($0, pluginID: plugin.id) }))
                             .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                            .accessibilityLabel("\(plugin.manifest.name) enabled")
                         Menu {
                             Button("Edit in Creator") {
                                 GeneralChatWindowController.shared.showCreator(editing: plugin.manifest)
@@ -429,6 +449,7 @@ struct PluginsSettingsPage: View {
                             Image(systemName: "ellipsis.circle").foregroundStyle(.secondary)
                         }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Actions for \(plugin.manifest.name)")
                     }
                 }
             }
@@ -462,6 +483,8 @@ struct PluginsSettingsPage: View {
                     withAnimation(.smooth(duration: 0.2)) { showsMigrated.toggle() }
                 }
                 .buttonStyle(.borderless).font(.caption)
+                .accessibilityLabel(showsMigrated ? "Hide converted extensions" : "Show converted extensions")
+                .accessibilityValue(showsMigrated ? "Expanded" : "Collapsed")
             }
 
             Text("Every Global Command and Global Extension, converted to a plugin manifest. "

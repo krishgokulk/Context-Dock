@@ -95,6 +95,66 @@ enum GlobalContextRow {
         }
     }
 
+    /// VoiceOver label for a Global Context search document, pairing the title with its
+    /// human-readable source without repeating redundant kind words (e.g. `"Application"`).
+    static func accessibilityLabel(
+        for doc: GlobalSearchService.SearchDocument,
+        kind: String? = nil
+    ) -> String {
+        let sub = subtitle(for: doc)
+        let redundantKind = kind?.caseInsensitiveCompare(sub) == .orderedSame
+            || sub == "Application"
+            || sub == "Running app"
+        return CornerAccessibility.rowLabel(
+            title: doc.title,
+            subtitle: redundantKind ? nil : sub
+        )
+    }
+
+    /// VoiceOver state value for a Global Context search document, ensuring the green running-app
+    /// indicator and menu shortcut are always spoken even when the row is focused.
+    static func accessibilityValue(
+        for doc: GlobalSearchService.SearchDocument,
+        kind: String? = nil,
+        isRunningApp: Bool = false,
+        shortcut: String? = nil
+    ) -> String {
+        let resolvedKind: String? = {
+            if let kind, !kind.isEmpty { return kind }
+            switch doc.action {
+            case .activatePID: return "Running app"
+            case .launchPath, .launchBundleId: return "Application"
+            case .cliScope: return "Command-line tool"
+            case .systemCommandScope: return "System command"
+            case .cachedMenu: return "Menu"
+            case .adapterAction: return "App action"
+            case .userExtension: return "Global Extension"
+            case .plugin: return "Plugin"
+            case .browserURL: return "Web page"
+            }
+        }()
+        return CornerAccessibility.rowValue(
+            kind: resolvedKind,
+            isRunning: isRunningApp,
+            isEnabled: true,
+            statusBadge: nil,
+            shortcut: shortcut
+        )
+    }
+
+    /// VoiceOver hint describing whether Return executes directly or Tab/Right Arrow steps in.
+    static func accessibilityHint(
+        for doc: GlobalSearchService.SearchDocument,
+        verb: String = "Open",
+        stepsIn: Bool = false
+    ) -> String {
+        if stepsIn {
+            return "Press Return or Tab to step in"
+        }
+        let cleanVerb = verb.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleanVerb.isEmpty ? "" : "Press Return to \(cleanVerb.lowercased())"
+    }
+
     /// Run what the row stands for.
     ///
     /// Launching, activating and opening are done here because they are unambiguous. A menu

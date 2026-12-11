@@ -16,6 +16,10 @@ import SwiftUI
 final class CornerDockPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
+    override func cancelOperation(_ sender: Any?) {
+        CornerDockController.shared.performAccessibilityEscape()
+    }
+
     /// The shell window is taller than the screen (~1500pt) so boards never clip, and in
     /// centred mode the bar sits at its top edge. Constrain only the visible bar within the
     /// screen's visible frame so native AppKit dragging is smooth up to every edge.
@@ -186,6 +190,7 @@ final class CornerDockController: NSObject {
     private var stripMenuOpen = false
     /// When the field last folded into the strip, so the hide can wait for that morph.
     private var foldedAt: Date?
+    private var lastAnnouncedPanelTitle = ""
 
     func stripMenuDidChange(open: Bool) {
         guard stripMenuOpen != open else { return }
@@ -245,6 +250,8 @@ final class CornerDockController: NSObject {
         p.isReleasedWhenClosed = false
         p.acceptsMouseMovedEvents = true
         p.identifier = GlassFloatingPanel.identifier
+        p.setAccessibilityRole(.window)
+        p.setAccessibilitySubrole(.floatingWindow)
 
         let host = CornerDockHostView(
             frame: NSRect(origin: .zero, size: CornerDockLayout.panelSize(for: anchor)))
@@ -258,6 +265,7 @@ final class CornerDockController: NSObject {
 
         panel = p
         hostView = host
+        syncPanelAccessibility(shouldShow: false)
         NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: p, queue: .main
         ) { [weak self] _ in
@@ -1150,11 +1158,16 @@ final class CornerDockController: NSObject {
         guard let panel, hidden != isAutoHidden else { return }
         isAutoHidden = hidden
         panel.ignoresMouseEvents = hidden
+        hostView?.setAccessibilityHidden(hidden)
         if !hidden { syncMouseTransparency() }
-        if hidden { pointerVisitedDock = false }
+        if hidden {
+            pointerVisitedDock = false
+            lastAnnouncedPanelTitle = ""
+        }
         let target = hidden ? hiddenPanelOrigin : shownPanelOrigin
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = CornerDockAutoHide.slideDuration
+            context.duration = reduceMotion ? 0.12 : CornerDockAutoHide.slideDuration
             context.timingFunction = CAMediaTimingFunction(
                 name: hidden ? .easeIn : .easeOut)
             panel.animator().setFrame(
@@ -1221,6 +1234,7 @@ final class CornerDockController: NSObject {
         // keystroke — the draft is `@Published` — and without this the corner recomputed
         // its geometry on each one for a card whose size had not changed.
         if rects == hostView.interactiveRects, panel.isVisible == !rects.isEmpty {
+            syncPanelAccessibility(shouldShow: !rects.isEmpty)
             return
         }
         hostView.interactiveRects = rects
@@ -1245,6 +1259,83 @@ final class CornerDockController: NSObject {
             panel.orderOut(nil)
             stopHoverWatch()
         }
+        syncPanelAccessibility(shouldShow: shouldShow)
+    }
+
+    private func syncPanelAccessibility(shouldShow: Bool) {
+        guard let panel, let hostView else { return }
+        let hiddenFromAX = isAutoHidden || !shouldShow
+        hostView.setAccessibilityHidden(hiddenFromAX)
+        let title = CornerAccessibility.panelTitle(
+            isSelectionVisible: selection.phase.isVisible && !selection.isEmbeddedInSidePanel && !selection.isSheetSubmode,
+            isClipboardOpen: showsClipboardBoard || clipboardModel.phase == .expanded,
+            isShelfOpen: shelf.phase.isCardShown,
+            isKeysOverlayOpen: chatPresentation.isShowingKeysOverlay,
+            isGeneralChat: chatPresentation.isVisible && chatPresentation.mode == .general,
+            isDockPhase: chatPresentation.isVisible && chatPresentation.mode != .general && prompt.phase == .dock,
+            isGlobalScope: prompt.isGlobalScope,
+            appName: prompt.appName
+        )
+        if panel.title != title {
+            panel.title = title
+            panel.setAccessibilityTitle(title)
+            panel.setAccessibilityLabel(title)
+        }
+        if !hiddenFromAX, title != lastAnnouncedPanelTitle {
+            lastAnnouncedPanelTitle = title
+            NSAccessibility.post(element: panel, notification: .layoutChanged)
+        } else if hiddenFromAX {
+            lastAnnouncedPanelTitle = ""
+        }
+    }
+
+    /// Fallback Escape / VoiceOver `AXCancel` action when keyboard focus is on a button,
+    /// menu, or strip control outside the prompt `TextField`.
+    func performAccessibilityEscape() {
+        guard !monitorConsumedCurrentKey else { return }
+        if chatPresentation.isShowingKeysOverlay {
+            chatPresentation.dismissKeysOverlay()
+            return
+        }
+        if selection.phase.isVisible {
+            selection.escapePressed()
+            return
+        }
+        if shelf.phase.isCardShown {
+            shelf.collapse()
+            return
+        }
+        if showsClipboardBoard {
+            ClipboardPanelController.shared.closeBoard()
+            return
+        }
+        if prompt.isInFileSubmode {
+            _ = prompt.leaveFileSubmode()
+            return
+        }
+        if showsScopeBoard {
+            prompt.isShowingScopeCard = false
+            return
+        }
+        guard chatPresentation.isVisible else { return }
+        if chatPresentation.mode == .general {
+            chatPresentation.dismiss()
+            return
+        }
+        if prompt.scopedV3Command != nil, ScopedListKeyBridge.shared.closeOverlay?() == true {
+            return
+        }
+        if !prompt.query.isEmpty {
+            prompt.query = ""
+            prompt.queryChanged()
+            return
+        }
+        if prompt.leaveSelectionScope() { return }
+        if prompt.isAnswering {
+            prompt.cancelTurn()
+            return
+        }
+        prompt.dismiss()
     }
 
     /// Hit-test rect for the on-demand Keys reference overlay (#332), or nil when hidden.
@@ -2687,6 +2778,7 @@ struct CornerDockSurface: View {
     @ObservedObject private var chatPresentation = CornerDockController.shared.chatPresentation
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var selectionModel = CornerDockController.shared.selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The same answer `CornerDockLayout.slots` is given, so what is drawn sits exactly
     /// where the shell hit-tests it.
@@ -2733,13 +2825,14 @@ struct CornerDockSurface: View {
             }
         }
         .animation(
-            .spring(response: 0.32, dampingFraction: 0.85),
+            reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.85),
             value: chatPresentation.isShowingKeysOverlay)
     }
 
     /// Raycast and Spotlight parity: in top-down mode (centred launcher), boards and results
     /// glide downwards smoothly from directly beneath the search field. In dock mode, they rise from the bottom.
     private var boardTransition: AnyTransition {
+        if reduceMotion { return .opacity }
         if isTopDown {
             return .asymmetric(
                 insertion: .opacity

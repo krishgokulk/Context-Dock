@@ -35,6 +35,20 @@ struct ChatAttachmentChip: View {
 
     @State private var thumbnail: NSImage?
     @State private var isHovered = false
+    @FocusState private var isRemoveFocused: Bool
+
+    static func attachmentAccessibilityLabel(
+        fileName: String, isImage: Bool, kindLabel: String
+    ) -> String {
+        let noun = isImage ? "Attached image" : "Attached file"
+        let trimmedKind = kindLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKind.isEmpty else { return "\(noun): \(fileName)" }
+        return "\(noun): \(fileName), \(trimmedKind.replacingOccurrences(of: " · ", with: ", "))"
+    }
+
+    static func removeAccessibilityLabel(fileName: String) -> String {
+        "Remove attachment \(fileName)"
+    }
 
     /// Middle-truncated, because both ends carry meaning: the name the user recognises is
     /// at the front and the extension that says what it is is at the back. A tail-truncated
@@ -69,6 +83,15 @@ struct ChatAttachmentChip: View {
         return type.conforms(to: .image)
     }
 
+    private var spokenAttachmentLabel: String {
+        Self.attachmentAccessibilityLabel(
+            fileName: url.lastPathComponent, isImage: isImage, kindLabel: kindLabel)
+    }
+
+    private var spokenRemoveLabel: String {
+        Self.removeAccessibilityLabel(fileName: url.lastPathComponent)
+    }
+
     private var thumbnailSide: CGFloat {
         switch style {
         case .compact: return 28
@@ -97,46 +120,67 @@ struct ChatAttachmentChip: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                 )
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(displayName)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .lineLimit(1)
-                Text(kindLabel)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            attachmentSummaryView(
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(displayName)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                    Text(kindLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            )
 
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .opacity(isHovered ? 1 : 0.45)
+                        .opacity(isHovered || isRemoveFocused ? 1 : 0.55)
                 }
                 .buttonStyle(.plain)
+                .focused($isRemoveFocused)
+                .onKeyPress(.return) {
+                    onRemove()
+                    return .handled
+                }
+                .onKeyPress(.delete) {
+                    onRemove()
+                    return .handled
+                }
                 .help("Remove attachment")
+                .accessibilityLabel(spokenRemoveLabel)
+                .accessibilityHint("Removes this file from the message draft")
+                .accessibilityInputLabels([
+                    spokenRemoveLabel,
+                    "Remove \(url.lastPathComponent)",
+                    "Remove attachment",
+                    "Remove",
+                ])
             }
         }
         .padding(.leading, 6)
         .padding(.trailing, 8)
         .padding(.vertical, 5)
         .background(
-            Color.primary.opacity(isHovered ? 0.12 : 0.08),
+            Color.primary.opacity(isHovered || isRemoveFocused ? 0.12 : 0.08),
             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         )
+        .accessibilityElement(children: .contain)
     }
 
     /// An image is the picture, square-cropped; anything else is a card as tall as an
     /// image tile so a row of mixed attachments keeps one baseline.
     private func tileBody(side: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Group {
+        let tileContent = Group {
             if isImage {
                 preview
                     .frame(width: side, height: side)
@@ -146,6 +190,7 @@ struct ChatAttachmentChip: View {
                     preview
                         .frame(width: side * 0.5, height: side * 0.5)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)
                             .font(.system(size: 11.5, weight: .medium))
@@ -160,31 +205,63 @@ struct ChatAttachmentChip: View {
                 }
                 .padding(.horizontal, 10)
                 .frame(height: side)
-                .background(Color.primary.opacity(isHovered ? 0.12 : 0.08))
+                .background(Color.primary.opacity(isHovered || isRemoveFocused ? 0.12 : 0.08))
             }
         }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        .overlay(alignment: .topTrailing) {
-            if let onRemove {
-                Button(action: onRemove) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(Color.black.opacity(0.72), in: Circle())
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+
+        return attachmentSummaryView(tileContent)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                if let onRemove {
+                    Button(action: onRemove) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(Color.black.opacity(0.72), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(4)
+                    .focused($isRemoveFocused)
+                    .onKeyPress(.return) {
+                        onRemove()
+                        return .handled
+                    }
+                    .onKeyPress(.delete) {
+                        onRemove()
+                        return .handled
+                    }
+                    // Shown on hover or keyboard focus — a permanent ✕ over every picture
+                    // covers the corner of the thing the user is checking before they send,
+                    // while keyboard focus reveals it without trapping sighted Tab users.
+                    .opacity(isHovered || isRemoveFocused ? 1 : 0)
+                    .help("Remove attachment")
+                    .accessibilityLabel(spokenRemoveLabel)
+                    .accessibilityHint("Removes this file from the message draft")
+                    .accessibilityInputLabels([
+                        spokenRemoveLabel,
+                        "Remove \(url.lastPathComponent)",
+                        "Remove attachment",
+                        "Remove",
+                    ])
                 }
-                .buttonStyle(.plain)
-                .padding(4)
-                // Shown on hover, as in the chat apps — a permanent ✕ over every picture
-                // covers the corner of the thing the user is checking before they send.
-                .opacity(isHovered ? 1 : 0)
-                .help("Remove attachment")
-                .accessibilityLabel("Remove \(url.lastPathComponent)")
             }
+            .contentShape(shape)
+            .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func attachmentSummaryView<Content: View>(_ content: Content) -> some View {
+        let base = content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenAttachmentLabel)
+        if let onRemove {
+            base.accessibilityAction(named: spokenRemoveLabel, onRemove)
+        } else {
+            base
         }
-        .contentShape(shape)
     }
 
     @ViewBuilder
