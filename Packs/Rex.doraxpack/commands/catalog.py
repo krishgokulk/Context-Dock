@@ -191,6 +191,7 @@ def build_catalog(rex_bin, server_actions_data, clients_data, sessions_data, cli
     out = []
     sessions = (sessions_data or {}).get("sessions") or []
     session_count = len(sessions)
+    default_sid = (sessions[0].get("session_id") or "").strip() if sessions else ""
 
     # 1. User custom `init.lua` actions -> ALWAYS global, headless via Rex server!
     for act in (server_actions_data or {}).get("actions") or []:
@@ -215,7 +216,7 @@ def build_catalog(rex_bin, server_actions_data, clients_data, sessions_data, cli
             "needs_launch": False,
             "shadows_menu_paths": [],
             "args": args,
-            "run_argv": [rex_bin, "do", name],
+            "run_argv": ([rex_bin, "do", "-s", default_sid, name] if default_sid else [rex_bin, "do", name]),
             "safety": "write",
         })
 
