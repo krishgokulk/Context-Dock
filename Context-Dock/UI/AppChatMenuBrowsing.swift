@@ -2616,9 +2616,21 @@ extension AppChatPromptModel {
             selectionReader.refreshLightweight(from: app)
         }
         let context = selectionReader.current
-        Task { @MainActor [weak self] in
+        Task { [weak self] in
             let result = await AppAdapterManager.shared.execute(
                 action, context: context, targetBundleId: bundleID)
+            if action.type != .aiPrompt {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: action.name,
+                    provider: "deterministic",
+                    receipts: [
+                        DoraXActionReceipt(
+                            command: "adapter_action(\(action.id))",
+                            output: result.1,
+                            success: result.0
+                        )
+                    ])
+            }
             // An AI-prompt action is a question: its resolved prompt is asked here, through
             // the Corner's own ask path, and answered in the Corner chat (task 6). The Dock
             // pre-fills its field with it instead; asked here, the answer is where the user is.
