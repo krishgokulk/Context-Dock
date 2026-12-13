@@ -39,15 +39,17 @@ struct FeedbackSettingsPage: View {
             VStack(alignment: .leading, spacing: 14) {
                 problemDetailsCard
                 turnLogCard
-                FeedbackPreviewCard(
-                    payload: payload,
-                    copiedToClipboard: copiedToClipboard,
-                    onOpenGitHubIssue: openGitHubIssue,
-                    onCopyReport: copyReportToClipboard
-                )
+                FeedbackPreviewCard(payload: payload)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FeedbackActionFooterBar(
+                copiedToClipboard: copiedToClipboard,
+                onOpenGitHubIssue: openGitHubIssue,
+                onCopyReport: copyReportToClipboard
+            )
         }
         .task(id: reloadToken) {
             recordTurnLog = turnLogSink.isEnabled
