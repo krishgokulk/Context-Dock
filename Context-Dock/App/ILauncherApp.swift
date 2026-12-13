@@ -668,7 +668,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Help menu (standard macOS location for problem reporting)
         let helpMenu = NSMenu(title: "Help")
-        let helpMenuItem = NSMenuItem()
+        let helpMenuItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         helpMenuItem.submenu = helpMenu
         let helpReportItem = NSMenuItem(
             title: "Report a Problem…",
@@ -678,9 +678,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         helpReportItem.target = self
         helpMenu.addItem(helpReportItem)
         mainMenu.addItem(helpMenuItem)
-        NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = mainMenu
+        NSApp.helpMenu = helpMenu
     }
 
     @objc func handleShowWindowRequest() {
@@ -737,10 +737,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(
             NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
-        menu.addItem(
-            NSMenuItem(
-                title: "Report a Problem…",
-                action: #selector(showReportProblem), keyEquivalent: ""))
+        let reportMenuItem = NSMenuItem(
+            title: "Report a Problem…",
+            action: #selector(showReportProblem),
+            keyEquivalent: ""
+        )
+        reportMenuItem.target = self
+        menu.addItem(reportMenuItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(
             NSMenuItem(title: "Quit ILauncher", action: #selector(quitApp), keyEquivalent: "q"))
@@ -801,15 +804,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func showReportProblem() {
-        SettingsSearch.open(.feedback)
+        openSettingsWindow(initialPage: .feedback)
     }
 
     @objc func showSettings() {
+        openSettingsWindow(initialPage: nil)
+    }
+
+    func openSettingsWindow(initialPage: SettingsPage?) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
         if let settingsWindow {
             settingsWindow.makeKeyAndOrderFront(nil)
+            if let initialPage {
+                NotificationCenter.default.post(
+                    name: .openSettingsPage,
+                    object: nil,
+                    userInfo: ["page": initialPage.rawValue]
+                )
+                NSAccessibility.post(element: settingsWindow, notification: .layoutChanged)
+            }
             return
         }
 
@@ -842,7 +857,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titlebarAppearsTransparent = false
         window.backgroundColor = NSColor.windowBackgroundColor
         window.isOpaque = true
-        window.contentViewController = NSHostingController(rootView: SettingsView())
+        window.contentViewController = NSHostingController(
+            rootView: SettingsView(initialPage: initialPage ?? .general)
+        )
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 980, height: 640)
         window.level = .normal
@@ -854,6 +871,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // upward and re-resolves the screen, reintroducing the corner bug).
         window.setFrame(frame, display: false)
         window.makeKeyAndOrderFront(nil)
+        if initialPage == .extensionImport {
+            GeneralChatWindowController.shared.showCreator()
+        }
     }
 
     /// Native sidebar-toggle button in the titlebar, leading edge (after the

@@ -2,13 +2,29 @@ import SwiftUI
 import AppKit
 
 struct SettingsView: View {
-    @State private var selectedPage: SettingsPage = .general
+    @State private var selectedPage: SettingsPage
     @State private var integrationDestination: IntegrationDestination?
     // Sidebar visibility lives in shared chrome state so the native titlebar
     // button (added in AppDelegate) toggles the same value.
     @ObservedObject private var chrome = SettingsChromeState.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var sidebarBaseWidth: CGFloat = 204
+
+    init(initialPage: SettingsPage = .general) {
+        if SettingsNavigation.group(for: initialPage).first == .searchSources {
+            _selectedPage = State(initialValue: initialPage)
+            _integrationDestination = State(initialValue: nil)
+        } else if let destination = SettingsRouteResolver.destination(for: initialPage) {
+            _selectedPage = State(initialValue: .integrations)
+            _integrationDestination = State(initialValue: destination)
+        } else if initialPage == .extensionImport {
+            _selectedPage = State(initialValue: .plugins)
+            _integrationDestination = State(initialValue: nil)
+        } else {
+            _selectedPage = State(initialValue: initialPage)
+            _integrationDestination = State(initialValue: nil)
+        }
+    }
 
     private var effectiveSidebarWidth: CGFloat {
         min(max(sidebarBaseWidth, 204), 280)

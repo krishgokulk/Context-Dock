@@ -8,8 +8,8 @@
 // - Turn log stays opt-in (excluded by default), loads asynchronously from an isolated sink
 //   without touching `UserDefaults.standard` (#169), redacts secrets/home paths (#37), and
 //   trims oldest lines to stay within GitHub's URL length limit.
-// - Settings navigation keeps the 8-group sidebar and makes Feedback / Report a Problem
-//   findable from Global Context and Settings search (`B2`).
+// - Settings navigation keeps the 8-group sidebar and makes Feedback / Report a Problem /
+//   Send Feedback findable from Global Context and Settings search (`B2`).
 
 import Foundation
 import Testing
@@ -34,9 +34,9 @@ struct ProblemReportTests {
         let fileURL: URL
         let suiteName: String
 
-        init(enabled: Bool) {
+        init(enabled: Bool) throws {
             suiteName = "ProblemReportTests.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suiteName)!
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
             defaults.set(enabled, forKey: DoraXTurnLog.enabledKey)
             fileURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("problem-report-\(UUID().uuidString).log")
@@ -56,12 +56,13 @@ struct ProblemReportTests {
             .value
     }
 
-    @Test("Settings search finds Feedback for 'feedback' and 'report a problem' while preserving 8 sidebar groups")
+    @Test("Settings search finds Feedback for 'feedback', 'send feedback', and 'report a problem' while preserving 8 sidebar groups")
     func settingsSearchFindsFeedback() {
         #expect(SettingsNavigation.destinations.count == 8)
         #expect(SettingsNavigation.group(for: .feedback) == [.general, .about, .updates, .feedback])
         #expect(SettingsSearch.matches("feedback") == [.feedback])
         #expect(SettingsSearch.matches("settings feedback") == [.feedback])
+        #expect(SettingsSearch.matches("send feedback") == [.feedback])
         #expect(SettingsSearch.matches("report a problem") == [.feedback])
         #expect(SettingsSearch.matches("report bug") == [.feedback])
 
@@ -78,8 +79,8 @@ struct ProblemReportTests {
     }
 
     @Test("One-click default payload includes version and environment, omits turn log, and matches GitHub URL verbatim")
-    func defaultPayloadMatchesEncodedURLVerbatim() {
-        let log = IsolatedTurnLog(enabled: true)
+    func defaultPayloadMatchesEncodedURLVerbatim() throws {
+        let log = try IsolatedTurnLog(enabled: true)
         defer { log.cleanup() }
         log.sink.record("turn prepared — provider=onDevice")
         log.sink.flush()
@@ -111,27 +112,29 @@ struct ProblemReportTests {
         #expect(queryValue("body", in: payload.issueURL) == payload.body)
     }
 
-    @Test("Opting in to turn log attaches sanitized recent lines and keeps preview body identical to URL body")
-    func optInTurnLogSanitizesSecretsAndHomePaths() async {
-        let log = IsolatedTurnLog(enabled: true)
+    @Test("Opting in to turn log attaches sanitized recent lines, redacts Base64/JWT tokens and home paths at boundaries across summary/details/logs, and matches URL body")
+    func optInTurnLogSanitizesSecretsAndHomePaths() async throws {
+        let log = try IsolatedTurnLog(enabled: true)
         defer { log.cleanup() }
 
         log.sink.record("turn prepared — provider=anthropic key=sk-ant-api03-abcdefghijklmnopqrstuvwxyz1234")
-        log.sink.record("trace reading /Users/alice/Documents/secret-plan.md with Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9")
-        log.sink.record("trace github token ghp_1234567890abcdefghijklmnopqrstuvwx gemini AIzaSyA1234567890abcdefghijk_LMNOP")
+        log.sink.record("trace reading /opt/customhome/al/Documents/secret-plan.md and /Users/alice/Desktop/note.md with Bearer eyJhbGci+OiJI/UzI1NiIsInR5cCI6IkpXVCJ9==")
+        log.sink.record("trace github ghp_1234567890abcdefghijklmnopqrstuvwx gemini AIzaSyA1234567890abcdefghijk_LMNOP auth_token=tok_abc+123/xyz==")
         log.sink.flush()
 
+        // Use a short prefix-overlapping custom homePath (`/opt/customhome/al/`) to prove boundary matching
+        // does not corrupt `/opt/customhome/alice/project` into `~ice/project`.
         let excerpt = await ProblemReportBuilder.loadExcerptAsync(
             from: log.fileURL,
             maxLines: 10,
-            homePath: "/Users/alice"
+            homePath: "/opt/customhome/al/"
         )
         #expect(excerpt.fileExists)
         #expect(excerpt.lines.count == 3)
 
         let payload = ProblemReportBuilder.build(
-            summary: "Safari menu click failed with token sk-proj-1234567890abcdefghijkl",
-            details: "Clicked Tab > Duplicate while testing api_key=mySuperSecretKey12345",
+            summary: "Crash opening /opt/customhome/al/work.txt with token sk-proj-1234567890abcdefghijkl",
+            details: "Sibling path /opt/customhome/alice/keep.txt and /Users/bob/private.txt tested with token: myBase64+Secret/Value==",
             environment: ProblemReportEnvironment(
                 appVersion: "Version 1.1 (Build 540)",
                 bundleIdentifier: "com.krishgokul.ContextDock",
@@ -141,24 +144,37 @@ struct ProblemReportTests {
                 providerIsLocal: false
             ),
             includeTurnLog: true,
-            excerpt: excerpt
+            excerpt: excerpt,
+            homePath: "/opt/customhome/al/"
         )
 
         #expect(payload.includedTurnLogLineCount == 3)
+        #expect(payload.title.contains("~/work.txt"))
         #expect(payload.body.contains("Anthropic (Cloud)"))
         #expect(payload.body.contains("## Turn Log Excerpt"))
         #expect(payload.body.contains("Recent turn log (3 sanitized lines)"))
         #expect(payload.body.contains("~/Documents/secret-plan.md"))
+        #expect(payload.body.contains("~/Desktop/note.md"))
+        #expect(payload.body.contains("~/private.txt"))
+        // Boundary check: `/opt/customhome/alice/keep.txt` must NOT be mangled to `~ice/keep.txt`.
+        #expect(payload.body.contains("/opt/customhome/alice/keep.txt"))
+        #expect(!payload.body.contains("~ice/keep.txt"))
 
-        // Secrets and local home username must never appear in title, body, or URL.
         for forbidden in [
             "sk-ant-api03",
             "sk-proj-1234567890",
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+            "eyJhbGci+OiJI/UzI1NiIsInR5cCI6IkpXVCJ9==",
+            "UzI1NiIsInR5cCI6IkpXVCJ9==",
             "ghp_1234567890",
             "AIzaSyA1234567890",
-            "mySuperSecretKey12345",
+            "tok_abc+123/xyz==",
+            "123/xyz==",
+            "myBase64+Secret/Value==",
+            "Secret/Value==",
+            "/opt/customhome/al/work.txt",
+            "/opt/customhome/al/Documents",
             "/Users/alice",
+            "/Users/bob",
         ] {
             #expect(!payload.title.contains(forbidden), "Title leaked \(forbidden)")
             #expect(!payload.body.contains(forbidden), "Body leaked \(forbidden)")
@@ -172,7 +188,7 @@ struct ProblemReportTests {
 
     @Test("Large turn logs seek from tail, drop partial leading lines, and trim oldest lines to fit GitHub URL limit")
     func largeTurnLogTailSeekAndURLBudgetTrimming() throws {
-        let log = IsolatedTurnLog(enabled: false)
+        let log = try IsolatedTurnLog(enabled: false)
         defer { log.cleanup() }
 
         // Write ~120 KB of numbered diagnostic lines so tail seeking (> 64 KB) activates.

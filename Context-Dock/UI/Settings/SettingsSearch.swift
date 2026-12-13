@@ -37,7 +37,7 @@ enum SettingsSearch {
         case .labs: return ["labs", "experimental", "beta", "features"]
         case .advanced: return ["debug", "diagnostics", "developer", "logs"]
         case .about: return ["version", "build", "info"]
-        case .feedback: return ["feedback", "report", "problem", "bug", "issue", "support", "turn", "turns"]
+        case .feedback: return ["feedback", "send", "report", "problem", "bug", "issue", "support", "github", "turn", "turns"]
         default: return []
         }
     }
@@ -75,12 +75,7 @@ enum SettingsSearch {
         // editor before Settings calls makeKeyAndOrderFront (avoids NSUndoReplaceCharacters
         // range crash when clearing the field synchronously on Return).
         DispatchQueue.main.async {
-            AppDelegate.shared?.showSettings()
-            // The settings window has to exist before it can be navigated.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                NotificationCenter.default.post(
-                    name: .openSettingsPage, object: nil, userInfo: ["page": page.rawValue])
-            }
+            AppDelegate.shared?.openSettingsWindow(initialPage: page)
         }
     }
 }

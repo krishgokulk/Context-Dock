@@ -54,6 +54,7 @@ struct AdvancedSettingsPage: View {
                                 )
                             }
                             .accessibilityLabel("Open Report a Problem")
+                            .accessibilityInputLabels(["Open Report a Problem", "Open"])
                         }
                     }
                 }

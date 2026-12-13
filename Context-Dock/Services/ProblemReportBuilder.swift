@@ -74,20 +74,24 @@ nonisolated enum ProblemReportBuilder {
     static let defaultMaxExcerptLines = 25
     static let defaultMaxTailBytes = 65_536
 
+    private static let fallbackEndpointURL = URL(
+        string: "https://github.com/krishgokulk/Context-Dock/issues"
+    )
+
     private static let secretPatterns: [NSRegularExpression] = [
         try? NSRegularExpression(pattern: #"sk-[A-Za-z0-9_-]{16,}"#),
         try? NSRegularExpression(pattern: #"gh[pousr]_[A-Za-z0-9]{20,}"#),
         try? NSRegularExpression(pattern: #"github_pat_[A-Za-z0-9_]{20,}"#),
         try? NSRegularExpression(pattern: #"AIza[A-Za-z0-9_-]{20,}"#),
         try? NSRegularExpression(pattern: #"xox[baprs]-[A-Za-z0-9-]{10,}"#),
-        try? NSRegularExpression(pattern: #"(?i)Bearer\s+[A-Za-z0-9._\-]{12,}"#),
+        try? NSRegularExpression(pattern: #"(?i)Bearer\s+[A-Za-z0-9._+\-/=]{12,}"#),
         try? NSRegularExpression(
-            pattern: #"(?i)(?:api[_-]?key|access[_-]?token|secret|password)\s*[:=]\s*["']?[A-Za-z0-9._\-]{8,}["']?"#
+            pattern: #"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password)\s*[:=]\s*["']?[A-Za-z0-9._+\-/=]{8,}["']?"#
         ),
     ].compactMap { $0 }
 
     private static let genericUserHomePattern: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"/(?:Users|home)/[A-Za-z0-9._-]+"#
+        pattern: #"/(?:Users|home)/[A-Za-z0-9._-]+(?=$|/|\s|["'`),;:])"#
     )
 
     // MARK: - Turn Log Tail Loading
@@ -99,11 +103,12 @@ nonisolated enum ProblemReportBuilder {
         maxTailBytes: Int = defaultMaxTailBytes,
         homePath: String = NSHomeDirectory()
     ) async -> TurnLogExcerpt {
-        loadExcerptSync(
+        loadExcerptCore(
             from: fileURL,
             maxLines: maxLines,
             maxTailBytes: maxTailBytes,
-            homePath: homePath
+            homePath: homePath,
+            respectTaskCancellation: true
         )
     }
 
@@ -113,6 +118,23 @@ nonisolated enum ProblemReportBuilder {
         maxTailBytes: Int = defaultMaxTailBytes,
         homePath: String = NSHomeDirectory()
     ) -> TurnLogExcerpt {
+        loadExcerptCore(
+            from: fileURL,
+            maxLines: maxLines,
+            maxTailBytes: maxTailBytes,
+            homePath: homePath,
+            respectTaskCancellation: false
+        )
+    }
+
+    private static func loadExcerptCore(
+        from fileURL: URL?,
+        maxLines: Int,
+        maxTailBytes: Int,
+        homePath: String,
+        respectTaskCancellation: Bool
+    ) -> TurnLogExcerpt {
+        if respectTaskCancellation && Task.isCancelled { return .empty }
         guard let fileURL,
               FileManager.default.fileExists(atPath: fileURL.path),
               let handle = try? FileHandle(forReadingFrom: fileURL)
@@ -130,6 +152,8 @@ nonisolated enum ProblemReportBuilder {
         let startOffset = totalBytes > boundedTail ? (totalBytes - boundedTail) : 0
         try? handle.seek(toOffset: startOffset)
         let rawData = (try? handle.readToEnd()) ?? Data()
+        if respectTaskCancellation && Task.isCancelled { return .empty }
+
         let decoded = String(decoding: rawData, as: UTF8.self)
 
         var segments = decoded
@@ -142,6 +166,8 @@ nonisolated enum ProblemReportBuilder {
         if startOffset > 0, !decoded.hasPrefix("\n"), segments.count > 1 {
             segments.removeFirst()
         }
+
+        if respectTaskCancellation && Task.isCancelled { return .empty }
 
         let cappedLimit = max(1, maxLines)
         let selected = Array(segments.suffix(cappedLimit))
@@ -171,11 +197,25 @@ nonisolated enum ProblemReportBuilder {
         return current
     }
 
-    static func sanitizeLine(_ line: String, homePath: String = NSHomeDirectory()) -> String {
-        var cleaned = scrubSecrets(line)
-        let trimmedHome = homePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedHome.count > 1, trimmedHome != "/" {
-            cleaned = cleaned.replacing(trimmedHome, with: "~")
+    static func redactHomePaths(_ text: String, homePath: String = NSHomeDirectory()) -> String {
+        guard !text.isEmpty else { return text }
+        var cleaned = text
+        var normalizedHome = homePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        while normalizedHome.count > 1 && normalizedHome.hasSuffix("/") {
+            normalizedHome.removeLast()
+        }
+        if normalizedHome.count > 1,
+           let homeRegex = try? NSRegularExpression(
+               pattern: NSRegularExpression.escapedPattern(for: normalizedHome) + #"(?=$|/|\s|["'`),;:])"#
+           )
+        {
+            let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+            cleaned = homeRegex.stringByReplacingMatches(
+                in: cleaned,
+                options: [],
+                range: range,
+                withTemplate: "~"
+            )
         }
         if let regex = genericUserHomePattern {
             let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
@@ -186,6 +226,15 @@ nonisolated enum ProblemReportBuilder {
                 withTemplate: "~"
             )
         }
+        return cleaned
+    }
+
+    static func redactSecretsAndPaths(_ text: String, homePath: String = NSHomeDirectory()) -> String {
+        redactHomePaths(scrubSecrets(text), homePath: homePath)
+    }
+
+    static func sanitizeLine(_ line: String, homePath: String = NSHomeDirectory()) -> String {
+        var cleaned = redactSecretsAndPaths(line, homePath: homePath)
         // Keep single huge JSON trace lines bounded so one outlier cannot consume the whole URL budget.
         if cleaned.count > 1_200 {
             cleaned = String(cleaned.prefix(1_197)) + "..."
@@ -201,20 +250,23 @@ nonisolated enum ProblemReportBuilder {
         environment: ProblemReportEnvironment,
         includeTurnLog: Bool = false,
         excerpt: TurnLogExcerpt = .empty,
+        homePath: String = NSHomeDirectory(),
         maxEncodedURLLength: Int = maximumEncodedURLLength
     ) -> ProblemReportPayload {
-        let cleanedSummary = scrubSecrets(
+        let cleanedSummary = redactSecretsAndPaths(
             summary
                 .replacing("\n", with: " ")
                 .replacing("\r", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            homePath: homePath
         )
         let title = cleanedSummary.isEmpty
             ? "Problem report — \(environment.appVersion)"
             : String(cleanedSummary.prefix(140))
 
-        let cleanedDetails = scrubSecrets(
-            details.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedDetails = redactSecretsAndPaths(
+            details.trimmingCharacters(in: .whitespacesAndNewlines),
+            homePath: homePath
         )
 
         let problemSection: String
@@ -291,7 +343,7 @@ nonisolated enum ProblemReportBuilder {
         }
 
         let fallback = fitPlainBody(
-            baseSections + "\n\n## Turn Log Excerpt\n_Turn log omitted to stay within browser URL limits. Use Copy Report or attach turns.log manually._",
+            baseSections + "\n\n## Turn Log Excerpt\n_Turn log omitted to stay within browser URL limits. Use Reveal in Finder to attach turns.log manually._",
             title: title,
             maxEncodedURLLength: budget
         )
@@ -340,14 +392,13 @@ nonisolated enum ProblemReportBuilder {
         }
 
         let suffix = "\n\n_(Report text trimmed to fit browser URL limit.)_"
-        var limit = max(120, rawBody.count / 2)
         var low = 64
         var high = rawBody.count
         var bestBody = String(rawBody.prefix(low)) + suffix
         var bestURL = makeIssueURL(title: title, body: bestBody)
 
         while low <= high {
-            limit = (low + high) / 2
+            let limit = (low + high) / 2
             let candidate = String(rawBody.prefix(limit)) + suffix
             let url = makeIssueURL(title: title, body: candidate)
             if url.absoluteString.utf8.count <= maxEncodedURLLength {
@@ -362,12 +413,14 @@ nonisolated enum ProblemReportBuilder {
     }
 
     static func makeIssueURL(title: String, body: String) -> URL {
-        var components = URLComponents(string: newIssueEndpoint)!
+        guard var components = URLComponents(string: newIssueEndpoint) else {
+            return fallbackEndpointURL ?? URL(filePath: "/")
+        }
         components.queryItems = [
             URLQueryItem(name: "labels", value: "bug"),
             URLQueryItem(name: "title", value: title),
             URLQueryItem(name: "body", value: body),
         ]
-        return components.url ?? URL(string: newIssueEndpoint)!
+        return components.url ?? fallbackEndpointURL ?? URL(filePath: "/")
     }
 }

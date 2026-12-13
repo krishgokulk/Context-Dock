@@ -48,13 +48,12 @@ struct FeedbackPreviewCard: View {
                         Color(NSColor.textBackgroundColor),
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                     )
-                    .overlay(
+                    .overlay {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                    )
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Exact report payload that will be sent")
-                    .accessibilityValue(payload.body)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Report payload preview")
                 }
 
                 ViewThatFits(in: .horizontal) {
@@ -86,7 +85,7 @@ struct FeedbackPreviewCard: View {
             )
         }
         .buttonStyle(.bordered)
-        .accessibilityLabel(copiedToClipboard ? "Copied Report" : "Copy Report")
+        .accessibilityInputLabels(["Copy Report"])
         .accessibilityHint("Copies the exact report title and body shown above to the clipboard.")
     }
 }
@@ -124,6 +123,13 @@ private struct FeedbackInclusionBadges: View {
                 icon: "lock.fill",
                 text: "Turn log not attached",
                 tint: .secondary
+            )
+        }
+        if payload.wasTrimmedToFitURL {
+            FeedbackPillBadge(
+                icon: "scissors",
+                text: "Trimmed to fit GitHub URL",
+                tint: .orange
             )
         }
         FeedbackPillBadge(

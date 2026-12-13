@@ -18,15 +18,10 @@ struct FeedbackSettingsPage: View {
     @State private var recordTurnLog = false
     @State private var excerpt: TurnLogExcerpt = .empty
     @State private var payload: ProblemReportPayload
+    @State private var reloadToken = 0
+    @State private var announceNextReload = false
     @State private var copiedToClipboard = false
     @State private var copyResetTask: Task<Void, Never>?
-
-    @FocusState private var focusedField: Field?
-
-    private enum Field: Hashable {
-        case summary
-        case details
-    }
 
     init(turnLogSink: DoraXTurnLog.Sink = DoraXTurnLog.standard) {
         self.turnLogSink = turnLogSink
@@ -54,20 +49,23 @@ struct FeedbackSettingsPage: View {
             .padding(28)
             .frame(maxWidth: 760, alignment: .leading)
         }
-        .task {
+        .task(id: reloadToken) {
             recordTurnLog = turnLogSink.isEnabled
-            await reloadTurnLog()
+            let shouldAnnounce = announceNextReload
+            announceNextReload = false
+            await reloadTurnLog(announceResult: shouldAnnounce)
+        }
+        .task {
             for await _ in NotificationCenter.default.notifications(
                 named: NSApplication.didBecomeActiveNotification
             ) {
-                recordTurnLog = turnLogSink.isEnabled
-                await reloadTurnLog()
+                reloadToken &+= 1
             }
         }
         .onChange(of: summary) { _, _ in rebuildPayload() }
         .onChange(of: details) { _, _ in rebuildPayload() }
         .onChange(of: includeTurnLog) { _, _ in rebuildPayload() }
-        .onChange(of: settings.selectedAIProvider) { _, _ in rebuildPayload() }
+        .onChange(of: currentEnvironment) { _, _ in rebuildPayload() }
         .onChange(of: recordTurnLog) { _, enabled in
             if turnLogSink.defaults.bool(forKey: DoraXTurnLog.enabledKey) != enabled {
                 turnLogSink.defaults.set(enabled, forKey: DoraXTurnLog.enabledKey)
@@ -86,30 +84,36 @@ struct FeedbackSettingsPage: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Summary (optional)")
                         .font(.subheadline.weight(.medium))
+                        .accessibilityHidden(true)
                     TextField("Short summary — e.g. Safari menu command did not run", text: $summary)
                         .textFieldStyle(.roundedBorder)
-                        .focused($focusedField, equals: .summary)
-                        .accessibilityLabel("Problem summary")
+                        .accessibilityLabel("Summary (optional)")
+                        .accessibilityInputLabels(["Summary", "Problem summary"])
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text("What happened & steps to reproduce (optional)")
                         .font(.subheadline.weight(.medium))
-                    TextEditor(text: $details)
-                        .font(.body)
-                        .focused($focusedField, equals: .details)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .frame(minHeight: 84, maxHeight: 150)
-                        .background(
-                            Color(NSColor.textBackgroundColor),
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                        )
-                        .accessibilityLabel("What happened and steps to reproduce")
+                        .accessibilityHidden(true)
+                    TextField(
+                        "Steps to reproduce, what happened, and what you expected…",
+                        text: $details,
+                        axis: .vertical
+                    )
+                    .lineLimit(4...8)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .padding(8)
+                    .background(
+                        Color(NSColor.textBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    }
+                    .accessibilityLabel("What happened and steps to reproduce (optional)")
+                    .accessibilityInputLabels(["What happened", "Steps to reproduce"])
                 }
 
                 Text("You can also open the prefilled GitHub issue right away with one click below and fill in details in your browser.")
@@ -147,12 +151,7 @@ struct FeedbackSettingsPage: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .disabled(excerpt.isEmpty)
-                        .accessibilityLabel("Include Recent Turn Log")
-                        .accessibilityValue(
-                            excerpt.isEmpty
-                                ? "Unavailable, no turn log lines recorded"
-                                : (includeTurnLog ? "On" : "Off")
-                        )
+                        .accessibilityHint(excerpt.isEmpty ? "No turn log lines recorded yet." : "")
                 }
 
                 Divider()
@@ -182,17 +181,16 @@ struct FeedbackSettingsPage: View {
         Toggle("Record Diagnostic Turn Log", isOn: $recordTurnLog)
             .labelsHidden()
             .toggleStyle(.switch)
-            .accessibilityLabel("Record Diagnostic Turn Log")
     }
 
     @ViewBuilder
     private var turnLogUtilityButtons: some View {
         Button("Refresh Log") {
-            Task { await reloadTurnLog() }
+            announceNextReload = true
+            reloadToken &+= 1
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .accessibilityLabel("Refresh Log")
 
         if excerpt.fileExists, let url = turnLogSink.fileURL {
             Button("Reveal in Finder") {
@@ -200,7 +198,6 @@ struct FeedbackSettingsPage: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel("Reveal in Finder")
         }
     }
 
@@ -225,13 +222,24 @@ struct FeedbackSettingsPage: View {
         return "Off by default. Attaches up to \(excerpt.lines.count) recent sanitized \(noun) from turns.log (API tokens and home paths redacted)."
     }
 
-    private func reloadTurnLog() async {
+    private func reloadTurnLog(announceResult: Bool) async {
         let loaded = await ProblemReportBuilder.loadExcerptAsync(from: turnLogSink.fileURL)
+        guard !Task.isCancelled else { return }
         excerpt = loaded
         if loaded.isEmpty && includeTurnLog {
             includeTurnLog = false
         }
         rebuildPayload()
+        if announceResult {
+            let message: String
+            if loaded.isEmpty {
+                message = "No turn log lines recorded yet"
+            } else {
+                let noun = loaded.lines.count == 1 ? "line" : "lines"
+                message = "Loaded \(loaded.lines.count) recent turn log \(noun)"
+            }
+            AccessibilityNotification.Announcement(message).post()
+        }
     }
 
     private func rebuildPayload() {
@@ -245,12 +253,10 @@ struct FeedbackSettingsPage: View {
     }
 
     private func openGitHubIssue() {
-        rebuildPayload()
         NSWorkspace.shared.open(payload.issueURL)
     }
 
     private func copyReportToClipboard() {
-        rebuildPayload()
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(payload.clipboardMarkdown, forType: .string)
