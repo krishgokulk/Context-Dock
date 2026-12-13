@@ -220,7 +220,7 @@ enum CodexCLIService {
         if TaskRunStore.activeRunID != nil {
             return try await runBody()
         }
-        return try await TaskRunStore.shared.track(
+        return try await TaskRunStore.current.track(
             request: prompt,
             provider: AIProvider.chatGPTSubscription.rawValue,
             resumedFrom: nil,

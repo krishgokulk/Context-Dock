@@ -993,14 +993,32 @@ final class DoraXMCPServer: ObservableObject {
         named name: String, arguments: [String: Any], attended: Bool, turn: AgentTurnToken? = nil,
         nested: Bool = false, suppliedTurnID: String? = nil
     ) async -> String {
-        if let turn, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: turn) {
+        if let turn, let budgetMessage = TaskRunStore.current.reserveToolCall(name, token: turn) {
             return "Did not run — \(budgetMessage)"
         }
         let runCall: () async -> String = {
-            await TaskRunStore.shared.withRun(for: turn) {
-                await self.callToolUnbudgeted(
-                    named: name, arguments: arguments, attended: attended, turn: turn,
-                    nested: nested, suppliedTurnID: suppliedTurnID)
+            await TaskRunStore.current.withRun(for: turn) {
+                let outcomeBox = MCPCallOutcomeBox()
+                let output = await MCPCallOutcomeBox.$current.withValue(outcomeBox) {
+                    await self.callToolUnbudgeted(
+                        named: name, arguments: arguments, attended: attended, turn: turn,
+                        nested: nested, suppliedTurnID: suppliedTurnID)
+                }
+                if !nested, !Self.nestedAskToolNames.contains(name) {
+                    let receipt = Self.mcpActionReceipt(
+                        name: name,
+                        arguments: arguments,
+                        output: output,
+                        explicitSuccess: outcomeBox.value
+                    )
+                    if !TaskRunStore.current.recordReceipt(receipt, token: turn) {
+                        TaskRunStore.current.recordStandaloneRun(
+                            request: receipt.command,
+                            provider: "mcpServer",
+                            receipts: [receipt])
+                    }
+                }
+                return output
             }
         }
         if !attended && UnattendedRun.current == nil {
@@ -1023,6 +1041,7 @@ final class DoraXMCPServer: ObservableObject {
                 turnEffect: turnState.effect,
                 surfaceReadsOnly: turnState.surfaceReadsOnly
             ) {
+                Self.noteCallOutcome(false)
                 return refusal
             }
         } else if (hasSuppliedTurnID || turn != nil) && toolEffect.changesSomething {
@@ -1083,6 +1102,7 @@ final class DoraXMCPServer: ObservableObject {
                     scope: self.capabilityTurn?.scope,
                     screen: mode == "screen"
                 )
+                Self.noteCallOutcome(result.success)
                 return result.output
             }
 
@@ -1130,6 +1150,7 @@ final class DoraXMCPServer: ObservableObject {
                 bundleID: resolvedBundle,
                 scope: self.capabilityTurn?.scope
             )
+            Self.noteCallOutcome(result.success)
             return result.output
 
         case "script", "context_dock_script", "dorax_script":
@@ -1151,6 +1172,7 @@ final class DoraXMCPServer: ObservableObject {
                         name: "run_synthesized_script", arguments: scriptArgs),
                     turn: turn, chatScope: nil, attended: attended)
             {
+                Self.noteCallOutcome(false)
                 return stopped.output
             }
             let result = await SynthesizedScriptRunner.run(
@@ -1162,6 +1184,7 @@ final class DoraXMCPServer: ObservableObject {
                 grantedApps: bundleID != nil ? [appName.lowercased(): bundleID!] : [:],
                 userRequest: "MCP tool script"
             )
+            Self.noteCallOutcome(result.success)
             return result.output
 
         case "read_data", "context_dock_read_data", "dorax_read_data":
@@ -1236,10 +1259,14 @@ final class DoraXMCPServer: ObservableObject {
             let query = (arguments["query"] as? String ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return "dorax_find_files needs a query." }
-            return await AgentToolRegistry.runFileSearch(query: query).1
+            let found = await AgentToolRegistry.runFileSearch(query: query)
+            Self.noteCallOutcome(found.0)
+            return found.1
 
         case "dorax_list_shortcuts":
-            return await AgentToolRegistry.runListShortcuts().1
+            let listed = await AgentToolRegistry.runListShortcuts()
+            Self.noteCallOutcome(listed.0)
+            return listed.1
 
         case "dorax_run_shortcut":
             if let target = OutboundGate.target(toolName: "run_shortcut", arguments: arguments),
@@ -1249,12 +1276,14 @@ final class DoraXMCPServer: ObservableObject {
                         name: "run_shortcut", arguments: arguments),
                     turn: turn, chatScope: nil, attended: attended)
             {
+                Self.noteCallOutcome(false)
                 return stopped.output
             }
             let result = await AgentToolRegistry.runRunShortcut(
                 name: arguments["name"] as? String ?? "",
                 input: arguments["input"] as? String,
                 scope: nil, attended: attended)
+            Self.noteCallOutcome(result.success)
             return result.output
 
         case "dorax_write_output_file":
@@ -1263,6 +1292,7 @@ final class DoraXMCPServer: ObservableObject {
                 format: arguments["format"] as? String ?? "",
                 content: arguments["content"] as? String ?? "",
                 scope: nil, attended: attended)
+            Self.noteCallOutcome(result.success)
             return result.output
 
         case "dorax_browser_tabs":
@@ -1361,7 +1391,11 @@ final class DoraXMCPServer: ObservableObject {
             let result = await AgentToolRegistry.shared.dispatch(
                 name: "run_capability", arguments: toolArguments, context: scoped,
                 reserveBudget: false)
-            guard let result else { return "Capabilities are unavailable in this build." }
+            guard let result else {
+                Self.noteCallOutcome(false)
+                return "Capabilities are unavailable in this build."
+            }
+            Self.noteCallOutcome(result.success)
             return result.success ? result.output : "Did not run — \(result.output)"
 
         case "dorax_run_menu_command":
@@ -1407,7 +1441,11 @@ final class DoraXMCPServer: ObservableObject {
                 arguments: ["app": app, "path": path],
                 context: menuContext,
                 reserveBudget: false)
-            guard let result else { return "Menu commands are unavailable in this build." }
+            guard let result else {
+                Self.noteCallOutcome(false)
+                return "Menu commands are unavailable in this build."
+            }
+            Self.noteCallOutcome(result.success)
             return result.success
                 ? (result.output.isEmpty ? "Done — \(app) ▸ \(path)." : result.output)
                 : "Did not run — \(result.output)"

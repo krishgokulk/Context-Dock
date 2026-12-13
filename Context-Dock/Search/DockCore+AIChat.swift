@@ -765,6 +765,16 @@ extension DockCore {
                         // because rows were built per surface.
                         let rows = ChatResultRowMapper.map(
                             ChatResultRowCollector.shared.take(scope: .general))
+                        let resolvedReceipts = self.aiMode.pendingWorkflowResult?.receipts
+                            ?? self.aiMode.pendingEvidenceReceipts
+                        if self.aiMode.pendingWorkflowResult?.taskRunID == nil,
+                           !resolvedReceipts.isEmpty
+                        {
+                            TaskRunStore.current.recordStandaloneRun(
+                                request: query,
+                                provider: "deterministic",
+                                receipts: resolvedReceipts)
+                        }
                         let baseMsg = AIChatMessage(
                             role: .assistant, content: cleaned,
                             appLaunches: launches + rows.apps,
@@ -777,8 +787,7 @@ extension DockCore {
                             // A turn that executed something hands over a typed record, and
                             // its receipts are the ones that ran. The loose field still
                             // serves the paths that have no record to give.
-                            evidenceReceipts: self.aiMode.pendingWorkflowResult?.receipts
-                                ?? self.aiMode.pendingEvidenceReceipts,
+                            evidenceReceipts: resolvedReceipts,
                             subjectiveEvaluation: self.aiMode.pendingSubjectiveEvaluation,
                             enableAppRequest: enableReq,
                             trace: self.aiMode.routerTrace,
@@ -884,6 +893,10 @@ extension DockCore {
                 let outcome = AIWorkerVerification.assess(
                     report: report, task: task, readings: AIWorkerReadings.take(for: task),
                     workspaceIntegrity: .init(before: workspaceBefore, after: workspaceAfter))
+                TaskRunStore.current.recordStandaloneRun(
+                    request: task.goal,
+                    provider: kind.rawValue,
+                    receipts: [outcome.receipt])
                 l2.chatMessages.append(
                     AIChatMessage(
                         role: .assistant,
@@ -3794,6 +3807,10 @@ extension DockCore {
                             // The same mapper as the model stage below: what the replayed
                             // calls read is drawn as cards, not only described.
                             let rows = ChatResultRowMapper.map(saved.rows)
+                            TaskRunStore.current.recordStandaloneRun(
+                                request: query,
+                                provider: "deterministic",
+                                receipts: saved.evidenceReceipts)
                             l2.chatMessages.append(
                                 AIChatMessage(
                                     role: .assistant, content: saved.text,
@@ -3835,6 +3852,10 @@ extension DockCore {
                     {
                         await MainActor.run {
                             self.dockTraceStep("Used saved skill (no model)")
+                            TaskRunStore.current.recordStandaloneRun(
+                                request: query,
+                                provider: "deterministic",
+                                receipts: saved.evidenceReceipts)
                             let rows = ChatResultRowMapper.map(saved.rows)
                             l2.chatMessages.append(
                                 AIChatMessage(

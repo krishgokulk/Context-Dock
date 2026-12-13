@@ -375,7 +375,7 @@ enum ClaudeCodeCLIService {
                     workingDirectory: workingDirectory, refusesChanges: refusesChanges,
                     onProgress: onProgress)
             }
-            return try await TaskRunStore.shared.track(
+            return try await TaskRunStore.current.track(
                 request: prompt,
                 provider: AIProvider.claudeCode.rawValue,
                 resumedFrom: nil,
@@ -487,7 +487,7 @@ enum ClaudeCodeCLIService {
                     // conversation's taint; a fresh record would have forgotten what it read.
                     turn = shared
                     registry.markLiveCLITurn(turn, isLive: true)
-                    TaskRunStore.shared.registerTurn(turn)
+                    TaskRunStore.current.registerTurn(turn)
                     registeredSharedTurn = true
                 } else {
                 let bundleID = AgentToolRegistry.scopedBundleID(for: scope)
@@ -527,7 +527,7 @@ enum ClaudeCodeCLIService {
                     registry.endTurn(cliTurn)
                 } else {
                     registry.markLiveCLITurn(cliTurn, isLive: false)
-                    if registeredSharedTurn { TaskRunStore.shared.unregisterTurn(cliTurn) }
+                    if registeredSharedTurn { TaskRunStore.current.unregisterTurn(cliTurn) }
                 }
                 if let mcpConfigPath { try? FileManager.default.removeItem(atPath: mcpConfigPath) }
             }
@@ -543,7 +543,7 @@ enum ClaudeCodeCLIService {
             if let cliTurn { setStop(cliTurn.id) { control.stop(timedOut: false) } }
             watchdogTask = Task {
                 while !Task.isCancelled && process.isRunning {
-                    guard let state = await TaskRunStore.shared.remainingWallClock(runID: activeRunID)
+                    guard let state = await TaskRunStore.current.remainingWallClock(runID: activeRunID)
                     else { return }
                     if !state.isPaused && state.remaining <= .zero {
                         await MainActor.run {

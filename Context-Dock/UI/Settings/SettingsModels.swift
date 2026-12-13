@@ -19,6 +19,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case appearance
     case hotkeys
     case searchSources
+    case receiptsHistory
     case dataStorage
     case updates
     case labs
@@ -47,6 +48,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: return "Appearance"
         case .hotkeys: return "Shortcuts"
         case .searchSources: return "Search & Actions"
+        case .receiptsHistory: return "Receipts & History"
         case .dataStorage: return "Storage & Backups"
         case .updates: return "Updates"
         case .labs: return "Labs"
@@ -79,6 +81,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: return "Visual preferences for dock and panels."
         case .hotkeys: return "Global keyboard shortcuts and launcher bindings."
         case .searchSources: return "Choose where to search and manage your actions."
+        case .receiptsHistory: return "What DoraX did today and recent runs, with status and verification."
         case .dataStorage: return "Local data, cache, and backups."
         case .updates: return "Version and update policy."
         case .labs: return "Experimental features, off by default."
@@ -107,6 +110,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: return "paintpalette.fill"
         case .hotkeys: return "keyboard.fill"
         case .searchSources: return "magnifyingglass"
+        case .receiptsHistory: return "checklist.checked"
         case .dataStorage: return "internaldrive.fill"
         case .updates: return "arrow.down.circle.fill"
         case .labs: return "flask.fill"
@@ -135,6 +139,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: return .cyan
         case .hotkeys: return .mint
         case .searchSources, .dataStorage: return .brown
+        case .receiptsHistory: return .teal
         case .updates: return .blue
         case .labs: return .purple
         case .advanced: return .gray
@@ -173,7 +178,7 @@ enum SettingsNavigation {
         [.aiProviders],
         [.integrations, .plugins, .mcpServers],
         [.permissions],
-        [.advanced, .dataStorage, .labs]
+        [.advanced, .receiptsHistory, .dataStorage, .labs]
     ]
 
     static let sidebarSections: [SettingsSidebarSection] = [

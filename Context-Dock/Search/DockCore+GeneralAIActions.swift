@@ -733,7 +733,8 @@ extension DockCore {
     private func runGeneralAIAction(
         _ candidate: DoraXActionCandidate,
         alternatives: [DoraXActionCandidate],
-        query: String
+        query: String,
+        existingRunID: UUID? = nil
     ) async -> String {
         let appLabel = candidate.appName ?? "app"
         let intentKey = GeneralAIActionResolver.normalizedIntentKey(query)
@@ -818,14 +819,15 @@ extension DockCore {
                 outcomeText = "I completed the request, but I couldn't verify the final result. "
                     + "\(reason)\(openHint)"
             }
+            var recordedRunID: UUID? = existingRunID
             await MainActor.run {
                 aiMode.loadingStatus = nil
-                var receipts = [DoraXActionReceipt(AIProviderService.ExecutedCommand(
+                var receipts = [DoraXActionReceipt(
                     command: "adapter_action(\(candidate.adapterActionID ?? candidate.capabilityID ?? candidate.id))",
                     output: result.message,
                     success: true,
                     isVerification: false
-                ))]
+                )]
                 // One value decides the chip, the receipt and whether the progress ring
                 // finishes or fails, so those three can no longer disagree about the turn.
                 let outcome = verification.status
@@ -843,21 +845,29 @@ extension DockCore {
                 if let evidence = verification.evidence
                     ?? (outcome == .verified ? "The requested outcome was observed." : nil)
                 {
-                    receipts.append(DoraXActionReceipt(AIProviderService.ExecutedCommand(
+                    receipts.append(DoraXActionReceipt(
                         command: "verify_adapter_outcome(\(candidate.title))",
                         output: evidence,
                         success: outcome.claimsSuccess,
                         isVerification: true
-                    )))
+                    ))
                 }
                 // The typed record of the turn, built where the facts are. The wording is
                 // decided several branches below — one of them re-resolves and runs a second
                 // action — so the answer is attached by whichever surface ends up showing it.
+                let standaloneRun = TaskRunStore.current.recordStandaloneRun(
+                    request: query,
+                    provider: "deterministic",
+                    receipts: receipts,
+                    status: outcome == .contradicted ? .failed : .completed,
+                    failure: outcome == .contradicted ? verification.evidence : nil,
+                    existingRunID: existingRunID)
+                recordedRunID = TaskRunStore.activeRunID ?? standaloneRun?.id ?? existingRunID
                 aiMode.pendingWorkflowResult = GeneralChatWorkflowResult(
                     answer: outcomeText,
                     route: .classifying(candidate.route),
                     executionRoute: candidate.route,
-                    taskRunID: TaskRunStore.activeRunID,
+                    taskRunID: recordedRunID,
                     receipts: receipts,
                     verification: outcome)
                 aiMode.actionProgress = nil
@@ -895,7 +905,8 @@ extension DockCore {
                         let followUp = await runGeneralAIAction(
                             menuCandidate,
                             alternatives: refreshedCandidates.filter { $0.id != menuCandidate.id },
-                            query: query)
+                            query: query,
+                            existingRunID: recordedRunID)
                         // The follow-up ran a second action and left its own record; the
                         // launch that preceded it is context, not a separate turn. Only the
                         // wording needs widening to cover both.
@@ -954,6 +965,21 @@ extension DockCore {
             aiMode.loadingStatus = nil
             aiMode.actionProgress = nil
             aiMode.pendingToolChips = ["\(candidate.title) · \(candidate.routeLabel)"]
+            if !result.wasCancelled {
+                TaskRunStore.current.recordStandaloneRun(
+                    request: query,
+                    provider: "deterministic",
+                    receipts: [
+                        DoraXActionReceipt(
+                            command: "adapter_action(\(candidate.adapterActionID ?? candidate.capabilityID ?? candidate.id))",
+                            output: result.message,
+                            success: false
+                        )
+                    ],
+                    status: .failed,
+                    failure: result.message,
+                    existingRunID: existingRunID)
+            }
         }
         var answer = "That didn't work: \(result.message)"
         // A fallback for a request naming an app has to be in that app. Asked to open App

@@ -11,6 +11,24 @@ struct DataStorageSettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                CardSection(title: "Receipts & History", systemImage: "checklist.checked") {
+                    SettingsPageRow(
+                        icon: "checklist.checked",
+                        iconColor: .teal,
+                        title: "What DoraX Did Today",
+                        subtitle: "Trace executed actions, status, timestamps, and verification receipts."
+                    ) {
+                        Button("Open") {
+                            NotificationCenter.default.post(
+                                name: .openSettingsPage,
+                                object: nil,
+                                userInfo: ["page": SettingsPage.receiptsHistory.rawValue]
+                            )
+                        }
+                        .accessibilityLabel("Open Receipts and History")
+                    }
+                }
+
                 CardSection(title: "Backup & Restore", systemImage: "arrow.up.arrow.down.circle") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Export or import settings, shortcuts, and extensions.")

@@ -89,7 +89,14 @@ enum WindowArrangementFastPath {
             : "Could not apply \(command.title) to \(appName) — the app may not have a resizable window."
         var answer = AppScopedChatService.Answer(
             text: text,
-            toolChips: ["Window: \(command.title) · \(appName)"])
+            toolChips: ["Window: \(command.title) · \(appName)"],
+            evidenceReceipts: [
+                DoraXActionReceipt(
+                    command: "window.\(command.rawValue)(\(appName))",
+                    output: text,
+                    success: ok
+                )
+            ])
         answer.trace = ["Fast-path: window arrangement (0 LLM tokens)"]
         return answer
     }

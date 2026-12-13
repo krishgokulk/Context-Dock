@@ -517,7 +517,7 @@ final class AgentToolRegistry {
             token, userText: userText, promptBlocks: promptBlocks, startsPrivate: startsPrivate,
             startsUntrusted: startsUntrusted)
         turnOrder.append(token)
-        TaskRunStore.shared.registerTurn(token)
+        TaskRunStore.current.registerTurn(token)
         while turnOrder.count > maxLiveTurns {
             // Live CLI turns are never evicted so a long CLI turn isn't refused partway
             // through when follow-up passes or replays open new turns (#504).
@@ -528,7 +528,7 @@ final class AgentToolRegistry {
             callsByTurn.removeValue(forKey: evicted)
             settledByTurn.removeValue(forKey: evicted)
             taint.end(evicted)
-            TaskRunStore.shared.unregisterTurn(evicted)
+            TaskRunStore.current.unregisterTurn(evicted)
         }
         return token
     }
@@ -556,7 +556,7 @@ final class AgentToolRegistry {
     /// the live set to the turns that are actually running.
     func endTurn(_ token: AgentTurnToken) {
         stateByTurn.removeValue(forKey: token)
-        TaskRunStore.shared.unregisterTurn(token)
+        TaskRunStore.current.unregisterTurn(token)
         callsByTurn.removeValue(forKey: token)
         settledByTurn.removeValue(forKey: token)
         taint.end(token)
@@ -963,19 +963,19 @@ final class AgentToolRegistry {
             return stopped
         }
 
-        if reserveBudget, let budgetMessage = TaskRunStore.shared.reserveToolCall(name, token: context.turn) {
+        if reserveBudget, let budgetMessage = TaskRunStore.current.reserveToolCall(name, token: context.turn) {
             return AgentToolResult(
                 success: false, output: budgetMessage,
                 displayCommand: "\(name) (tool budget reached)")
         }
 
         if Self.isReplaySensitive(name: name, arguments: arguments),
-            let checkpoint = TaskRunStore.shared.resumedAction(key: signature)
+            let checkpoint = TaskRunStore.current.resumedAction(key: signature)
         {
             let output = "Resumed from a durable action checkpoint; this side effect was not "
                 + "run twice. Previous result:\n\(checkpoint.output)\n\nPerform a fresh read-only "
                 + "verification before reporting completion."
-            TaskRunStore.shared.finishToolCall(node: name, success: true, output: output)
+            TaskRunStore.current.finishToolCall(node: name, success: true, output: output)
             return AgentToolResult(
                 success: true, output: output,
                 displayCommand: "\(name) (resumed checkpoint)")
@@ -1009,10 +1009,10 @@ final class AgentToolRegistry {
             result.success
                 ? ScopedToolStep.completedLabel(for: name)
                 : ScopedToolStep.failedLabel(for: name))
-        TaskRunStore.shared.finishToolCall(
+        TaskRunStore.current.finishToolCall(
             node: name, success: result.success, output: result.output)
         if result.success, Self.isReplaySensitive(name: name, arguments: arguments) {
-            TaskRunStore.shared.checkpointAction(key: signature, output: result.output)
+            TaskRunStore.current.checkpointAction(key: signature, output: result.output)
         }
         if let turn = context.turn, callsByTurn[turn] != nil {
             callsByTurn[turn]?[signature] = String(result.output.prefix(400))
