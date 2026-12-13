@@ -25,6 +25,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case labs
     case advanced
     case about
+    case feedback
 
     var id: String { rawValue }
 
@@ -54,6 +55,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .labs: return "Labs"
         case .advanced: return "Advanced"
         case .about: return "About"
+        case .feedback: return "Feedback"
         }
     }
 
@@ -87,6 +89,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .labs: return "Experimental features, off by default."
         case .advanced: return "Developer metadata, menu cache, and diagnostics."
         case .about: return "App identity and build information."
+        case .feedback: return "Report a problem and preview what is sent, with an optional turn-log excerpt."
         }
     }
 
@@ -116,6 +119,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .labs: return "flask.fill"
         case .advanced: return "slider.horizontal.3"
         case .about: return "info.circle.fill"
+        case .feedback: return "exclamationmark.bubble.fill"
         }
     }
 
@@ -144,6 +148,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .labs: return .purple
         case .advanced: return .gray
         case .about: return .secondary
+        case .feedback: return .orange
         }
     }
 
@@ -171,7 +176,7 @@ struct SettingsSidebarSection: Identifiable, Equatable, Sendable {
 
 enum SettingsNavigation {
     static let destinations: [[SettingsPage]] = [
-        [.general, .about, .updates],
+        [.general, .about, .updates, .feedback],
         [.appearance],
         [.hotkeys],
         [.searchSources, .extensionsGlobalWithoutSelection, .extensionsGlobalWithSelection, .mediaActions, .workflows],

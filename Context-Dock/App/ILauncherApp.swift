@@ -666,6 +666,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         mainMenu.addItem(editMenuItem)
 
+        // Help menu (standard macOS location for problem reporting)
+        let helpMenu = NSMenu(title: "Help")
+        let helpMenuItem = NSMenuItem()
+        helpMenuItem.submenu = helpMenu
+        let helpReportItem = NSMenuItem(
+            title: "Report a Problem…",
+            action: #selector(showReportProblem),
+            keyEquivalent: ""
+        )
+        helpReportItem.target = self
+        helpMenu.addItem(helpReportItem)
+        mainMenu.addItem(helpMenuItem)
+        NSApp.helpMenu = helpMenu
+
         NSApp.mainMenu = mainMenu
     }
 
@@ -723,6 +737,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(
             NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
+        menu.addItem(
+            NSMenuItem(
+                title: "Report a Problem…",
+                action: #selector(showReportProblem), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(
             NSMenuItem(title: "Quit ILauncher", action: #selector(quitApp), keyEquivalent: "q"))
@@ -780,6 +798,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The hotkey lands here instead: press once to open, press again to dismiss.
     @objc func toggleGeneralChatWindow() {
         GeneralChatWindowController.shared.toggle()
+    }
+
+    @objc func showReportProblem() {
+        SettingsSearch.open(.feedback)
     }
 
     @objc func showSettings() {

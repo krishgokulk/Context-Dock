@@ -48,6 +48,22 @@ struct AboutSettingsPage: View {
                             title: "Gokula Kannan",
                             subtitle: "gokulparkerr@gmail.com"
                         ) { EmptyView() }
+                        Divider()
+                        SettingsPageRow(
+                            icon: "exclamationmark.bubble.fill",
+                            iconColor: .orange,
+                            title: "Report a Problem",
+                            subtitle: "Preview version details and an optional sanitized turn-log excerpt before opening a prefilled issue."
+                        ) {
+                            Button("Report a Problem…") {
+                                NotificationCenter.default.post(
+                                    name: .openSettingsPage,
+                                    object: nil,
+                                    userInfo: ["page": SettingsPage.feedback.rawValue]
+                                )
+                            }
+                            .accessibilityLabel("Report a Problem")
+                        }
                     }
                 }
 

@@ -74,6 +74,8 @@ struct SettingsDetailView: View {
             LabsSettingsPage()
         case .about:
             AboutSettingsPage()
+        case .feedback:
+            FeedbackSettingsPage()
         }
     }
 }

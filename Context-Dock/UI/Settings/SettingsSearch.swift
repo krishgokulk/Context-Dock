@@ -37,6 +37,7 @@ enum SettingsSearch {
         case .labs: return ["labs", "experimental", "beta", "features"]
         case .advanced: return ["debug", "diagnostics", "developer", "logs"]
         case .about: return ["version", "build", "info"]
+        case .feedback: return ["feedback", "report", "problem", "bug", "issue", "support", "turn", "turns"]
         default: return []
         }
     }
