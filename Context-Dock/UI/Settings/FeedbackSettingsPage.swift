@@ -36,7 +36,7 @@ struct FeedbackSettingsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 14) {
                 problemDetailsCard
                 turnLogCard
                 FeedbackPreviewCard(
@@ -46,8 +46,8 @@ struct FeedbackSettingsPage: View {
                     onCopyReport: copyReportToClipboard
                 )
             }
-            .padding(28)
-            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
         }
         .task(id: reloadToken) {
             recordTurnLog = turnLogSink.isEnabled
@@ -80,8 +80,8 @@ struct FeedbackSettingsPage: View {
 
     private var problemDetailsCard: some View {
         CardSection(title: "Report a Problem", systemImage: "exclamationmark.bubble.fill") {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Summary (optional)")
                         .font(.subheadline.weight(.medium))
                         .accessibilityHidden(true)
@@ -91,7 +91,7 @@ struct FeedbackSettingsPage: View {
                         .accessibilityInputLabels(["Summary", "Problem summary"])
                 }
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("What happened & steps to reproduce (optional)")
                         .font(.subheadline.weight(.medium))
                         .accessibilityHidden(true)
@@ -100,7 +100,7 @@ struct FeedbackSettingsPage: View {
                         text: $details,
                         axis: .vertical
                     )
-                    .lineLimit(4...8)
+                    .lineLimit(2...6)
                     .textFieldStyle(.plain)
                     .font(.body)
                     .padding(8)
@@ -115,13 +115,8 @@ struct FeedbackSettingsPage: View {
                     .accessibilityLabel("What happened and steps to reproduce (optional)")
                     .accessibilityInputLabels(["What happened", "Steps to reproduce"])
                 }
-
-                Text("You can also open the prefilled GitHub issue right away with one click below and fill in details in your browser.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         }
     }
 

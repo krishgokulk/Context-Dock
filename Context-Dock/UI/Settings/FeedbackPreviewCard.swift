@@ -14,7 +14,7 @@ struct FeedbackPreviewCard: View {
 
     var body: some View {
         CardSection(title: "What will be sent", systemImage: "eye.fill") {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Opens prefilled in your browser on github.com/krishgokulk/Context-Dock. DoraX sends nothing in the background — you review and submit on GitHub.")
                         .font(.footnote)
@@ -24,7 +24,7 @@ struct FeedbackPreviewCard: View {
                     FeedbackInclusionBadges(payload: payload)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Issue Title") {
                         Text(payload.title)
                             .font(.subheadline.weight(.medium))
@@ -41,9 +41,9 @@ struct FeedbackPreviewCard: View {
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
+                            .padding(10)
                     }
-                    .frame(minHeight: 170, maxHeight: 280)
+                    .frame(minHeight: 112, maxHeight: 220)
                     .background(
                         Color(NSColor.textBackgroundColor),
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -66,7 +66,7 @@ struct FeedbackPreviewCard: View {
                     }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         }
     }
 
