@@ -43,6 +43,19 @@ struct AdvancedSettingsPage: View {
                             Button("Open") { SettingsSearch.open(.labs) }
                                 .accessibilityLabel("Open Labs")
                         }
+                        Divider()
+                        SettingsPageRow(icon: "exclamationmark.bubble", iconColor: .orange, title: "Report a Problem",
+                                        subtitle: "Send feedback with version info and an optional sanitized turn-log excerpt.") {
+                            Button("Open") {
+                                NotificationCenter.default.post(
+                                    name: .openSettingsPage,
+                                    object: nil,
+                                    userInfo: ["page": SettingsPage.feedback.rawValue]
+                                )
+                            }
+                            .accessibilityLabel("Open Report a Problem")
+                            .accessibilityInputLabels(["Open Report a Problem", "Open"])
+                        }
                     }
                 }
 
