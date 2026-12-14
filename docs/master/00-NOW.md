@@ -12,18 +12,20 @@
 
 Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 
-**#38 B5 · Receipts & history** (`in-progress`, draft [PR #540](https://github.com/krishgokulk/Context-Dock/pull/540), CI green; [PR #537](https://github.com/krishgokulk/Context-Dock/pull/537) and [PR #538](https://github.com/krishgokulk/Context-Dock/pull/538) for `#40 B7 · Accessibility`, plus [PR #534](https://github.com/krishgokulk/Context-Dock/pull/534), [PR #535](https://github.com/krishgokulk/Context-Dock/pull/535), and [PR #536](https://github.com/krishgokulk/Context-Dock/pull/536) merged into `general-chat-agent`). Next queued: **#39 B6 · Feedback** (`ready`) + **App Packs extension plan Stage 1** (post-#38 B5) → **#41 B8 · Crash reporting**. (Fix lane: [PR #539](https://github.com/krishgokulk/Context-Dock/pull/539) open, CI failing.)
+None currently `in-progress` ([PR #540](https://github.com/krishgokulk/Context-Dock/pull/540) for `#38 B5 · Receipts & history` and [PR #541](https://github.com/krishgokulk/Context-Dock/pull/541) for `#39 B6 · Feedback` merged into `general-chat-agent`). Next queued: **#41 B8 · Crash reporting + usage counts (opt-in)** (`ready`) → **#51 User-added Global Extensions search** (`ready`), plus **App Packs extension plan Stage 1** (post-#38 B5). (Fix lane: [PR #539](https://github.com/krishgokulk/Context-Dock/pull/539) open, CI failing.)
 
 ## Queued (next)
 
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
-- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538) done; #36 B3 Developer ID deferred to next month; remaining B-items: **#38 B5 Receipts & history** (`in-progress`, PR #540) → **#39 B6 Feedback** (`ready`) → **#41 B8 Crash reporting**.
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item: **#41 B8 Crash reporting** (`ready`).
 - **App Packs extension plan (post-#40 B7 & #38 B5, spec `docs/superpowers/specs/2026-12-07-app-packs-extension-plan.md`):** Stage 1 Rex delta & core safeguards (`rex-mcp.py` typed `send_to_rex_pane`/`run_in_rex_pane` + argv-safe fallback + Swift `rex events` `OSC 7501` stream, pre-read gates, `OutboundGate.TurnTaint` barrier, `ApprovalBinding` 60s expiry + tightened `.restored` + non-idempotent reconciliation, optional `DoraXActionReceipt` evidence fields, `"No independent read-back"` chip copy, calm `App Pet` activation row + `AppScopeCard` Pack/`SolvedSkill` sections) → Stage 2 headless `GitHub.doraxpack` via `AppPetID.cli(command: "gh")` + `@App` Combined Chat promotion → Stage 3 `AgenticAIPackBuilder` v2→v3 + MCP/OAuth introspection.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Hand-check queue
 
+- **PR #541 (`#39 B6 · Feedback`):** Open Settings and search `"feedback"` or `"report a problem"`; verify the live preview shows redacted paths, version info, optional turn-log toggle, and pinned bottom action bar. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
+- **PR #540 (`#38 B5 · Receipts & history`):** Run an action in Corner or General Chat, then open Settings and search `"receipts"` or `"history"` to verify today's actions appear with status, verification state, command, and timestamp. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PRs #537 & #538 (`#40 B7 · Accessibility`):** Turn on VoiceOver (`⌘F5`), run `./scripts/corner.sh general`, and Tab through the General Chat header icon buttons (panel, expand, clear, minimize, pin) so each announces its label; verify Dynamic Type / larger text across Corner, Global Context, and Settings without clipping. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
 - **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
@@ -31,6 +33,12 @@ Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Task #39 (PR #541): B6 · Feedback (2026-12-13):**
+- Added Settings Report a Problem (`FeedbackSettingsPage`, `FeedbackPreviewCard`, `ProblemReportBuilder`, `ProblemReportTests`) with path redaction, live preview of what is sent, optional turn log attachment, VoiceOver/Tab focus polish, 812pt card rail alignment, and pinned bottom action bar (`cb922ed7`).
+
+**Task #38 (PR #540): B5 · Receipts & history (2026-12-13):**
+- Added Receipts & History in Settings (`ReceiptsHistorySettingsPage`, `ReceiptsHistorySubviews`, `ReceiptsHistoryPresentation`, `ReceiptsHistoryTests`) backed by deterministic `TaskRunStore` receipts across chat turns, direct Corner menus, adapter actions, MCP receipts, and skill replay while respecting `#37` privacy boundaries (`cdba41a6`).
 
 **Task #40 (PRs #537, #538): B7 · Accessibility (2026-12-11):**
 - Added VoiceOver labels, values, hints, traits, keyboard navigation, Dynamic Type readability improvements, and approval announcements across Corner/unified dock surfaces, chat cards, approvals, Settings, and General Chat header icon buttons (`ce6ef226`, `3ea949e2`).
@@ -939,9 +947,9 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
-3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · #38 B5 Receipts & history (`in-progress`, PR #540) · #39 B6 Feedback (`ready`) · #41 B8 Crash reporting + usage counts (opt-in).
-4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. Next queue items: #38 (`in-progress`) → #39 (`ready`).
-5. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
+3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · #41 B8 Crash reporting + usage counts (opt-in) (`ready`).
+4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. Next queue items: #41 (`ready`) → #51 (`ready`).
+5. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search (`ready`) · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
 
