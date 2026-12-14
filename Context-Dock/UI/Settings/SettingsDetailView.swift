@@ -56,6 +56,8 @@ struct SettingsDetailView: View {
             MediaActionsSettingsPage()
         case .permissions:
             PermissionsSettingsPage()
+        case .crashAndUsage:
+            CrashUsageSettingsPage()
         case .appearance:
             AppearanceSettingsPage()
         case .hotkeys:

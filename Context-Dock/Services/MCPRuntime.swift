@@ -252,6 +252,7 @@ actor MCPRuntime {
         guard let client = await connectedClient(for: config) else {
             throw MCPClientError.notConnected
         }
+        CrashAndUsageStore.current.recordFeature(.mcpTools)
         return try await client.callTool(name: tool, arguments: arguments)
     }
 
@@ -383,6 +384,7 @@ actor MCPRuntime {
         guard let client = await connectedClient(for: config) else {
             throw MCPClientError.notConnected
         }
+        CrashAndUsageStore.current.recordFeature(.mcpTools)
         return try await client.callTool(name: tool, arguments: arguments)
     }
 
@@ -394,6 +396,7 @@ actor MCPRuntime {
         guard let client = await connectedClient(for: config) else {
             throw MCPClientError.notConnected
         }
+        CrashAndUsageStore.current.recordFeature(.mcpTools)
         return try await client.callTool(name: tool, arguments: arguments)
     }
 

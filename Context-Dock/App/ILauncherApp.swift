@@ -50,6 +50,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// tears down and reinstalls every monitor, so running it twice in a row would drop
     /// the events arriving in between.
     private var lastWakeRecoveryAt: TimeInterval = 0
+    private var sigtermSource: DispatchSourceSignal?
     var hotKeyRef: EventHotKeyRef?
     var eventHandler: EventHandlerRef?
     var contextDockHotKeyRef: EventHotKeyRef?
@@ -240,6 +241,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func configureProductionEnvironment() {
+        // Opt-in crash-free session tracking (no-op when off). Install SIGTERM and power-off
+        // clean-exit hooks so `dev-run.sh` (`pkill`) and macOS restarts never count as crashes.
+        CrashAndUsageStore.shared.recordSessionStart()
+        installCleanShutdownHooks()
+
         // The agent-facing server, only if the user turned it on. Started here rather than
         // lazily: an agent's first tool call must not be the thing that starts the server,
         // or that call fails and the agent concludes the capability does not exist.
@@ -1808,7 +1814,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func installCleanShutdownHooks() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            CrashAndUsageStore.shared.recordCleanShutdown()
+        }
+
+        guard sigtermSource == nil else { return }
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { [weak self] in
+            CrashAndUsageStore.shared.recordCleanShutdown()
+            self?.settings.stopAccessingSearchDirectories()
+            self?.unregisterGlobalHotkey()
+            exit(0)
+        }
+        source.resume()
+        sigtermSource = source
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        CrashAndUsageStore.shared.recordCleanShutdown()
+
         // Stop accessing security-scoped resources
         settings.stopAccessingSearchDirectories()
 

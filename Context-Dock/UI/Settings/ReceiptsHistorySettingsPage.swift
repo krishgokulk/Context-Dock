@@ -46,6 +46,7 @@ struct ReceiptsHistorySettingsPage: View {
             .padding(28)
         }
         .task {
+            CrashAndUsageStore.current.recordFeature(.receiptsHistory)
             await reloadAsync(fromDisk: true)
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 await reloadAsync(fromDisk: true)

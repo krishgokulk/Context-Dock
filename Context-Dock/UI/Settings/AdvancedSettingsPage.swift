@@ -44,6 +44,19 @@ struct AdvancedSettingsPage: View {
                                 .accessibilityLabel("Open Labs")
                         }
                         Divider()
+                        SettingsPageRow(icon: "waveform.path.ecg.rectangle", iconColor: .green, title: "Crash & Usage",
+                                        subtitle: "Inspect opt-in crash-free rate, anonymous per-feature usage counts, and sanitized crash traces.") {
+                            Button("Open") {
+                                NotificationCenter.default.post(
+                                    name: .openSettingsPage,
+                                    object: nil,
+                                    userInfo: ["page": SettingsPage.crashAndUsage.rawValue]
+                                )
+                            }
+                            .accessibilityLabel("Open Crash and Usage")
+                            .accessibilityInputLabels(["Open Crash and Usage", "Open"])
+                        }
+                        Divider()
                         SettingsPageRow(icon: "exclamationmark.bubble", iconColor: .orange, title: "Report a Problem",
                                         subtitle: "Send feedback with version info and an optional sanitized turn-log excerpt.") {
                             Button("Open") {

@@ -2506,16 +2506,21 @@ extension AppChatPromptModel {
                 updateMenuMatches()
             }
             touch()
+            CrashAndUsageStore.current.recordFeature(.globalFind)
             pill.execute()
         case .command(let item):
+            CrashAndUsageStore.current.recordFeature(.globalFind)
             // Finder stepped into from Global is not in front: a command acts on its front
             // window, so Finder comes forward first (owner 2026-10-09).
             if isFinderScope, returnsToGlobalScope {
                 AppActivation.bringForward(bundleID: appBundleID, name: appName)
             }
             runMenuItem(item)
-        case .action(let action): runAdapterAction(action)
+        case .action(let action):
+            CrashAndUsageStore.current.recordFeature(.globalFind)
+            runAdapterAction(action)
         case .app(let entry):
+            CrashAndUsageStore.current.recordFeature(.globalFind)
             // "/" jumped here: into that app's scope, running or not. Nothing is launched —
             // a scope for an app that is not open works through its adapters, CLI tools and
             // skills (owner 2026-10-10).
@@ -2528,6 +2533,7 @@ extension AppChatPromptModel {
             queryChanged()
             touch()
         case .file(let url):
+            CrashAndUsageStore.current.recordFeature(.globalFind)
             query = ""
             updateMenuMatches()
             touch()
@@ -2549,6 +2555,7 @@ extension AppChatPromptModel {
                     query = ""
                     ClipboardPanelController.shared.show()
                 } else {
+                    CrashAndUsageStore.current.recordFeature(.globalFind)
                     scopeIntoCommand(command)
                 }
             }
@@ -2559,20 +2566,24 @@ extension AppChatPromptModel {
                     $0.id == id
                 })
             {
+                CrashAndUsageStore.current.recordFeature(.globalFind)
                 scopeIntoExtension(ext)
             }
         case .global(let doc) where Self.panelPlugin(for: doc, manifest: pluginManifestLookup) != nil:
             // A plugin with a panel opens in this board (D6); a one-shot still just runs.
             if let manifest = Self.panelPlugin(for: doc, manifest: pluginManifestLookup) {
+                CrashAndUsageStore.current.recordFeature(.globalFind)
                 scopeIntoPlugin(manifest)
             }
         case .global(let doc) where isCLIScopeAction(doc.action):
             // Stepping into a tool changes *this* field's scope, so it is done here rather
             // than through the shared controller — which is also what makes it testable.
             if case .cliScope(let command, let displayName) = doc.action {
+                CrashAndUsageStore.current.recordFeature(.globalFind)
                 scopeIntoCLI(command: command, displayName: displayName)
             }
         case .global(let doc):
+            CrashAndUsageStore.current.recordFeature(.globalFind)
             query = ""
             updateMenuMatches()
             touch()

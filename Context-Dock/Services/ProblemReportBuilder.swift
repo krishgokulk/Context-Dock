@@ -60,6 +60,7 @@ nonisolated struct ProblemReportPayload: Equatable, Sendable {
     let issueURL: URL
     let includedTurnLogLineCount: Int
     let wasTrimmedToFitURL: Bool
+    var includedTelemetrySummary: Bool = false
 
     /// Full text placed on the clipboard when the user selects "Copy Report".
     var clipboardMarkdown: String {
@@ -250,6 +251,8 @@ nonisolated enum ProblemReportBuilder {
         environment: ProblemReportEnvironment,
         includeTurnLog: Bool = false,
         excerpt: TurnLogExcerpt = .empty,
+        includeTelemetrySummary: Bool = false,
+        telemetrySnapshot: CrashAndUsageSnapshot? = nil,
         homePath: String = NSHomeDirectory(),
         maxEncodedURLLength: Int = maximumEncodedURLLength
     ) -> ProblemReportPayload {
@@ -280,7 +283,8 @@ nonisolated enum ProblemReportBuilder {
             problemSection = "_Describe what went wrong and what you expected._"
         }
 
-        let baseSections = """
+        let hasTelemetrySection = includeTelemetrySummary && (telemetrySnapshot?.hasAnyRecordedData == true)
+        var baseSections = """
         ## Problem
         \(problemSection)
 
@@ -289,6 +293,12 @@ nonisolated enum ProblemReportBuilder {
         - macOS: \(environment.macOSVersion) (`\(environment.architecture)`)
         - Provider: \(environment.providerName) (\(environment.localityLabel))
         """
+        if hasTelemetrySection, let telemetrySnapshot {
+            baseSections += "\n\n" + TelemetryReportBuilder.problemReportSection(
+                snapshot: telemetrySnapshot,
+                homePath: homePath
+            )
+        }
 
         let budget = max(1_200, maxEncodedURLLength)
 
@@ -303,7 +313,8 @@ nonisolated enum ProblemReportBuilder {
                 body: fittedBase.body,
                 issueURL: fittedBase.url,
                 includedTurnLogLineCount: 0,
-                wasTrimmedToFitURL: fittedBase.trimmed
+                wasTrimmedToFitURL: fittedBase.trimmed,
+                includedTelemetrySummary: hasTelemetrySection
             )
         }
 
@@ -324,7 +335,8 @@ nonisolated enum ProblemReportBuilder {
                     body: candidateBody,
                     issueURL: url,
                     includedTurnLogLineCount: candidateLines.count,
-                    wasTrimmedToFitURL: trimmedForURL
+                    wasTrimmedToFitURL: trimmedForURL,
+                    includedTelemetrySummary: hasTelemetrySection
                 )
             }
             // Drop oldest line first so the latest diagnostic lines around the failure remain.
@@ -352,7 +364,8 @@ nonisolated enum ProblemReportBuilder {
             body: fallback.body,
             issueURL: fallback.url,
             includedTurnLogLineCount: 0,
-            wasTrimmedToFitURL: true
+            wasTrimmedToFitURL: true,
+            includedTelemetrySummary: hasTelemetrySection
         )
     }
 

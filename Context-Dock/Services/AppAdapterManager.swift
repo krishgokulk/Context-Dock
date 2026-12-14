@@ -422,6 +422,8 @@ final class AppAdapterManager: ObservableObject {
             return (false, refusal)
         }
 
+        CrashAndUsageStore.current.recordFeature(.shortcutsAndPacks)
+
         let owningAdapter = adapters.first { $0.actions.contains { $0.id == action.id } }
         let consentBundleId = targetBundleId ?? owningAdapter?.bundleId ?? ""
 

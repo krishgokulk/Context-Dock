@@ -27,6 +27,7 @@ enum SettingsSearch {
         case .plugins: return ["store", "packs", "plugins", "extensions", "install"]
         case .mcpServers: return ["mcp", "server", "servers", "rex", "sse", "stdio", "http", "protocol", "superlogical"]
         case .permissions: return ["permissions", "accessibility", "privacy", "automation", "security", "full", "disk", "access", "microphone", "browser", "safari"]
+        case .crashAndUsage: return ["crash", "crashes", "crashfree", "usage", "counts", "telemetry", "analytics", "health", "metrics", "sessions", "session", "optin"]
         case .appearance: return ["theme", "dark", "light", "look", "colour", "color"]
         case .hotkeys: return ["shortcut", "shortcuts", "keyboard", "keys", "hotkey", "hotkeys"]
         case .searchSources: return ["find", "index", "folders", "search"]

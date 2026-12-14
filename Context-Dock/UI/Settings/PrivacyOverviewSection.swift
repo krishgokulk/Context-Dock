@@ -100,10 +100,27 @@ struct PrivacyOverviewSection: View {
                     }
                     Divider()
                     SettingsPageRow(
-                        icon: "chart.bar.xaxis", iconColor: .gray,
-                        title: "No analytics or crash reporting",
-                        subtitle: "DoraX sends no usage data."
-                    ) { EmptyView() }
+                        icon: settings.optInCrashAndUsageReporting ? "waveform.path.ecg.rectangle.fill" : "chart.bar.xaxis",
+                        iconColor: settings.optInCrashAndUsageReporting ? .green : .gray,
+                        title: settings.optInCrashAndUsageReporting
+                            ? "Crash & anonymous usage counts (opt-in active)"
+                            : "Crash & anonymous usage counts (off by default)",
+                        subtitle: settings.optInCrashAndUsageReporting
+                            ? "Recorded locally on this Mac. Nothing leaves your Mac unless you preview and share a report."
+                            : "DoraX records and sends no usage data or crash diagnostics while off."
+                    ) {
+                        Button("Configure…") {
+                            NotificationCenter.default.post(
+                                name: .openSettingsPage,
+                                object: nil,
+                                userInfo: ["page": SettingsPage.crashAndUsage.rawValue]
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityLabel("Configure Crash and Usage settings")
+                        .accessibilityInputLabels(["Configure", "Configure Crash and Usage"])
+                    }
                 }
             }
         }
@@ -146,7 +163,7 @@ enum PrivacyAccessibility {
     }
 }
 
-private struct BulletLabelStyle: LabelStyle {
+struct BulletLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             configuration.icon

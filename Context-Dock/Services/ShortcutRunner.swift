@@ -219,6 +219,17 @@ class ShortcutRunner {
         _ shortcutName: String,
         with input: DirectInput
     ) async throws -> String {
+        return try await runDirectlyCore(shortcutName, with: input, recordTelemetry: true)
+    }
+
+    private func runDirectlyCore(
+        _ shortcutName: String,
+        with input: DirectInput,
+        recordTelemetry: Bool
+    ) async throws -> String {
+        if recordTelemetry {
+            CrashAndUsageStore.current.recordFeature(.shortcutsAndPacks)
+        }
 
         #if DEBUG
         print("🎯 [ShortcutRunner] DIRECT MODE - Running '\(shortcutName)' with direct input")
@@ -231,7 +242,7 @@ class ShortcutRunner {
         if case .files(let urls) = input, urls.count > 1 {
             var outputs: [String] = []
             for url in urls {
-                let out = try await runDirectly(shortcutName, with: .files([url]))
+                let out = try await runDirectlyCore(shortcutName, with: .files([url]), recordTelemetry: false)
                 if !out.isEmpty { outputs.append(out) }
             }
             return outputs.joined(separator: "\n")

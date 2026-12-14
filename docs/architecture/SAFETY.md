@@ -8,9 +8,10 @@ is what a user needs to trust the app, the second is where each promise is enfor
 ## Part one — for the person using it
 
 **Nothing leaves your Mac except what you send to the AI provider you chose.** No DoraX server, no
-telemetry, no account. Your notes, files, tabs and messages are read locally; only the part
-relevant to your question goes to the model, and if you pick Apple Intelligence, nothing leaves at
-all.
+background telemetry, no account. Opt-in crash diagnostics and anonymous feature counts are off by
+default and stay on this Mac unless you preview and share a report. Your notes, files, tabs and
+messages are read locally; only the part relevant to your question goes to the model, and if you
+pick Apple Intelligence, nothing leaves at all.
 
 **A Pet conversation can only reach its connected participants.** Safari Pet cannot read your
 Notes. If a question needs another app, DoraX previews the required Pet and offers to connect it—
