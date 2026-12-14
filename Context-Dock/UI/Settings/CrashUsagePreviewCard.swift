@@ -34,6 +34,7 @@ struct CrashUsagePreviewCard: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
                     }
+                    .focusable()
                     .frame(minHeight: 120, maxHeight: 220)
                     .background(
                         Color(NSColor.textBackgroundColor),
@@ -173,15 +174,17 @@ private struct TelemetryPillBadge: View {
         HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.caption2.weight(.semibold))
+                .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(text)
                 .font(.caption2.weight(.medium))
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(tint)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(tint.opacity(0.12), in: Capsule())
+        .background(tint.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 }

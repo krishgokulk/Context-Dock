@@ -138,7 +138,8 @@ struct CrashAndUsageTests {
 
         // Write a realistic macOS Monterey+ 2-part .ips file (line 1 header + line 2..N payload)
         // containing a home path and secret token to verify sanitization before disk storage.
-        let ipsHeader = #"{"app_name":"Context-Dock","timestamp":"2026-12-14 18:00:00.00 +0000","incident_id":"INC-4141-ABCD"}"#
+        let crashStamp = ISO8601DateFormatter().string(from: start.addingTimeInterval(120))
+        let ipsHeader = #"{"app_name":"Context-Dock","timestamp":"\#(crashStamp)","incident_id":"INC-4141-ABCD"}"#
         let ipsBody = """
         {
           "procName": "Context-Dock",
@@ -184,10 +185,11 @@ struct CrashAndUsageTests {
         #expect(crash.terminationReason.contains("[REDACTED]"))
         #expect(crash.topFrames.contains { $0.contains("Context-Dock: DockEngine.handleQuery(~/notes.md)") })
 
-        // MetricKit arriving shortly after for the same crash window must NOT double-count crashedSessions.
+        // MetricKit arriving up to 24 hours later for the same crash window must NOT double-count crashedSessions.
         harness.store.ingestMetricKitCrash(
-            incidentID: "mk-duplicate-window",
-            occurredAt: relaunch.addingTimeInterval(-10),
+            incidentID: "mk-duplicate-24h-window",
+            occurredAt: relaunch.addingTimeInterval(43_200),
+            windowBegin: start.addingTimeInterval(-600),
             appVersion: sampleEnvironment.appVersion,
             macOSVersion: sampleEnvironment.macOSVersion,
             architecture: "arm64",
@@ -196,6 +198,10 @@ struct CrashAndUsageTests {
             topFrames: ["Context-Dock + 4096"]
         )
         #expect(harness.store.snapshot().crashedSessions == 1)
+
+        // Malformed .ips lacking app_name / procName is rejected cleanly.
+        let malformedData = Data(#"{"incident_id":"BAD-1"}"#.utf8 + [0x0A] + Data(#"{"exception":{"type":"EXC_CRASH"}}"#.utf8))
+        #expect(IPSReportParser.parse(data: malformedData, fallbackID: "BAD-1") == nil)
     }
 
     @Test("MetricKit upgrades an unclean-exit placeholder without double-counting and ignores pre-opt-in crashes")
@@ -265,10 +271,10 @@ struct CrashAndUsageTests {
     func featureCountsAndChatScopeClassification() throws {
         #expect(DoraXFeature.chatFeature(for: .general) == .generalChat)
         #expect(DoraXFeature.chatFeature(for: .thread(id: "general-archive-1")) == .generalChat)
-        #expect(DoraXFeature.chatFeature(for: .app("com.apple.Safari")) == .appPet)
-        #expect(DoraXFeature.chatFeature(for: .cli("gh")) == .appPet)
+        #expect(DoraXFeature.chatFeature(for: .app(bundleId: "com.apple.Safari")) == .appPet)
+        #expect(DoraXFeature.chatFeature(for: .cli(command: "gh")) == .appPet)
         #expect(DoraXFeature.chatFeature(for: .thread(id: "combined-safari-notes")) == .combinedChat)
-        #expect(DoraXFeature.chatFeature(for: .app("com.apple.Safari"), extraAppNames: ["Notes"]) == .combinedChat)
+        #expect(DoraXFeature.chatFeature(for: .app(bundleId: "com.apple.Safari"), extraAppNames: ["Notes"]) == .combinedChat)
 
         let harness = try IsolatedTelemetryHarness(enabled: true)
         defer { harness.cleanup() }
@@ -277,13 +283,21 @@ struct CrashAndUsageTests {
         harness.store.recordFeature(.globalFind)
         harness.store.recordFeature(.globalFind)
         harness.store.recordFeature(.appPet)
+
+        // Selection Scope turn suppresses its immediate downstream AppScopedChatService `.appPet` count.
+        let now = Date()
+        harness.store.markSelectionTurnDispatched(now: now)
+        harness.store.recordFeature(.selectionScope, now: now)
+        harness.store.recordChatTurn(scope: .app(bundleId: "com.apple.Safari"), now: now.addingTimeInterval(0.2))
         harness.store.flush()
 
         let snap = harness.store.snapshot()
-        #expect(snap.totalFeatureUses == 4)
+        #expect(snap.totalFeatureUses == 5)
+        #expect(snap.count(for: .selectionScope) == 1)
+        #expect(snap.count(for: .appPet) == 1)
         #expect(snap.rankedFeatures.first?.feature == .globalFind)
         #expect(snap.rankedFeatures.first?.count == 3)
-        #expect(snap.rankedFeatures.first?.sharePercentage == 75.0)
+        #expect(snap.rankedFeatures.first?.sharePercentage == 60.0)
     }
 
     @Test("TelemetryReportBuilder matches GitHub URL verbatim, caps URL length, and integrates with ProblemReportBuilder")
@@ -332,6 +346,19 @@ struct CrashAndUsageTests {
         #expect(problemWithTelemetry.includedTelemetrySummary)
         #expect(problemWithTelemetry.body.contains("99.5%"))
         #expect(queryValue("body", in: problemWithTelemetry.issueURL) == problemWithTelemetry.body)
+
+        // When huge details force URL truncation before the telemetry section, `includedTelemetrySummary` reflects reality.
+        let hugeDetails = String(repeating: "long-step ", count: 900)
+        let truncatedProblem = ProblemReportBuilder.build(
+            summary: "Overflow test",
+            details: hugeDetails,
+            environment: sampleEnvironment,
+            includeTelemetrySummary: true,
+            telemetrySnapshot: snap,
+            maxEncodedURLLength: 1_500
+        )
+        #expect(truncatedProblem.wasTrimmedToFitURL)
+        #expect(!truncatedProblem.includedTelemetrySummary)
     }
 
     @Test("Settings search finds Crash & Usage while preserving 8 sidebar groups and existing B5/B6 aliases")

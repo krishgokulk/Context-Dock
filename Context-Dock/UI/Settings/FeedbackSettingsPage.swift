@@ -34,7 +34,6 @@ struct FeedbackSettingsPage: View {
         self.telemetryStore = telemetryStore
         let initialEnvironment = ProblemReportEnvironment.current()
         _recordTurnLog = State(initialValue: turnLogSink.isEnabled)
-        _telemetrySnapshot = State(initialValue: telemetryStore.snapshot())
         _payload = State(
             initialValue: ProblemReportBuilder.build(
                 environment: initialEnvironment
@@ -77,8 +76,8 @@ struct FeedbackSettingsPage: View {
         .onChange(of: includeTurnLog) { _, _ in rebuildPayload() }
         .onChange(of: includeTelemetrySummary) { _, _ in rebuildPayload() }
         .onChange(of: currentEnvironment) { _, _ in rebuildPayload() }
-        .onReceive(NotificationCenter.default.publisher(for: .crashAndUsageDidChange)) { _ in
-            telemetrySnapshot = telemetryStore.snapshot()
+        .onReceive(NotificationCenter.default.publisher(for: .crashAndUsageDidChange)) { note in
+            telemetrySnapshot = (note.object as? CrashAndUsageSnapshot) ?? telemetryStore.snapshot()
             if !telemetrySnapshot.hasAnyRecordedData && includeTelemetrySummary {
                 includeTelemetrySummary = false
             }
@@ -197,10 +196,20 @@ struct FeedbackSettingsPage: View {
                         ? "Off by default. Attaches opt-in crash-free rate (\(telemetrySnapshot.formattedCrashFreePercentage)) and anonymous feature counts."
                         : "No opt-in crash or usage data recorded yet (configure under Privacy & Permissions ▸ Crash & Usage)."
                 ) {
-                    Toggle("Include Crash and Usage Summary", isOn: $includeTelemetrySummary)
+                    Toggle("Include Crash & Usage Summary", isOn: $includeTelemetrySummary)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .disabled(!telemetrySnapshot.hasAnyRecordedData)
+                        .accessibilityInputLabels([
+                            "Include Crash & Usage Summary",
+                            "Include Crash and Usage Summary",
+                            "Crash and Usage Summary",
+                        ])
+                        .accessibilityHint(
+                            telemetrySnapshot.hasAnyRecordedData
+                                ? "Attaches your crash-free percentage and anonymous feature counts to this report."
+                                : "Enable Crash and Usage under Privacy and Permissions first to record data."
+                        )
                 }
             }
         }

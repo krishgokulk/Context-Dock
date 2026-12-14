@@ -315,6 +315,7 @@ nonisolated enum ProblemReportBuilder {
                 includedTurnLogLineCount: 0,
                 wasTrimmedToFitURL: fittedBase.trimmed,
                 includedTelemetrySummary: hasTelemetrySection
+                    && fittedBase.body.contains("## Crash & Anonymous Usage Summary")
             )
         }
 
@@ -366,6 +367,7 @@ nonisolated enum ProblemReportBuilder {
             includedTurnLogLineCount: 0,
             wasTrimmedToFitURL: true,
             includedTelemetrySummary: hasTelemetrySection
+                && fallback.body.contains("## Crash & Anonymous Usage Summary")
         )
     }
 

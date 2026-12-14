@@ -248,9 +248,9 @@ nonisolated enum IPSReportParser {
               let body = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
         else { return nil }
 
-        if let appName = (header["app_name"] as? String) ?? (body["procName"] as? String),
-           !appName.localizedCaseInsensitiveContains("Context-Dock")
-        {
+        guard let appName = (header["app_name"] as? String) ?? (body["procName"] as? String),
+              appName.localizedCaseInsensitiveContains("Context-Dock")
+        else {
             return nil
         }
 
@@ -316,11 +316,11 @@ nonisolated enum IPSReportParser {
 
 // MARK: - Crash & Anonymous Usage Store
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     static let crashAndUsageDidChange = Notification.Name("crashAndUsageDidChange")
 }
 
-final class CrashAndUsageStore: @unchecked Sendable {
+nonisolated final class CrashAndUsageStore: @unchecked Sendable {
     nonisolated static let optInKey = "optInCrashAndUsageReporting"
     nonisolated static let defaultFileURL: URL = ContextDockStore.root
         .appendingPathComponent("crash-usage-telemetry.json")
@@ -341,6 +341,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
     private let isDefaultShared: Bool
     private var cachedSnapshot: CrashAndUsageSnapshot?
     private var pendingFlushWorkItem: DispatchWorkItem?
+    private var pendingSelectionTurnUntil: Date?
     private let flushDelaySeconds: TimeInterval
 
     nonisolated init(
@@ -391,6 +392,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
         architecture: String = ProblemReportEnvironment.currentArchitecture,
         now: Date = Date()
     ) {
+        var latestSnapshot: CrashAndUsageSnapshot?
         queue.sync {
             defaults.set(enabled, forKey: Self.optInKey)
             if enabled {
@@ -414,6 +416,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
                 snap.lastUpdatedAt = now
                 snap.normalize()
                 cachedSnapshot = snap
+                latestSnapshot = snap
                 saveSnapshotLocked(snap)
             } else {
                 pendingFlushWorkItem?.cancel()
@@ -426,13 +429,16 @@ final class CrashAndUsageStore: @unchecked Sendable {
                         cachedSnapshot = snap
                         saveSnapshotLocked(snap)
                     }
+                    latestSnapshot = snap
+                } else {
+                    latestSnapshot = CrashAndUsageSnapshot()
                 }
             }
         }
         if isDefaultShared {
             CrashMetricKitBridge.shared.updateSubscription(enabled: enabled)
         }
-        notifyDidChange()
+        notifyDidChange(snapshot: latestSnapshot)
     }
 
     /// Called once on production app launch. No-op when opt-in is off.
@@ -443,6 +449,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
         now: Date = Date()
     ) {
         guard isEnabled else { return }
+        var latestSnapshot: CrashAndUsageSnapshot?
         queue.sync {
             var snap = loadSnapshotLocked()
             if snap.recordingEnabledSince == nil {
@@ -452,7 +459,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
             if let stale = snap.activeSession {
                 snap.crashedSessions = min(snap.totalSessions, snap.crashedSessions + 1)
                 var prevVersionStats = snap.versionStats[stale.appVersion] ?? VersionSessionStats(
-                    totalSessions: max(1, snap.totalSessions),
+                    totalSessions: 1,
                     crashedSessions: 0
                 )
                 prevVersionStats.crashedSessions = min(
@@ -505,12 +512,13 @@ final class CrashAndUsageStore: @unchecked Sendable {
             snap.lastUpdatedAt = now
             snap.normalize()
             cachedSnapshot = snap
+            latestSnapshot = snap
             saveSnapshotLocked(snap)
         }
         if isDefaultShared {
             CrashMetricKitBridge.shared.updateSubscription(enabled: true)
         }
-        notifyDidChange()
+        notifyDidChange(snapshot: latestSnapshot)
     }
 
     /// Marks the active session cleanly terminated (`applicationWillTerminate`, `SIGTERM`, power-off).
@@ -529,29 +537,63 @@ final class CrashAndUsageStore: @unchecked Sendable {
         }
     }
 
+    /// Marks that `SelectionScopeModel.submit()` just recorded `.selectionScope`, suppressing the
+    /// immediate downstream `AppScopedChatService.send(...)` `.appPet` count for that single turn.
+    nonisolated func markSelectionTurnDispatched(now: Date = Date()) {
+        guard isEnabled else { return }
+        queue.async { [weak self] in
+            self?.pendingSelectionTurnUntil = now.addingTimeInterval(5)
+        }
+    }
+
+    /// Records a chat turn while suppressing duplicate counting for Selection Scope questions.
+    nonisolated func recordChatTurn(
+        scope: GeneralChatScope,
+        extraAppNames: [String] = [],
+        now: Date = Date()
+    ) {
+        guard isEnabled else { return }
+        let feature = DoraXFeature.chatFeature(for: scope, extraAppNames: extraAppNames)
+        queue.async { [weak self] in
+            guard let self, self.isEnabled else { return }
+            if let expiry = self.pendingSelectionTurnUntil {
+                self.pendingSelectionTurnUntil = nil
+                if now <= expiry {
+                    return
+                }
+            }
+            self.incrementFeatureLocked(feature, now: now)
+        }
+    }
+
     /// Increments an anonymous integer counter for a DoraX surface. Fast O(1) no-op when off.
     nonisolated func recordFeature(_ feature: DoraXFeature, now: Date = Date()) {
         guard isEnabled else { return }
         queue.async { [weak self] in
             guard let self, self.isEnabled else { return }
-            var snap = self.loadSnapshotLocked()
-            if snap.recordingEnabledSince == nil {
-                snap.recordingEnabledSince = now
-            }
-            snap.featureCounts[feature.rawValue, default: 0] += 1
-            snap.lastUpdatedAt = now
-            snap.normalize()
-            self.cachedSnapshot = snap
-            self.scheduleFlushLocked()
-            self.notifyDidChange()
+            self.incrementFeatureLocked(feature, now: now)
         }
     }
 
+    private nonisolated func incrementFeatureLocked(_ feature: DoraXFeature, now: Date) {
+        var snap = loadSnapshotLocked()
+        if snap.recordingEnabledSince == nil {
+            snap.recordingEnabledSince = now
+        }
+        snap.featureCounts[feature.rawValue, default: 0] += 1
+        snap.lastUpdatedAt = now
+        snap.normalize()
+        cachedSnapshot = snap
+        scheduleFlushLocked()
+    }
+
     /// Ingests an asynchronous MetricKit crash diagnostic payload.
-    /// Deduplicates against `.ips` and `.uncleanExit` records so `crashedSessions` never double-counts.
+    /// Deduplicates against `.ips` and `.uncleanExit` records across MetricKit's 24-hour payload
+    /// window so `crashedSessions` never double-counts.
     nonisolated func ingestMetricKitCrash(
         incidentID: String,
         occurredAt: Date,
+        windowBegin: Date? = nil,
         appVersion: String,
         macOSVersion: String,
         architecture: String,
@@ -566,8 +608,10 @@ final class CrashAndUsageStore: @unchecked Sendable {
         let sanitizedFrames = Array(
             topFrames.prefix(8).map { ProblemReportBuilder.sanitizeLine($0, homePath: homePath) }
         )
+        let effectiveWindowStart = (windowBegin ?? occurredAt.addingTimeInterval(-86_400)).addingTimeInterval(-60)
+        let effectiveWindowEnd = occurredAt.addingTimeInterval(60)
 
-        var didMutate = false
+        var updatedSnapshot: CrashAndUsageSnapshot?
         queue.sync {
             var snap = loadSnapshotLocked()
             if let enabledSince = snap.recordingEnabledSince,
@@ -583,7 +627,8 @@ final class CrashAndUsageStore: @unchecked Sendable {
             if let placeholderIndex = snap.recentCrashes.firstIndex(where: { record in
                 record.source == .uncleanExit
                     && record.appVersion == appVersion
-                    && abs(record.occurredAt.timeIntervalSince(occurredAt)) <= 86_400
+                    && record.occurredAt >= effectiveWindowStart
+                    && record.occurredAt <= effectiveWindowEnd
             }) {
                 snap.recentCrashes[placeholderIndex].occurredAt = occurredAt
                 snap.recentCrashes[placeholderIndex].signalOrException = sanitizedSignal
@@ -593,9 +638,10 @@ final class CrashAndUsageStore: @unchecked Sendable {
             } else if snap.recentCrashes.contains(where: { record in
                 record.source == .diagnosticReportIPS
                     && record.appVersion == appVersion
-                    && abs(record.occurredAt.timeIntervalSince(occurredAt)) <= 120
+                    && record.occurredAt >= effectiveWindowStart
+                    && record.occurredAt <= effectiveWindowEnd
             }) {
-                // Already captured from `.ips` on session start; do not double-count.
+                // Already captured from `.ips` on session start within this MetricKit window; do not double-count.
                 return
             } else {
                 if snap.totalSessions == 0 {
@@ -628,18 +674,20 @@ final class CrashAndUsageStore: @unchecked Sendable {
             snap.lastUpdatedAt = Date()
             snap.normalize()
             cachedSnapshot = snap
+            updatedSnapshot = snap
             saveSnapshotLocked(snap)
-            didMutate = true
         }
-        if didMutate {
-            notifyDidChange()
+        if let updatedSnapshot {
+            notifyDidChange(snapshot: updatedSnapshot)
         }
     }
 
     nonisolated func clearAllData() {
+        var latestSnapshot: CrashAndUsageSnapshot?
         queue.sync {
             pendingFlushWorkItem?.cancel()
             pendingFlushWorkItem = nil
+            pendingSelectionTurnUntil = nil
             cachedSnapshot = nil
             try? FileManager.default.removeItem(at: fileURL)
             if isEnabled {
@@ -659,10 +707,13 @@ final class CrashAndUsageStore: @unchecked Sendable {
                 )
                 fresh.normalize()
                 cachedSnapshot = fresh
+                latestSnapshot = fresh
                 saveSnapshotLocked(fresh)
+            } else {
+                latestSnapshot = CrashAndUsageSnapshot()
             }
         }
-        notifyDidChange()
+        notifyDidChange(snapshot: latestSnapshot)
     }
 
     // MARK: - Private Helpers
@@ -696,6 +747,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
         if flushDelaySeconds <= 0 {
             if let snap = cachedSnapshot {
                 saveSnapshotLocked(snap)
+                notifyDidChange(snapshot: snap)
             }
             return
         }
@@ -704,6 +756,7 @@ final class CrashAndUsageStore: @unchecked Sendable {
             guard let self, let snap = self.cachedSnapshot else { return }
             self.saveSnapshotLocked(snap)
             self.pendingFlushWorkItem = nil
+            self.notifyDidChange(snapshot: snap)
         }
         pendingFlushWorkItem = item
         queue.asyncAfter(deadline: .now() + flushDelaySeconds, execute: item)
@@ -751,9 +804,18 @@ final class CrashAndUsageStore: @unchecked Sendable {
             else { continue }
 
             let modDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? endedAt
+            let resolvedDate: Date
+            if let parsedDate = parsed.occurredAt,
+               parsedDate >= startedAt.addingTimeInterval(-60),
+               parsedDate <= endedAt.addingTimeInterval(120)
+            {
+                resolvedDate = parsedDate
+            } else {
+                resolvedDate = modDate
+            }
             return CrashDiagnosticRecord(
                 id: parsed.incidentID,
-                occurredAt: parsed.occurredAt ?? modDate,
+                occurredAt: resolvedDate,
                 appVersion: fallbackSession.appVersion,
                 macOSVersion: fallbackSession.macOSVersion,
                 architecture: fallbackSession.architecture,
@@ -766,16 +828,16 @@ final class CrashAndUsageStore: @unchecked Sendable {
         return nil
     }
 
-    private nonisolated func notifyDidChange() {
+    private nonisolated func notifyDidChange(snapshot: CrashAndUsageSnapshot?) {
         DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .crashAndUsageDidChange, object: nil)
+            NotificationCenter.default.post(name: .crashAndUsageDidChange, object: snapshot)
         }
     }
 }
 
 // MARK: - Apple MetricKit Crash Diagnostic Bridge
 
-final class CrashMetricKitBridge: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
+nonisolated final class CrashMetricKitBridge: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     nonisolated static let shared = CrashMetricKitBridge()
     private let lock = NSLock()
     private var isSubscribed = false
@@ -813,6 +875,7 @@ final class CrashMetricKitBridge: NSObject, MXMetricManagerSubscriber, @unchecke
                 CrashAndUsageStore.shared.ingestMetricKitCrash(
                     incidentID: incidentID,
                     occurredAt: payload.timeStampEnd,
+                    windowBegin: payload.timeStampBegin,
                     appVersion: version,
                     macOSVersion: crash.metaData.osVersion,
                     architecture: crash.metaData.platformArchitecture,

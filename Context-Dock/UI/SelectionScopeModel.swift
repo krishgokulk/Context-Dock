@@ -831,6 +831,7 @@ final class SelectionScopeModel: ObservableObject {
     func submit() -> Bool {
         let request = SelectionAskRequest.make(prompt: query, snapshot: snapshot)
         guard !request.prompt.isEmpty else { return false }
+        CrashAndUsageStore.current.markSelectionTurnDispatched()
         CrashAndUsageStore.current.recordFeature(.selectionScope)
         ask(request)
         return true

@@ -14,7 +14,8 @@ struct CrashUsageSettingsPage: View {
     @ObservedObject private var settings = AppSettings.shared
 
     @State private var isOptedIn: Bool
-    @State private var snapshot: CrashAndUsageSnapshot
+    @State private var snapshot = CrashAndUsageSnapshot()
+    @State private var hasTelemetryFile = false
     @State private var payload: TelemetryReportPayload
     @State private var showingClearConfirmation = false
     @State private var copiedToClipboard = false
@@ -25,13 +26,11 @@ struct CrashUsageSettingsPage: View {
     init(store: CrashAndUsageStore = .shared) {
         self.store = store
         let initialEnabled = store.isEnabled
-        let initialSnapshot = store.snapshot()
         let initialEnvironment = ProblemReportEnvironment.current()
         _isOptedIn = State(initialValue: initialEnabled)
-        _snapshot = State(initialValue: initialSnapshot)
         _payload = State(
             initialValue: TelemetryReportBuilder.build(
-                snapshot: initialSnapshot,
+                snapshot: CrashAndUsageSnapshot(),
                 environment: initialEnvironment
             )
         )
@@ -65,7 +64,7 @@ struct CrashUsageSettingsPage: View {
         ) {
             Button("Clear Recorded Data", role: .destructive) {
                 store.clearAllData()
-                reloadState()
+                reloadState(using: nil)
                 AccessibilityNotification.Announcement("Cleared recorded crash and usage data").post()
             }
             Button("Cancel", role: .cancel) {}
@@ -73,14 +72,22 @@ struct CrashUsageSettingsPage: View {
             Text("Deletes crash-usage-telemetry.json from this Mac, resetting session counts, anonymous feature counts, and saved crash summaries.")
         }
         .onAppear {
-            reloadState()
+            reloadState(using: nil)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .crashAndUsageDidChange)) { _ in
-            reloadState()
+        .onReceive(NotificationCenter.default.publisher(for: .crashAndUsageDidChange)) { note in
+            reloadState(using: note.object as? CrashAndUsageSnapshot)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.flush()
-            reloadState()
+            reloadState(using: nil)
+        }
+        .onChange(of: isOptedIn) { _, newValue in
+            guard store.isEnabled != newValue else { return }
+            if store === CrashAndUsageStore.shared {
+                settings.optInCrashAndUsageReporting = newValue
+            }
+            store.setEnabled(newValue)
+            reloadState(using: nil)
         }
         .onChange(of: settings.selectedAIProvider) { _, _ in
             rebuildPayload()
@@ -103,27 +110,15 @@ struct CrashUsageSettingsPage: View {
                         ? "Active on this Mac. Records clean vs crashed sessions, sanitized Context-Dock crash frames, and anonymous per-feature integer counts."
                         : "Off by default. DoraX writes zero usage counters or crash summaries while this switch is off."
                 ) {
-                    Toggle(
-                        "Record crash reports and anonymous usage counts",
-                        isOn: Binding(
-                            get: { isOptedIn },
-                            set: { newValue in
-                                isOptedIn = newValue
-                                if store === CrashAndUsageStore.shared {
-                                    settings.optInCrashAndUsageReporting = newValue
-                                }
-                                store.setEnabled(newValue)
-                                reloadState()
-                            }
-                        )
-                    )
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .accessibilityInputLabels([
-                        "Record crash reports and anonymous usage counts",
-                        "Crash reporting",
-                        "Anonymous usage counts",
-                    ])
+                    Toggle("Record crash reports & anonymous usage counts", isOn: $isOptedIn)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityInputLabels([
+                            "Record crash reports & anonymous usage counts",
+                            "Record crash reports and anonymous usage counts",
+                            "Crash reporting",
+                            "Anonymous usage counts",
+                        ])
                 }
 
                 Divider()
@@ -142,7 +137,7 @@ struct CrashUsageSettingsPage: View {
                     .labelStyle(BulletLabelStyle())
                 }
 
-                if snapshot.hasAnyRecordedData || FileManager.default.fileExists(atPath: store.fileURL.path) {
+                if snapshot.hasAnyRecordedData || hasTelemetryFile {
                     Divider()
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
@@ -172,7 +167,7 @@ struct CrashUsageSettingsPage: View {
 
     @ViewBuilder
     private var storageButtons: some View {
-        if FileManager.default.fileExists(atPath: store.fileURL.path) {
+        if hasTelemetryFile {
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([store.fileURL])
             }
@@ -271,15 +266,17 @@ struct CrashUsageSettingsPage: View {
             HStack(spacing: 5) {
                 Image(systemName: meets ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
                     .accessibilityHidden(true)
                 Text(meets ? "≥ 99.5% target met" : "Below 99.5% target")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(tint)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(tint.opacity(0.12), in: Capsule())
+            .background(tint.opacity(0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1))
             .accessibilityElement(children: .combine)
         } else {
             Text("Target ≥ 99.5%")
@@ -386,18 +383,21 @@ struct CrashUsageSettingsPage: View {
                     ForEach(Array(snapshot.recentCrashes.prefix(5).enumerated()), id: \.element.id) { index, crash in
                         if index > 0 { Divider() }
                         VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(crash.signalOrException)
-                                    .font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text(crash.occurredAt.formatted(date: .abbreviated, time: .shortened))
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(crash.signalOrException)
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(crash.occurredAt.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("\(crash.appVersion) · \(crash.terminationReason)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text("\(crash.appVersion) · \(crash.terminationReason)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .combine)
 
                             if !crash.topFrames.isEmpty {
                                 Text(crash.topFrames.prefix(4).joined(separator: "\n"))
@@ -410,6 +410,7 @@ struct CrashUsageSettingsPage: View {
                                         Color(NSColor.textBackgroundColor),
                                         in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     )
+                                    .accessibilityLabel("Sanitized stack frames for \(crash.signalOrException)")
                             }
                         }
                         .padding(.vertical, 8)
@@ -425,12 +426,13 @@ struct CrashUsageSettingsPage: View {
         ProblemReportEnvironment.current(settings: settings)
     }
 
-    private func reloadState() {
+    private func reloadState(using providedSnapshot: CrashAndUsageSnapshot?) {
         let latestEnabled = store.isEnabled
         if isOptedIn != latestEnabled {
             isOptedIn = latestEnabled
         }
-        snapshot = store.snapshot()
+        snapshot = providedSnapshot ?? store.snapshot()
+        hasTelemetryFile = FileManager.default.fileExists(atPath: store.fileURL.path)
         rebuildPayload()
     }
 
@@ -457,9 +459,10 @@ struct CrashUsageSettingsPage: View {
 
         copyResetTask?.cancel()
         copyResetTask = Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            copiedToClipboard = false
+            do {
+                try await Task.sleep(for: .seconds(2))
+                copiedToClipboard = false
+            } catch {}
         }
     }
 }

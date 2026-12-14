@@ -2506,10 +2506,10 @@ extension AppChatPromptModel {
                 updateMenuMatches()
             }
             touch()
-            CrashAndUsageStore.current.recordFeature(.globalFind)
+            CrashAndUsageStore.current.recordFeature(isGlobalScope ? .globalFind : .appPet)
             pill.execute()
         case .command(let item):
-            CrashAndUsageStore.current.recordFeature(.globalFind)
+            CrashAndUsageStore.current.recordFeature(isGlobalScope ? .globalFind : .appPet)
             // Finder stepped into from Global is not in front: a command acts on its front
             // window, so Finder comes forward first (owner 2026-10-09).
             if isFinderScope, returnsToGlobalScope {
@@ -2517,10 +2517,9 @@ extension AppChatPromptModel {
             }
             runMenuItem(item)
         case .action(let action):
-            CrashAndUsageStore.current.recordFeature(.globalFind)
             runAdapterAction(action)
         case .app(let entry):
-            CrashAndUsageStore.current.recordFeature(.globalFind)
+            CrashAndUsageStore.current.recordFeature(isGlobalScope ? .globalFind : .appPet)
             // "/" jumped here: into that app's scope, running or not. Nothing is launched —
             // a scope for an app that is not open works through its adapters, CLI tools and
             // skills (owner 2026-10-10).
@@ -2533,7 +2532,7 @@ extension AppChatPromptModel {
             queryChanged()
             touch()
         case .file(let url):
-            CrashAndUsageStore.current.recordFeature(.globalFind)
+            CrashAndUsageStore.current.recordFeature(isGlobalScope ? .globalFind : .appPet)
             query = ""
             updateMenuMatches()
             touch()
@@ -2583,7 +2582,11 @@ extension AppChatPromptModel {
                 scopeIntoCLI(command: command, displayName: displayName)
             }
         case .global(let doc):
-            CrashAndUsageStore.current.recordFeature(.globalFind)
+            if case .adapterAction = doc.action {
+                // `AppAdapterManager.execute` records `.shortcutsAndPacks` once; avoid double-counting.
+            } else {
+                CrashAndUsageStore.current.recordFeature(.globalFind)
+            }
             query = ""
             updateMenuMatches()
             touch()

@@ -1578,8 +1578,9 @@ enum AppScopedChatService {
         /// without passes nil and loses nothing.
         onStatus: ((String) -> Void)? = nil
     ) async throws -> Answer {
-        CrashAndUsageStore.current.recordFeature(
-            DoraXFeature.chatFeature(for: scope, extraAppNames: extraAppNames)
+        CrashAndUsageStore.current.recordChatTurn(
+            scope: scope,
+            extraAppNames: extraAppNames
         )
         // One record per turn in the turn log, when it is on: the prompt's sections, every
         // provider pass, and the checks that fired, whichever route the turn takes below.
