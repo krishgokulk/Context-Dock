@@ -1,65 +1,73 @@
-# 00 — Model routing and context diet
+# 00 — Model routing, multi-pool quota economy, and context diet
 
-Claude Code runs **one model per session**; it does not switch per task. Economy comes from (a) the
-session's model, (b) the subagents in `.claude/agents/`, and (c) loading less into context.
+Work in this repository spans **four independent quota pools**:
 
-**The default is Sonnet, enforced.** `.claude/settings.json` pins `"model": "sonnet"`, so every
-session that opens this project — including `/loop /builder` — starts on Sonnet, not Opus. Opus is
-~5× the cost per token; defaulting to it is how a 5-hour limit vanishes in half a day. Opt *up*
-deliberately with `/model opus` only for the two jobs below that need it; never leave a build session
-on Opus.
+1. **Gemini Web (`agx` / `gemini-web-neon`)** — separate Google Gemini Web Pro pool (`4 Neon Pro`, `effort=max`). Costs **0%** of Antigravity, Claude, or Codex IDE quotas.
+2. **Antigravity (`Gemini Models` + `Claude & GPT Models`)** — two separate weekly/5-hour meters inside Antigravity IDE/CLI, plus lightweight `flash` / `flash_lite` subagents and `run_workflow`.
+3. **Claude Code (`Opus` / `Sonnet` / `Haiku`)** — `.claude/settings.json` pins `"model": "sonnet"` by default so `/loop /builder` never accidentally burns Opus (~5× token cost).
+4. **Codex (`gpt-5.4` / `codex` / `mini`)** — `.codex/agents/*.toml` + MCP servers, acting as a parallel or failover builder/reviewer pool.
 
-## Which model for which job
+Because **the repo is the handoff** (GitHub Issues + isolated worktree + pushed draft PR + `00-NOW.md`), any harness can pick up the next phase or take over mid-issue when another pool's 5-hour or weekly meter runs low.
 
-| Job | Where | Model |
-|---|---|---|
-| Plan, brainstorm, draft specs (**The Elephant** / `/planner`) | main session | strongest (Opus) |
-| Build an issue end to end, `/builder` | main session / worktree | Sonnet |
-| "Where is X / what calls Y" sweeps | `scout` subagent | Haiku |
-| Renames, test scaffolding, doc edits, a decided pattern across a few files | `mechanic` subagent | Sonnet |
-| Zero-context spec & diff review (**The Goldfish** / `/egm-review`) | `goldfish-reviewer` / `reviewer` | Opus |
-| Daily brief, summaries | scheduled task | Sonnet |
+---
 
-Downgrade when the brief fits in three lines and needs no judgement. Upgrade the moment a task needs
-a design choice.
+## Which model and pool for which job
 
-Only `/planner` and the pre-ready `reviewer` pass run Opus. For those: `/model opus` at the start of
-a planning session; let the `reviewer` subagent (already pinned to Opus) carry review. Everything
-else — building issues, fixes, sweeps, edits, summaries — stays on Sonnet or Haiku.
+| Job | Role | Claude Code | Antigravity | Codex | Gemini Web Offload (`agx`) |
+|---|---|---|---|---|---|
+| Plan, brainstorm, draft specs | **Planner (The Elephant)** | `opus` (opt-in `/model opus`) | `4 Carbon` (High) or `Claude Opus`, co-piloted with `/gemini-web-neon` | `gpt-5.4` (`high`) | **`agx` (`4 Neon Pro`, `max`)** for trade-off & architecture exploration |
+| Build an issue end to end (`/builder`) | **`issue-builder`** | `sonnet` (pinned default) | `4 Carbon` (Medium) or `Claude Sonnet` (pick pool with more weekly headroom) | Default coding model (`medium` effort) | — (keep local tool loop in one model) |
+| "Where is X / what calls Y" sweeps | **`scout`** | `scout` (`haiku`) | `research` (`Model: "flash"`) | `scout` (fast/mini tier) | — (local `graphify query` + targeted reads) |
+| Mechanical 1–3 file edits, renames, test scaffolding | **`mechanic`** | `mechanic` (`sonnet`) | Main thread or `self` (`medium`/`low` effort) | `mechanic` (`medium`/`low` effort) | — |
+| External docs, API research, root-cause second opinion | **Researcher** | `gemini-web` subagent / `agx` MCP | **`gemini-web-neon`** (`flash_lite` relay → Web `4 Neon`) | `agx` MCP (`agx_task_start` / `agx_relay_chat`) | **Primary (`0%` IDE quota)** |
+| Zero-context spec & PR drift audit (**EGM Pass 1**) | **The Goldfish (Sandbox)** | `gemini-web` subagent with spec/diff | **`gemini-web-neon`** with inline `{issue + spec + git diff}` | `agx` MCP with `{issue + spec + git diff}` | **Primary (`0%` IDE quota + physical zero-context)** |
+| Pre-ready repo + Swift skill review (**EGM Pass 2**) | **`reviewer` / `goldfish-reviewer`** | `reviewer` (`opus`, once per PR) | Zero-context `self`/`research` subagent (once per PR) | `reviewer` (`high`, once per PR) | — (needs local `.agents/skills/` & repo reads) |
 
-## Cost discipline (how not to blow the 5-hour limit)
+Downgrade effort (`medium` → `low`) when the brief fits in three lines and is verified by tests. Upgrade effort (`medium` → `high`) only when a task requires an architectural design choice or root-cause diagnosis after a failed test.
 
-The limit goes to the session model and to subagents (each subagent runs its own requests). Three
-rules, in order of how much they save:
+---
 
-1. **Never build on Opus.** The default is Sonnet; confirm with `/model` at the start of a build
-   session. Upgrade to Opus only for a planning session, then drop back.
-2. **One `reviewer` pass per PR, not per commit.** The `reviewer` subagent is Opus — the most
-   expensive thing you can spawn in a loop. Run it once, before a PR is marked ready, not on every
-   builder iteration. If `/loop /builder` spawns it each cycle, fix the loop, not the model.
-3. **Don't spawn a subagent for work the session can do inline.** A "thorough" task is not a reason
-   to fan out. Use `scout` (Haiku) for pure "where is X" sweeps so file dumps stay out of context;
-   use `graphify query` before grep, and read only the line ranges you need rather than whole files.
+## Why `agx` (`gemini-web-neon`) carries Research and Goldfish Pass 1
 
-Account plugins (`productivity`, `data`) load into every session's context — keep them off in the
-desktop app's plugin settings (see Context diet below).
+Under the **Elephant-Goldfish Model (EGM)** (`docs/master/00-ENGINEERING-OPERATING-MODEL.md` §2.1), a Goldfish reviewer must have **zero conversational memory** (*"If it is not written in the spec or diff, it does not exist"*).
 
-## Context diet (the bigger lever)
+- In-IDE `Opus` / `4 Carbon` review passes are the single biggest drain on 5-hour and weekly quotas.
+- `agx` (`gemini-web-neon`, powered by a ~2K-token `flash_lite` forwarder in Antigravity or `agx mcp-serve` in Claude/Codex) runs inside the isolated Gemini Web `4 Neon Pro` (`effort=max`) sandbox:
+  1. **Physically zero-context:** It cannot see uncommitted local assumptions or chat history — only the written spec, issue body, `git diff`, and cited `AGENTS.md` invariants you pass it.
+  2. **Zero IDE quota burn:** Iterative EGM spec-critique loops and early diff sanity checks cost **0%** of Antigravity, Claude, or Codex meters.
+  3. **Two-stage review gate:** Use `agx` (`gemini-web-neon`) during spec loops and draft-PR drift checks; run the local repo-aware `reviewer` + Swift skill pass (`swiftui-pro`, `swift-concurrency-pro`, `appkit-accessibility-auditor`) **once**, right before marking the PR ready.
 
-- Claude connectors are off for this project (`ENABLE_CLAUDEAI_MCP_SERVERS=false` in
-  `.claude/settings.json`). Project servers that stay: `llmbrain`, `dorax`.
-- Account plugins (`productivity`, `data`) are not controlled by this repo — turn them off in the
-  Claude desktop app's plugin settings.
-- `MEMORY.md` keeps the last ~30 days. Once a month the planner (not a builder) moves older dated
-  lines to `docs/history/MEMORY-YYYY-MM.md`; builders still only append.
-- Navigate with `graphify query` before grep; push sweeps to `scout`.
+---
 
-## One source of truth for every provider
+## Cost & delegation discipline (how not to blow 5-hour or weekly limits)
 
-`AGENTS.md` is the neutral core any model can read. `CLAUDE.md` and `.agents/` carry provider-only
-depth (hooks, MCP, skills). Skills that exist in both trees must match
-(`scripts/check-skills-parity.sh`, run by the Stop hook). A local Ollama model gets `AGENTS.md` plus
-`graphify` output and narrow, reviewed tasks only.
+1. **Default to mid-tier + `medium` effort for building.** Never leave a build session on `Opus` or `max`/`xhigh` effort. Run tests at default effort; escalate effort only on the specific failure.
+2. **Do not over-delegate a single dependent edit chain.** One capable model at `medium` effort editing 2–4 coupled Swift files inline beats an orchestrator spawning subagents per file (lower latency, higher accuracy, no duplicated context). Reserve delegation for:
+   - **Parallel / high-volume read sweeps** (`scout` on `haiku` / `flash`) so raw grep dumps stay out of main context.
+   - **Overflow quota offload** (`gemini-web-neon` / `agx` for research, spec critique, and second opinions).
+   - **Zero-context Goldfish verification** (where fresh memory is mandatory).
+3. **One local `reviewer` pass per PR, never per commit.** Keep required skill-review passes inside that single pre-ready review subagent so large `SKILL.md` files never bloat the builder thread.
+4. **Switch quota pools proactively below ~20% headroom.**
+   - Inside Antigravity: switch the main builder between the **Gemini Models** pool and **Claude & GPT Models** pool depending on which weekly bar has more headroom, while keeping `/gemini-web-neon` (`agx`) active for planning/research.
+   - Across clients: if Antigravity or Claude hits a 5-hour cap mid-issue, push the branch and continue from the open draft PR in Codex (or vice versa) via `docs/runbooks/coordinate-across-accounts.md`.
+
+---
+
+## Context diet (protecting prompt cache — lever #1)
+
+- **Compact or hand off at ~90–100K tokens** (before hitting 150K+ uncached refills). Prefer one session per issue; close it once its PR is ready/merged.
+- **Query the graph first:** `graphify query "<question>"` before grep; read only targeted `StartLine`–`EndLine` ranges on large files (`DockCore.swift`, `DockCore+ContextualActions.swift`), and never re-read files already in context.
+- **Keep MCP surface lean:** Claude connectors stay off (`ENABLE_CLAUDEAI_MCP_SERVERS=false` in `.claude/settings.json` and `.codex/config.toml`). Keep only active project/offload servers (`context-dock` / `dorax`, `llmbrain`, `agx`, `XcodeBuildMCP`).
+- **`MEMORY.md` rolling window:** Keep the last ~30 days; once a month the planner archives older dated lines to `docs/history/MEMORY-YYYY-MM.md`.
+
+---
+
+## One source of truth across all harnesses
+
+- `AGENTS.md` is the neutral core every model reads.
+- `CLAUDE.md` (`.claude/`), `GEMINI.md` (`~/.gemini/`), and `.codex/` carry harness-specific mechanics (hooks, subagent invocation names, MCP wiring, workflow runners).
+- Shared skills that exist in both `.claude/skills/` and `.agents/skills/` must stay identical (`./scripts/check-skills-parity.sh`, enforced by the Stop hook). Platform-specific skills (such as `graphify`) stay in their native harness directory only.
+- A local Ollama model gets `AGENTS.md` plus `graphify` output and narrow, reviewed tasks only.
 
 ## App Pets provider rule (2026-10-27, #327)
 

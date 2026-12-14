@@ -16,7 +16,7 @@ for dir in "$ROOT_DIR"/.claude/skills/*/; do
   name="$(basename "$dir")"
   other="$ROOT_DIR/.agents/skills/$name"
   [ -d "$other" ] || continue
-  if ! diff -rq -x Icon -x .DS_Store "$dir" "$other" >/dev/null; then
+  if ! diff -rq -x Icon -x $'Icon\r' -x .DS_Store "$dir" "$other" >/dev/null; then
     echo "skills-parity: '$name' differs between .claude/skills and .agents/skills" >&2
     bad=1
   fi
