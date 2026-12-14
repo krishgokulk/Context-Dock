@@ -4,13 +4,13 @@ Read [AGENTS.md](AGENTS.md) first — it is the shared source of truth for archi
 
 ## Task-to-Subagent & Quota-Pool Routing
 
-Antigravity has access to **three separate model pools** on this Mac: Antigravity's **Gemini Models** meter, Antigravity's **Claude & GPT Models** meter, and **Gemini Web Pro (`agx` / `gemini-web-neon`)** at ~0% Antigravity weekly cost. Route every sub-task by job:
+Antigravity has access to **three separate model pools** on this Mac: Antigravity's **Gemini Models** meter, Antigravity's **Claude & GPT Models** meter, and **Gemini Web (`agx` / `gemini-web`)** at ~0% Antigravity weekly cost. Route every sub-task by job:
 
 | Task | Where to run in Antigravity | Model / Pool |
 |---|---|---|
 | **Codebase sweeps** ("where is X / what calls Y") | `invoke_subagent(TypeName="research", Model="flash", ...)` starting with `graphify query` | `flash` (keeps file dumps out of main context) |
-| **External research, Apple API docs, root-cause brainstorm** | `invoke_subagent(TypeName="gemini-web-neon", ...)` (or `/gemini-web-neon` / `agx` MCP) | `flash_lite` forwarder → Gemini Web `4 Neon Pro` (`effort=max`, ~0% IDE quota) |
-| **EGM Goldfish Pass 1** (zero-context spec critique & draft diff drift check) | `invoke_subagent(TypeName="gemini-web-neon", ...)` — pass `{issue + spec + git diff + cited AGENTS.md rules}` inline | Gemini Web `4 Neon Pro` (physically zero-context + ~0% IDE quota) |
+| **External research, Apple API docs, root-cause brainstorm** | `invoke_subagent(TypeName="gemini-web", ...)` (or `/gemini-web-hydrogen` / `agx` MCP) | `flash_lite` forwarder → Gemini Web (`4 Hydrogen High` `EXTENDED` thinking, ~0% IDE quota) |
+| **EGM Goldfish Pass 1** (zero-context spec critique & draft diff drift check) | `invoke_subagent(TypeName="gemini-web", ...)` — pass `{issue + spec + git diff + cited AGENTS.md rules}` inline | Gemini Web sandbox (physically zero-context + ~0% IDE quota) |
 | **Issue building & coupled Swift edits** (`/builder`, `mechanic`) | Main session inline in `.claude/worktrees/<slug>` (do **not** split coupled 2–4 file edits across subagents) | `Gemini 4 Carbon (Medium)` or `Claude Sonnet` (pick whichever weekly bar has more headroom) |
 | **EGM Goldfish Pass 2 + Swift skill audit** (once, right before marking PR ready) | `invoke_subagent(TypeName="self", ...)` with zero conversation history — loads matching `.agents/skills/` (`swiftui-pro`, `swift-concurrency-pro`, `appkit-accessibility-auditor`, `swiftui-accessibility-auditor`, `app-intents`, `core-data-expert`) | Fresh subagent context (keeps large `SKILL.md` files out of builder thread; run **once per PR**, never per commit) |
 | **Live web page / web app interaction** | `invoke_subagent(TypeName="browser", Model="flash", ...)` | `flash` |
@@ -20,9 +20,9 @@ Antigravity has access to **three separate model pools** on this Mac: Antigravit
 When tackling a multi-module audit, parallel bug hunt, or full automated issue pipeline (`scout → Goldfish plan check → build → check.sh → Goldfish diff audit`), use Antigravity's `run_workflow` Python orchestrator (read the `run-workflow` skill first) instead of chaining sequential subagent dumps in the main chat:
 
 1. **Stage 1 (Parallel `scout`):** Fan out `research` (`Model="flash"`) with `graphify query` across affected subsystems; aggregate `path:line` sites.
-2. **Stage 2 (Goldfish Spec/Plan Gate):** Send the proposed change brief + `AGENTS.md` layer invariants to `gemini-web-neon` (`agx`) for zero-context gap detection before editing Swift.
+2. **Stage 2 (Goldfish Spec/Plan Gate):** Send the proposed change brief + `AGENTS.md` layer invariants to `gemini-web` (`agx`) for zero-context gap detection before editing Swift.
 3. **Stage 3 (Build & Gate):** Edit in `.claude/worktrees/<branch>`, run `./scripts/check.sh --full`, and capture minimal hand-check screenshots (`./scripts/dev-run.sh` + `./scripts/corner.sh general`).
-4. **Stage 4 (Pre-Ready Review):** Run `gemini-web-neon` on `git diff origin/general-chat-agent...HEAD` for spec drift, plus one local skill-audit subagent pass for touched UI/concurrency layers.
+4. **Stage 4 (Pre-Ready Review):** Run `gemini-web` on `git diff origin/general-chat-agent...HEAD` for spec drift, plus one local skill-audit subagent pass for touched UI/concurrency layers.
 
 ## Antigravity Discipline in This Repo
 

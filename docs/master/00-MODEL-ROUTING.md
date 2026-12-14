@@ -2,7 +2,7 @@
 
 Work in this repository spans **four independent quota pools**:
 
-1. **Gemini Web (`agx` / `gemini-web-neon`)** — separate Google Gemini Web Pro pool (`4 Neon Pro`, `effort=max`). Costs **0%** of Antigravity, Claude, or Codex IDE quotas.
+1. **Gemini Web (`agx` / `gemini-web`)** — separate Google Gemini Web pool (`4 Hydrogen High` `EXTENDED` thinking + Python sandbox on Google AI Pro `/app`; `4 Carbon` on Ultra `/agent`). Costs **0%** of Antigravity, Claude, or Codex IDE quotas.
 2. **Antigravity (`Gemini Models` + `Claude & GPT Models`)** — two separate weekly/5-hour meters inside Antigravity IDE/CLI, plus lightweight `flash` / `flash_lite` subagents and `run_workflow`.
 3. **Claude Code (`Opus` / `Sonnet` / `Haiku`)** — `.claude/settings.json` pins `"model": "sonnet"` by default so `/loop /builder` never accidentally burns Opus (~5× token cost).
 4. **Codex (`gpt-5.4` / `codex` / `mini`)** — `.codex/agents/*.toml` + MCP servers, acting as a parallel or failover builder/reviewer pool.
@@ -19,8 +19,8 @@ Because **the repo is the handoff** (GitHub Issues + isolated worktree + pushed 
 | Build an issue end to end (`/builder`) | **`issue-builder`** | `sonnet` (pinned default) | `4 Carbon` (Medium) or `Claude Sonnet` (pick pool with more weekly headroom) | Default coding model (`medium` effort) | — (keep local tool loop in one model) |
 | "Where is X / what calls Y" sweeps | **`scout`** | `scout` (`haiku`) | `research` (`Model: "flash"`) | `scout` (fast/mini tier) | — (local `graphify query` + targeted reads) |
 | Mechanical 1–3 file edits, renames, test scaffolding | **`mechanic`** | `mechanic` (`sonnet`) | Main thread or `self` (`medium`/`low` effort) | `mechanic` (`medium`/`low` effort) | — |
-| External docs, API research, root-cause second opinion | **Researcher** | `gemini-web` subagent / `agx` MCP | **`gemini-web-neon`** (`flash_lite` relay → Web `4 Neon`) | `agx` MCP (`agx_task_start` / `agx_relay_chat`) | **Primary (`0%` IDE quota)** |
-| Zero-context spec & PR drift audit (**EGM Pass 1**) | **The Goldfish (Sandbox)** | `gemini-web` subagent with spec/diff | **`gemini-web-neon`** with inline `{issue + spec + git diff}` | `agx` MCP with `{issue + spec + git diff}` | **Primary (`0%` IDE quota + physical zero-context)** |
+| External docs, API research, root-cause second opinion | **Researcher** | `gemini-web` subagent / `agx` MCP | **`gemini-web`** (`flash_lite` relay → Gemini Web) | `agx` MCP (`agx_task_start` / `agx_relay_chat`) | **Primary (`0%` IDE quota)** |
+| Zero-context spec & PR drift audit (**EGM Pass 1**) | **The Goldfish (Sandbox)** | `gemini-web` subagent with spec/diff | **`gemini-web`** with inline `{issue + spec + git diff}` | `agx` MCP with `{issue + spec + git diff}` | **Primary (`0%` IDE quota + physical zero-context)** |
 | Pre-ready repo + Swift skill review (**EGM Pass 2**) | **`reviewer` / `goldfish-reviewer`** | `reviewer` (`opus`, once per PR) | Zero-context `self`/`research` subagent (once per PR) | `reviewer` (`high`, once per PR) | — (needs local `.agents/skills/` & repo reads) |
 
 Downgrade effort (`medium` → `low`) when the brief fits in three lines and is verified by tests. Upgrade effort (`medium` → `high`) only when a task requires an architectural design choice or root-cause diagnosis after a failed test.
