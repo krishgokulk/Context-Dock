@@ -139,6 +139,13 @@ private struct FeedbackInclusionBadges: View {
                 tint: .secondary
             )
         }
+        if payload.includedTelemetrySummary {
+            FeedbackPillBadge(
+                icon: "waveform.path.ecg",
+                text: "Crash & usage summary attached",
+                tint: .green
+            )
+        }
         if payload.wasTrimmedToFitURL {
             FeedbackPillBadge(
                 icon: "scissors",

@@ -16,6 +16,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case workflows
     case shortcutSheetWorkflows
     case permissions
+    case crashAndUsage
     case appearance
     case hotkeys
     case searchSources
@@ -46,6 +47,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .workflows: return "Automation / Workflows"
         case .shortcutSheetWorkflows: return "Selection Scope"
         case .permissions: return "Privacy & Permissions"
+        case .crashAndUsage: return "Crash & Usage"
         case .appearance: return "Appearance"
         case .hotkeys: return "Shortcuts"
         case .searchSources: return "Search & Actions"
@@ -80,6 +82,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .workflows: return "Context rules and automation flows."
         case .shortcutSheetWorkflows: return "Actions for the Selection Scope — share and act on selected text or files."
         case .permissions: return "What leaves your Mac, and what DoraX can reach."
+        case .crashAndUsage: return "Opt-in crash diagnostics, crash-free rate, and anonymous feature counts."
         case .appearance: return "Visual preferences for dock and panels."
         case .hotkeys: return "Global keyboard shortcuts and launcher bindings."
         case .searchSources: return "Choose where to search and manage your actions."
@@ -110,6 +113,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .workflows: return "point.topleft.down.curvedto.point.bottomright.up"
         case .shortcutSheetWorkflows: return "command.square"
         case .permissions: return "lock.shield.fill"
+        case .crashAndUsage: return "waveform.path.ecg.rectangle.fill"
         case .appearance: return "paintpalette.fill"
         case .hotkeys: return "keyboard.fill"
         case .searchSources: return "magnifyingglass"
@@ -140,6 +144,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .workflows: return .red
         case .shortcutSheetWorkflows: return .red
         case .permissions: return .yellow
+        case .crashAndUsage: return .green
         case .appearance: return .cyan
         case .hotkeys: return .mint
         case .searchSources, .dataStorage: return .brown
@@ -182,7 +187,7 @@ enum SettingsNavigation {
         [.searchSources, .extensionsGlobalWithoutSelection, .extensionsGlobalWithSelection, .mediaActions, .workflows],
         [.aiProviders],
         [.integrations, .plugins, .mcpServers],
-        [.permissions],
+        [.permissions, .crashAndUsage],
         [.advanced, .receiptsHistory, .dataStorage, .labs]
     ]
 

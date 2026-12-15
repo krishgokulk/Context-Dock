@@ -101,6 +101,7 @@ final class ClipboardPanelController: NSObject {
     /// app's Context Dock's, or over its conversation — rather than a card of its own in the
     /// corner (owner 2026-10-07).
     func show() {
+        CrashAndUsageStore.current.recordFeature(.clipboardHistory)
         // Any old card goes first: putting it away hands focus back to the app it came
         // from, which must not happen to the board about to open.
         model.dismiss()

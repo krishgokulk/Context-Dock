@@ -54,16 +54,19 @@ final class MediaDockEngine: ObservableObject {
     }
 
     func previous() {
+        CrashAndUsageStore.current.recordFeature(.mediaDock)
         MiniPlayerController.shared.previous()
         refresh()
     }
 
     func togglePlayPause() {
+        CrashAndUsageStore.current.recordFeature(.mediaDock)
         MiniPlayerController.shared.togglePlayPause()
         refresh()
     }
 
     func next() {
+        CrashAndUsageStore.current.recordFeature(.mediaDock)
         MiniPlayerController.shared.next()
         refresh()
     }

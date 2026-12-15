@@ -450,6 +450,8 @@ final class DoraxPackV3Runtime: ObservableObject {
             return .success(cachedOutput)
         }
 
+        CrashAndUsageStore.current.recordFeature(.shortcutsAndPacks)
+
         // Apple Intelligence commands act on the user's current selection/clipboard,
         // so never flash stale previous results while computing a fresh response.
         if (command.source ?? "").hasPrefix("dorax.appleIntelligence."),

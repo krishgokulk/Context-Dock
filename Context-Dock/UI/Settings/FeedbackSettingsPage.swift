@@ -9,6 +9,7 @@ import SwiftUI
 
 struct FeedbackSettingsPage: View {
     private let turnLogSink: DoraXTurnLog.Sink
+    private let telemetryStore: CrashAndUsageStore
 
     @ObservedObject private var settings = AppSettings.shared
 
@@ -16,6 +17,8 @@ struct FeedbackSettingsPage: View {
     @State private var details = ""
     @State private var includeTurnLog = false
     @State private var recordTurnLog = false
+    @State private var includeTelemetrySummary = false
+    @State private var telemetrySnapshot = CrashAndUsageSnapshot()
     @State private var excerpt: TurnLogExcerpt = .empty
     @State private var payload: ProblemReportPayload
     @State private var reloadToken = 0
@@ -23,8 +26,12 @@ struct FeedbackSettingsPage: View {
     @State private var copiedToClipboard = false
     @State private var copyResetTask: Task<Void, Never>?
 
-    init(turnLogSink: DoraXTurnLog.Sink = DoraXTurnLog.standard) {
+    init(
+        turnLogSink: DoraXTurnLog.Sink = DoraXTurnLog.standard,
+        telemetryStore: CrashAndUsageStore = .shared
+    ) {
         self.turnLogSink = turnLogSink
+        self.telemetryStore = telemetryStore
         let initialEnvironment = ProblemReportEnvironment.current()
         _recordTurnLog = State(initialValue: turnLogSink.isEnabled)
         _payload = State(
@@ -67,7 +74,15 @@ struct FeedbackSettingsPage: View {
         .onChange(of: summary) { _, _ in rebuildPayload() }
         .onChange(of: details) { _, _ in rebuildPayload() }
         .onChange(of: includeTurnLog) { _, _ in rebuildPayload() }
+        .onChange(of: includeTelemetrySummary) { _, _ in rebuildPayload() }
         .onChange(of: currentEnvironment) { _, _ in rebuildPayload() }
+        .onReceive(NotificationCenter.default.publisher(for: .crashAndUsageDidChange)) { note in
+            telemetrySnapshot = (note.object as? CrashAndUsageSnapshot) ?? telemetryStore.snapshot()
+            if !telemetrySnapshot.hasAnyRecordedData && includeTelemetrySummary {
+                includeTelemetrySummary = false
+            }
+            rebuildPayload()
+        }
         .onChange(of: recordTurnLog) { _, enabled in
             if turnLogSink.defaults.bool(forKey: DoraXTurnLog.enabledKey) != enabled {
                 turnLogSink.defaults.set(enabled, forKey: DoraXTurnLog.enabledKey)
@@ -170,6 +185,32 @@ struct FeedbackSettingsPage: View {
                         }
                     }
                 }
+
+                Divider()
+
+                SettingsPageRow(
+                    icon: "waveform.path.ecg.rectangle",
+                    iconColor: .green,
+                    title: "Include Crash & Usage Summary",
+                    subtitle: telemetrySnapshot.hasAnyRecordedData
+                        ? "Off by default. Attaches opt-in crash-free rate (\(telemetrySnapshot.formattedCrashFreePercentage)) and anonymous feature counts."
+                        : "No opt-in crash or usage data recorded yet (configure under Privacy & Permissions ▸ Crash & Usage)."
+                ) {
+                    Toggle("Include Crash & Usage Summary", isOn: $includeTelemetrySummary)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(!telemetrySnapshot.hasAnyRecordedData)
+                        .accessibilityInputLabels([
+                            "Include Crash & Usage Summary",
+                            "Include Crash and Usage Summary",
+                            "Crash and Usage Summary",
+                        ])
+                        .accessibilityHint(
+                            telemetrySnapshot.hasAnyRecordedData
+                                ? "Attaches your crash-free percentage and anonymous feature counts to this report."
+                                : "Enable Crash and Usage under Privacy and Permissions first to record data."
+                        )
+                }
             }
         }
     }
@@ -226,6 +267,10 @@ struct FeedbackSettingsPage: View {
         if loaded.isEmpty && includeTurnLog {
             includeTurnLog = false
         }
+        telemetrySnapshot = telemetryStore.snapshot()
+        if !telemetrySnapshot.hasAnyRecordedData && includeTelemetrySummary {
+            includeTelemetrySummary = false
+        }
         rebuildPayload()
         if announceResult {
             let message: String
@@ -245,15 +290,19 @@ struct FeedbackSettingsPage: View {
             details: details,
             environment: currentEnvironment,
             includeTurnLog: includeTurnLog && !excerpt.isEmpty,
-            excerpt: excerpt
+            excerpt: excerpt,
+            includeTelemetrySummary: includeTelemetrySummary && telemetrySnapshot.hasAnyRecordedData,
+            telemetrySnapshot: telemetrySnapshot
         )
     }
 
     private func openGitHubIssue() {
+        telemetryStore.recordFeature(.problemReport)
         NSWorkspace.shared.open(payload.issueURL)
     }
 
     private func copyReportToClipboard() {
+        telemetryStore.recordFeature(.problemReport)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(payload.clipboardMarkdown, forType: .string)

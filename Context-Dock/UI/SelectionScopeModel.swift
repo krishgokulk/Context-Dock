@@ -806,6 +806,7 @@ final class SelectionScopeModel: ObservableObject {
         }
         let runIt = { [weak self] in
             guard let self else { return }
+            CrashAndUsageStore.current.recordFeature(.selectionScope)
             let wasApproved = SelectionActions.runApprovedInCard
             SelectionActions.runApprovedInCard = approved
             defer { SelectionActions.runApprovedInCard = wasApproved }
@@ -830,6 +831,8 @@ final class SelectionScopeModel: ObservableObject {
     func submit() -> Bool {
         let request = SelectionAskRequest.make(prompt: query, snapshot: snapshot)
         guard !request.prompt.isEmpty else { return false }
+        CrashAndUsageStore.current.markSelectionTurnDispatched()
+        CrashAndUsageStore.current.recordFeature(.selectionScope)
         ask(request)
         return true
     }

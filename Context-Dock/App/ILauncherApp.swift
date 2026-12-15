@@ -50,6 +50,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// tears down and reinstalls every monitor, so running it twice in a row would drop
     /// the events arriving in between.
     private var lastWakeRecoveryAt: TimeInterval = 0
+    private var sigtermSource: DispatchSourceSignal?
+    private var powerOffObserver: NSObjectProtocol?
     var hotKeyRef: EventHotKeyRef?
     var eventHandler: EventHandlerRef?
     var contextDockHotKeyRef: EventHotKeyRef?
@@ -240,6 +242,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func configureProductionEnvironment() {
+        // Opt-in crash-free session tracking (no-op when off). Run off MainActor so `.ips`
+        // directory scanning never delays launch; install SIGTERM and power-off clean-exit hooks
+        // so `dev-run.sh` (`pkill`) and macOS restarts never count as crashes.
+        let launchVersion = AppVersionInfo.full
+        let launchOS = ProcessInfo.processInfo.operatingSystemVersionString
+        let launchArch = ProblemReportEnvironment.currentArchitecture
+        Task.detached(priority: .utility) {
+            CrashAndUsageStore.shared.recordSessionStart(
+                appVersion: launchVersion,
+                macOSVersion: launchOS,
+                architecture: launchArch
+            )
+        }
+        installCleanShutdownHooks()
+
         // The agent-facing server, only if the user turned it on. Started here rather than
         // lazily: an agent's first tool call must not be the thing that starts the server,
         // or that call fails and the agent concludes the capability does not exist.
@@ -1808,7 +1825,43 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func installCleanShutdownHooks() {
+        if powerOffObserver == nil {
+            powerOffObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willPowerOffNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                CrashAndUsageStore.shared.recordCleanShutdown()
+            }
+        }
+
+        guard sigtermSource == nil else { return }
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { [weak self] in
+            CrashAndUsageStore.shared.recordCleanShutdown()
+            self?.settings.stopAccessingSearchDirectories()
+            self?.unregisterGlobalHotkey()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                exit(0)
+            }
+            Task {
+                await MCPRuntime.shared.shutdownAll()
+                exit(0)
+            }
+        }
+        source.resume()
+        sigtermSource = source
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        CrashAndUsageStore.shared.recordCleanShutdown()
+        if let powerOffObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(powerOffObserver)
+            self.powerOffObserver = nil
+        }
+
         // Stop accessing security-scoped resources
         settings.stopAccessingSearchDirectories()
 
