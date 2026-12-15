@@ -1,10 +1,17 @@
 [mcp_servers.caveman-shrink]
 command = "npx"
-args = ["-y", "caveman-shrink"]
+args = [
+    "-y",
+    "caveman-shrink",
+]
 
 [mcp_servers.XcodeBuildMCP]
 command = "/opt/homebrew/bin/npx"
-args = ["-y", "xcodebuildmcp@latest", "mcp"]
+args = [
+    "-y",
+    "xcodebuildmcp@latest",
+    "mcp",
+]
 
 [mcp_servers.XcodeBuildMCP.env]
 PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -12,3 +19,21 @@ PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 [mcp_servers.graft]
 command = "graft"
 args = ["mcp"]
+
+[mcp_servers.context-dock]
+url = "http://127.0.0.1:8213/mcp"
+
+[mcp_servers.context-dock.http_headers]
+Authorization = "Bearer bc4e4ebe05f44c0096d4e04f765bd69a"
+
+[mcp_servers.dorax]
+url = "http://127.0.0.1:8213/mcp"
+
+[mcp_servers.dorax.http_headers]
+Authorization = "Bearer bc4e4ebe05f44c0096d4e04f765bd69a"
+
+[shell_environment_policy]
+inherit = "core"
+
+[shell_environment_policy.set]
+ENABLE_CLAUDEAI_MCP_SERVERS = "false"
