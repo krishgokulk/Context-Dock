@@ -386,7 +386,7 @@ struct RexDynamicActionsAndSmartMenusTests {
         let agy = try #require(parsed.first { $0.id == "rex.lua.antigravity" })
         #expect(agy.title == "Open Antigravity Tab")
         #expect(agy.visibility == .global)
-        #expect(agy.runArgv == ["rex", "do", "antigravity"])
+        #expect(agy.runArgv == ["rex", "do", "-s", "session:s1", "antigravity"])
 
         let sess = try #require(parsed.first { $0.id == "rex.session.session:s1" })
         #expect(sess.title == "Switch to Session: crisp-moor")
