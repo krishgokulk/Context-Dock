@@ -60,9 +60,9 @@ evidence-first docs (`FOUND.md`, `DECISIONS.md`, `docs/master` tags), and `turns
 | Role | Who | May do | May NOT do |
 |---|---|---|---|
 | **Owner** | you | product decisions, approve plans/specs, merge PRs, release | — |
-| **Planner (The Elephant)** | agent (deep context) | turn an issue into a spec + plan with acceptance tests; brainstorm & explore | write app code |
-| **Builder** | agent (Claude Code / Codex) | implement **one issue** in **one worktree**, in the lane the issue names | touch files outside its lane; push to `main`; release |
-| **Reviewer (The Goldfish)** | agent, zero-context subagent | review spec or PR diff with fresh eyes, audit unstated assumptions & drift | fix what it reviews (it reports; the Builder/Planner fixes) |
+| **Planner (The Elephant)** | agent (deep context; see [`00-MODEL-ROUTING.md`](00-MODEL-ROUTING.md)) | turn an issue into a spec + plan with acceptance tests; brainstorm & explore (offloading research/trade-offs to `agx` Gemini Web when conserving IDE quota) | write app code |
+| **Builder** | agent (Claude Code / Antigravity / Codex) | implement **one issue** in **one worktree**, in the lane the issue names | touch files outside its lane; push to `main`; release |
+| **Reviewer (The Goldfish)** | zero-context subagent (`agx` / `gemini-web-neon` sandbox pass + pre-ready local `goldfish-reviewer` / `reviewer`) | review spec or PR diff with fresh eyes, audit unstated assumptions & drift | fix what it reviews (it reports; the Builder/Planner fixes) |
 | **Verifier** | agent + owner | run the app, exercise the acceptance test, attach a screenshot/turn-log excerpt | merge |
 
 #### The Elephant-Goldfish Model (EGM)

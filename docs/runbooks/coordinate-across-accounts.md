@@ -1,9 +1,6 @@
-# Runbook — coordinate the work from any Claude account
+# Runbook — coordinate the work across any account or coding harness
 
-The owner works from more than one Claude account: whichever has usage left. A session on any
-account must pick the work up exactly where the last one stopped, with nothing lost. **The repo is
-the handoff, never the chat.** A session can hit its usage limit mid-sentence, so nothing may depend
-on it saying goodbye.
+The owner works across multiple accounts and coding harnesses (**Claude Code, Antigravity, Codex, and Gemini Web via `agx`**): whichever pool has usage headroom (`docs/master/00-MODEL-ROUTING.md`). A session on any account or client must pick the work up exactly where the last one stopped, with nothing lost. **The repo is the handoff, never the chat.** A session can hit its usage limit mid-sentence, so nothing may depend on it saying goodbye.
 
 ## The lock: one coordinator at a time
 
@@ -32,7 +29,7 @@ Assume you can stop at any moment:
 
 1. `git fetch origin`, then read `00-NOW.md` on `general-chat-agent` **and** on the coordinator
    branch named in it (the newer one wins).
-2. List open PRs and `claude/task-*` / `claude/fix-*` branches. An open PR is a claim: continue it
+2. List open PRs and active task branches (`claude/*`, `codex/*`, `agy/*`, `feat/*`, `fix/*`). An open PR is a claim: continue it
    from its pushed branch; never restart a task that already has one.
 3. Rewrite the `Coordinator:` line, push, then continue the first unfinished task.
 
@@ -70,8 +67,8 @@ Roles belong to **where a session runs**, not to which account is logged in.
 
 | Where | Role | Start it with |
 |---|---|---|
-| Claude Desktop on the owner's Mac, any account | **Builder** — builds, tests and screenshots one issue at a time | `/loop /builder` |
-| A cloud session (claude.ai/code), any account | **Planner** — holds the Coordinator line, queues issues, reviews PRs | `/planner` |
+| Local Mac client (**Claude Desktop/CLI, Antigravity, or Codex**), any account | **Builder** — builds, tests and screenshots one issue at a time in `.claude/worktrees/` | `/loop /builder` (Claude) or `source-command-builder` skill (Antigravity / Codex) |
+| Cloud or low-quota planning session (**claude.ai/code, Antigravity + `/gemini-web-neon`, or Codex**), any account | **Planner** — holds the Coordinator line, queues issues, reviews PRs (offloading deep spec/diff critique to `agx` when saving IDE quota) | `/planner` or `source-command-planner` skill |
 
 The two never message each other; **GitHub issues are the queue** between them:
 
