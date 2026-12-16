@@ -142,6 +142,12 @@ from `docs/master/00-NOW.md`. Stop only for a real failure, safety concern, or p
 requiring the owner. This applies to every agent and includes fixing repository/tooling blockers
 discovered during the loop.
 
+After the merge, perform a functional hand-check against the canonical merged app; a launch-only
+smoke test is not enough. Exercise the changed workflow and record the observed result. Fix every
+in-scope finding in the same task; if a finding is out of scope or blocked, document the concrete
+reason in the relevant repo doc and handoff. After the hand-check, update the relevant
+status/work-order doc with the result and finish with the next-task paste block.
+
 ## Finish the started task before taking the next one
 
 Work is sequenced deliberately, and the sequence is the owner's.
