@@ -10,16 +10,44 @@
 
 ## In progress
 
-Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
+Coordinator (2026-12-16): Gokul delegated DoraX development leadership to Dot. The lead owns the
+work order, one active issue, assignment to a coding session, and evidence-based closeout.
+A worker uses an isolated worktree and records issue, branch, scope and acceptance checks before
+editing. If another agent already owns overlapping work, reconcile its repo-visible evidence first;
+do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
+not observe private agent sessions. Owner approval remains required for external actions.
 
-None currently `in-progress` ([PR #540](https://github.com/krishgokulk/Context-Dock/pull/540) for `#38 B5 · Receipts & history` and [PR #541](https://github.com/krishgokulk/Context-Dock/pull/541) for `#39 B6 · Feedback` merged into `general-chat-agent`). Next queued: **#41 B8 · Crash reporting + usage counts (opt-in)** (`ready`) → **#51 User-added Global Extensions search** (`ready`), plus **App Packs extension plan Stage 1** (post-#38 B5). (Fix lane: [PR #539](https://github.com/krishgokulk/Context-Dock/pull/539) open, CI failing.)
+**Current: #71 Skydive P2 positive-path verification.** Implementation landed at `3c7b5169`.
+The hand-check recorded by #548 confirms that the menu and script routes did not claim success
+when provider capabilities were missing. Still verify that a successful state change in a safe
+native fixture reports success, with the tested SHA and observed outcome. Do not require a canvas
+check to close P2: the canvas capability belongs to P3 (#73). A fresh isolated Swift harness at
+`3f534af4` passed four logic cases: changed state verifies, no-op remains unconfirmed, stale
+target is rejected, and changed window remains unconfirmed. This is not the native app hand-check.
+A positive live check still needs a safe local Computer Use-capable provider session and test
+fixture; don't stop the active app or send fixture data externally to manufacture a pass.
+
+**Other release verification:** B8 (#41) is implemented in the integration checkout at
+`55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
+report preview excludes synthetic private data, and that nothing is sent without the user
+choosing to submit. Privacy hand-check and current PR status are unverified. Keep #51 and App
+Packs Stage 1 queued; do not open another implementation lane while the active check is pending.
+
+**Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
+remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
+Test the real app entry point with safe local data; if a check fails, fix it in the task worktree
+and rerun the failed and adjacent checks. Do not advance while a required check is blocked.
+Check current Work/Codex allowance after verified closeout; then start the next task in a fresh
+session with the issue, tested SHA, acceptance checks and a few code pointers. A fresh session
+reduces carried context; it does not restore quota. Use the smallest relevant tool/skill set
+and use a specialist only when it adds coverage or resolves a concrete blocker.
 
 ## Queued (next)
 
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): execute in this order **#70 P0 route/verification audit** → **#69 P1 canonical bounded session** → **#71 P2 observe–act–verify** → **#73 P3 targeted live visual collaboration** → **#74 P4 operating overlay/takeover** → **#72 P5 learned skills and acceptance matrix**. Do not start live visual streaming before #70–#71 establish the canonical execution and verification contracts; keep the existing one-task-at-a-time rule and begin only after the current in-progress issue is finished or the owner explicitly switches.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
-- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item: **#41 B8 Crash reporting** (`ready`).
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item to verify: **#41 B8 Crash reporting** (code present; privacy hand-check pending).
 - **App Packs extension plan (post-#40 B7 & #38 B5, spec `docs/superpowers/specs/2026-12-07-app-packs-extension-plan.md`):** Stage 1 Rex delta & core safeguards (`rex-mcp.py` typed `send_to_rex_pane`/`run_in_rex_pane` + argv-safe fallback + Swift `rex events` `OSC 7501` stream, pre-read gates, `OutboundGate.TurnTaint` barrier, `ApprovalBinding` 60s expiry + tightened `.restored` + non-idempotent reconciliation, optional `DoraXActionReceipt` evidence fields, `"No independent read-back"` chip copy, calm `App Pet` activation row + `AppScopeCard` Pack/`SolvedSkill` sections) → Stage 2 headless `GitHub.doraxpack` via `AppPetID.cli(command: "gh")` + `@App` Combined Chat promotion → Stage 3 `AgenticAIPackBuilder` v2→v3 + MCP/OAuth introspection.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 

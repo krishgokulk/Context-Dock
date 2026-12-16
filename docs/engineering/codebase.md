@@ -35,6 +35,19 @@ Developer/      Developer Inspector
 Preview/        Preview helpers
 ```
 
+## Where to start a code trace
+
+Verified file locations at `3c7b5169` (2026-12-16). These are starting points, not an exhaustive
+map. Search definitions and callers, then read the relevant test before making a claim about behavior.
+
+| Area | Start in `Context-Dock/` | Related tests in `Context-DockTests/` |
+| --- | --- | --- |
+| Global Context and results | `Search/DockCore.swift`, `UI/GlobalQuery.swift`, `UI/GlobalResultSection.swift` | `GlobalQueryTests.swift`, `GlobalResultSectionTests.swift` |
+| General Chat and App Pets | `AI/GeneralChatCapabilityHub.swift`, `AI/AppScopedChatService.swift`, `AI/AppPetMemory.swift` | `GeneralChatScopeFlowEvalTests.swift`, `AppPetThreeTierMemoryTests.swift` |
+| Computer Use and verification | `AI/ComputerUseTool.swift`, `AI/ComputerUseSession.swift`, `AI/ComputerUseSemanticLoop.swift` | `ComputerUseAXLoopGuardTests.swift`, `ComputerUseSemanticLoopTests.swift` |
+| Packs and extensions | `Services/Plugins/DoraxPackV3Runtime.swift` | `DoraxPackV3Tests.swift` |
+| Settings and B8 | `UI/Settings/SettingsSearch.swift`, `UI/Settings/CrashUsageSettingsPage.swift`, `Services/TelemetryReportBuilder.swift` | `SettingsSearchTests.swift`, `CrashAndUsageTests.swift` |
+
 ## Architecture
 
 ### One shell, one engine
