@@ -37,14 +37,15 @@ struct ComputerUseSemanticLoopTests {
     }
 
     @Test func repeatedIdenticalActionStallsSafely() {
-        var loop = ComputerUseSemanticLoop(target: target)
+        var loop = ComputerUseSemanticLoop(target: target, maxIdenticalStates: 1)
         let observation = ComputerUseObservation(kind: .pixel, target: target, fingerprint: "same", summary: "same")
 
         #expect(loop.begin(actionKey: "click|t1", before: observation) == nil)
+        _ = loop.finish(before: observation, after: observation)
         #expect(loop.begin(actionKey: "click|t1", before: observation) == nil)
-        let outcome = loop.begin(actionKey: "click|t1", before: observation)
-        #expect(outcome?.control == .stalled)
-        #expect(outcome?.status == .unverified)
+        let outcome = loop.finish(before: observation, after: observation)
+        #expect(outcome.control == .stalled)
+        #expect(outcome.status == .unverified)
     }
 
     @Test func repeatedIdenticalStateStallsEvenWhenActionsDiffer() {
