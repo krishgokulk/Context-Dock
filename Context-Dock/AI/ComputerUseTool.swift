@@ -345,11 +345,31 @@ enum ComputerUseRunner {
                 displayCommand: "operate_app(\(appName)) · stopped by user"
             ).withUserSummary("Stopped. DoraX won't take more steps in \(appName) unless you ask again.")
         }
-        ComputerUseSession.shared.began(appName: appName, bundleID: bundleID)
+        guard ComputerUseSession.shared.beginAction(
+            appName: appName, bundleID: bundleID, processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope,
+            step: "menu:\(chosen.display)") else {
+            return AgentToolResult(
+                success: false,
+                output: "Computer Use paused because the app or target window changed, or its bounded budget was exhausted.",
+                displayCommand: "operate_app(\(appName)) · session blocked")
+        }
+        guard let actionToken = ComputerUseSession.shared.actionToken else {
+            return AgentToolResult(success: false, output: "Computer Use could not establish an action token.",
+                displayCommand: "operate_app(\(appName)) · session blocked")
+        }
 
+        guard ComputerUseSession.shared.actionStillValid(actionToken) else {
+            ComputerUseSession.shared.failAction()
+            return AgentToolResult(
+                success: false,
+                output: "Computer Use was interrupted before the menu action ran.",
+                displayCommand: "operate_app(\(appName)) · session interrupted")
+        }
         let pressed = AXMenuReader.shared.clickMenuItemReliably(
             path: chosen.path, in: app.processIdentifier)
         guard pressed else {
+            ComputerUseSession.shared.failAction()
             ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
             return AgentToolResult(
                 success: false,
@@ -366,6 +386,14 @@ enum ComputerUseRunner {
         // reads as an unchanged app, and "nothing happened" is the one wrong answer here.
         try? await Task.sleep(nanoseconds: 700_000_000)
         let after = ComputerUseEvidence.describe(app: app)
+        guard ComputerUseSession.shared.actionStillValid(actionToken) else {
+            ComputerUseSession.shared.failAction()
+            return AgentToolResult(
+                success: false,
+                output: "Computer Use stopped before the menu action could be completed.",
+                displayCommand: "operate_app(\(appName)) · session interrupted")
+        }
+        ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(
             success: true,
