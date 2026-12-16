@@ -75,6 +75,14 @@ final class ComputerUseSessionContractTests: XCTestCase {
         XCTAssertFalse(session.beginAction(step: "stale", at: Date(timeIntervalSince1970: 102)))
     }
 
+    func testVerificationStatesStayDistinctForTheOverlay() {
+        XCTAssertNotEqual(VerificationStatus.verified, .unverified)
+        XCTAssertNotEqual(VerificationStatus.unverified, .contradicted)
+        XCTAssertEqual(VerificationStatus.verified.chipLabel, "Verified")
+        XCTAssertEqual(VerificationStatus.unverified.chipLabel, "Unconfirmed")
+        XCTAssertEqual(VerificationStatus.contradicted.chipLabel, "Did not land")
+    }
+
     func testTargetAndTimeBoundsAreStrict() {
         var session = ComputerUseSessionContract(
             conversationID: "conversation-1", scopeID: "general", intent: "Click",

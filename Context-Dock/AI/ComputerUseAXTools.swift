@@ -548,7 +548,7 @@ enum ComputerUseAXRunner {
             ComputerUseSkillRecorder.shared.succeeded(
                 bundleID: bundleID, appName: appName, goal: reason, step: learned)
         }
-        ComputerUseSession.shared.finishAction()
+        ComputerUseSession.shared.finishAction(verification: semanticOutcome.status)
 
         return AgentToolResult(
             success: true,

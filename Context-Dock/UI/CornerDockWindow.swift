@@ -2770,6 +2770,88 @@ extension CornerDockController {
 
 /// The one shell: the field and its boards, the clipboard in the corner, the open shelf
 /// above — each dropping out of the stack when it has nothing to show.
+struct ComputerUseOverlay: View {
+    @ObservedObject var session: ComputerUseSession
+
+    private var stateLabel: String {
+        switch session.state {
+        case .awaitingApproval: return "Approval needed"
+        case .paused: return "Paused for your takeover"
+        case .stopped: return "Stopped"
+        case .completed: return "Completed"
+        case .failed: return "Needs attention"
+        default: return "Operating"
+        }
+    }
+
+    private var stateColor: Color {
+        switch session.state {
+        case .awaitingApproval: return .orange
+        case .paused, .stopped: return .yellow
+        case .completed: return .green
+        case .failed: return .red
+        default: return .blue
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "cursorarrow.motionlines")
+                    .foregroundStyle(stateColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("DoraX is operating \(session.appName ?? "an app")")
+                        .font(.callout.weight(.semibold))
+                    Text(session.contract?.intent ?? "Computer Use")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Text(stateLabel)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(stateColor)
+            }
+
+            HStack(spacing: 8) {
+                Label(session.contract?.currentStep ?? "Target window pinned", systemImage: "scope")
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(session.verification.chipLabel)
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.thinMaterial, in: Capsule())
+            }
+            .font(.caption)
+
+            HStack(spacing: 8) {
+                if session.state != .paused, session.state != .stopped {
+                    Button("Take Over") { session.takeover() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityHint("Pauses DoraX and invalidates the pending action")
+                }
+                Button("Stop (Escape)") { session.stop() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .controlSize(.small)
+                    .accessibilityHint("Stops the operation and invalidates pending actions")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 420, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(stateColor.opacity(0.45), lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Computer Use operation")
+    }
+}
+
+/// The one shell: the field and its boards, the clipboard in the corner, the open shelf
+/// above — each dropping out of the stack when it has nothing to show.
 struct CornerDockSurface: View {
     @ObservedObject private var clipboardModel = ClipboardPanelController.shared.model
     @ObservedObject private var shelf = DropShelfController.shared.presentation
@@ -2778,6 +2860,7 @@ struct CornerDockSurface: View {
     @ObservedObject private var chatPresentation = CornerDockController.shared.chatPresentation
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var selectionModel = CornerDockController.shared.selection
+    @ObservedObject private var computerUseSession = ComputerUseSession.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The same answer `CornerDockLayout.slots` is given, so what is drawn sits exactly
@@ -2822,6 +2905,13 @@ struct CornerDockSurface: View {
                     .padding(isTopDown ? .top : .bottom, KeysOverlayMetrics.barClearance)
                     .padding(CornerDockLayout.pad)
                     .transition(boardTransition)
+            }
+        }
+        .overlay(alignment: isTopDown ? .top : .bottom) {
+            if computerUseSession.appName != nil {
+                ComputerUseOverlay(session: computerUseSession)
+                    .padding(CornerDockLayout.pad)
+                    .transition(.opacity.combined(with: .move(edge: isTopDown ? .top : .bottom)))
             }
         }
         .animation(

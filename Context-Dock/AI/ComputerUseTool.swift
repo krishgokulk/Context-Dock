@@ -456,7 +456,7 @@ enum ComputerUseRunner {
         ComputerUseSkillRecorder.shared.succeeded(
             bundleID: bundleID, appName: appName, goal: reason,
             step: ComputerUseSkillRecorder.describeMenu(path: chosen.display))
-        ComputerUseSession.shared.finishAction()
+        ComputerUseSession.shared.finishAction(verification: verification)
 
         return AgentToolResult(
             success: true,

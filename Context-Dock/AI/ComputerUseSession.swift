@@ -199,6 +199,7 @@ final class ComputerUseSession: ObservableObject {
 
     @Published private(set) var appName: String?
     @Published private(set) var state: ComputerUseSessionState = .idle
+    @Published private(set) var verification: VerificationStatus = .notApplicable
     private var bundleID: String?
     private(set) var actionToken: ComputerUseActionToken?
     private(set) var contract: ComputerUseSessionContract?
@@ -211,7 +212,6 @@ final class ComputerUseSession: ObservableObject {
 
     private var stoppedAt: Date?
     private var hideTask: Task<Void, Never>?
-    private var panel: NSPanel?
     private var escMonitor: Any?
     private var userInputMonitor: Any?
 
@@ -247,6 +247,7 @@ final class ComputerUseSession: ObservableObject {
         self.appName = appName
         self.bundleID = bundleID
         if contract == nil || contract?.isTerminal == true {
+            verification = .notApplicable
             contract = ComputerUseSessionContract(
                 conversationID: conversationID,
                 scopeID: scopeID,
@@ -266,7 +267,6 @@ final class ComputerUseSession: ObservableObject {
             return false
         }
         state = contract?.state ?? .idle
-        showPanel()
         armEscape()
         hideTask?.cancel()
         hideTask = Task { [weak self] in
@@ -312,11 +312,12 @@ final class ComputerUseSession: ObservableObject {
     }
 
     @discardableResult
-    func finishAction() -> Bool {
+    func finishAction(verification: VerificationStatus = .notApplicable) -> Bool {
         guard var contract else { return false }
         let finished = contract.finishAction()
         self.contract = contract
         state = contract.state
+        if finished { self.verification = verification }
         return finished
     }
 
@@ -326,6 +327,7 @@ final class ComputerUseSession: ObservableObject {
         let failed = contract.fail()
         self.contract = contract
         state = contract.state
+        if failed { verification = .unverified }
         return failed
     }
 
@@ -346,6 +348,7 @@ final class ComputerUseSession: ObservableObject {
         stoppedAt = Date()
         _ = contract?.stop()
         state = contract?.state ?? .stopped
+        verification = .unverified
         // A stopped run is not a route worth remembering.
         ComputerUseSkillRecorder.shared.discard(bundleID: bundleID)
         end()
@@ -356,6 +359,7 @@ final class ComputerUseSession: ObservableObject {
         _ = contract.pause()
         self.contract = contract
         state = contract.state
+        verification = .unverified
         ComputerUseSkillRecorder.shared.discard(bundleID: bundleID)
         end()
     }
@@ -371,7 +375,6 @@ final class ComputerUseSession: ObservableObject {
         hideTask = nil
         appName = nil
         if contract == nil { state = .idle }
-        panel?.orderOut(nil)
         if let escMonitor {
             NSEvent.removeMonitor(escMonitor)
             self.escMonitor = nil
@@ -398,51 +401,4 @@ final class ComputerUseSession: ObservableObject {
         }
     }
 
-    // MARK: Pill
-
-    private func showPanel() {
-        if panel == nil {
-            let host = NSHostingView(rootView: ComputerUsePill(session: self))
-            host.frame = NSRect(x: 0, y: 0, width: 300, height: 40)
-            let p = NSPanel(
-                contentRect: host.frame,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered, defer: false)
-            p.contentView = host
-            p.isOpaque = false
-            p.backgroundColor = .clear
-            p.hasShadow = true
-            p.level = .statusBar
-            p.hidesOnDeactivate = false
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel = p
-        }
-        if let screen = NSScreen.main, let panel {
-            let frame = screen.visibleFrame
-            panel.setFrameOrigin(
-                NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.maxY - panel.frame.height - 12))
-        }
-        panel?.orderFrontRegardless()
-    }
-}
-
-private struct ComputerUsePill: View {
-    @ObservedObject var session: ComputerUseSession
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(Color.green).frame(width: 8, height: 8)
-            Text("DoraX is operating \(session.appName ?? "an app")")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button("Stop  esc") { session.stop() }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.small)
-        }
-        .padding(.horizontal, 14)
-        .frame(width: 300, height: 40)
-        .background(.regularMaterial, in: Capsule())
-    }
 }
