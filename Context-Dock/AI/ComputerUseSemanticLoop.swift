@@ -38,8 +38,8 @@ struct ComputerUseSemanticLoop: Equatable, Sendable {
     let maxIdenticalStates: Int
 
     private(set) var actionsUsed = 0
-    private var lastActionKey: String?
     private var identicalStates = 0
+    private var lastObservedFingerprint: String?
 
     init(
         target: ComputerUseTargetIdentity,
@@ -59,19 +59,10 @@ struct ComputerUseSemanticLoop: Equatable, Sendable {
             return outcome(.stalled, .unverified, "The Computer Use action budget is exhausted.")
         }
         actionsUsed += 1
-        if actionKey == lastActionKey {
-            identicalStates += 1
-        } else {
-            lastActionKey = actionKey
-            identicalStates = 1
-        }
-        guard identicalStates <= maxIdenticalStates else {
-            return outcome(.stalled, .unverified, "The same action produced no progress; the run is stalled.")
-        }
         return nil
     }
 
-    func finish(
+    mutating func finish(
         before: ComputerUseObservation,
         after: ComputerUseObservation,
         verification: VerificationStatus? = nil,
@@ -80,13 +71,22 @@ struct ComputerUseSemanticLoop: Equatable, Sendable {
         guard before.target == target, after.target == target else {
             return outcome(.scopeChanged, .unverified, "The app or window changed while the action settled.")
         }
+        if after.fingerprint == lastObservedFingerprint {
+            identicalStates += 1
+        } else {
+            identicalStates = 1
+            lastObservedFingerprint = after.fingerprint
+        }
+        if identicalStates > maxIdenticalStates {
+            return outcome(.stalled, .unverified, "The observed state repeated without progress; the run is stalled.")
+        }
         if let verification, verification != .notApplicable {
             return outcome(.proceed, verification, message ?? after.summary)
         }
         guard before.kind == after.kind else {
             return outcome(.proceed, .unverified, "The evidence source changed before verification.")
         }
-        guard before.fingerprint != after.fingerprint else {
+        if before.fingerprint == after.fingerprint {
             return outcome(.proceed, .unverified, "The observed state did not change after the action.")
         }
         return outcome(

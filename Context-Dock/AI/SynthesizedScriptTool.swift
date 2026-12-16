@@ -259,10 +259,27 @@ enum SynthesizedScriptRunner {
             let errors = run.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             let succeeded = run.exitCode == 0
             let cappedOutput = output.count > 50_000 ? String(output.prefix(50_000)) + "\n…[truncated]" : output
+            let target = ComputerUseTargetIdentity(
+                bundleID: bundleID,
+                processID: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                    .first(where: { !$0.isTerminated })?.processIdentifier ?? 0,
+                windowID: nil)
+            var semanticLoop = ComputerUseSemanticLoop(target: target)
+            let observation = ComputerUseObservation(
+                kind: .script, target: target, fingerprint: script, summary: output)
+            _ = semanticLoop.begin(actionKey: "script", before: observation)
+            let outcome = semanticLoop.finish(
+                before: observation,
+                after: observation,
+                verification: succeeded ? .unverified : .contradicted,
+                message: succeeded
+                    ? "The script exited successfully, but no semantic read-back was available."
+                    : "The script exited with code \(run.exitCode).")
             return AgentToolResult(
-                success: succeeded,
+                success: outcome.claimsSuccess,
                 output: succeeded
-                    ? (cappedOutput.isEmpty ? "Script executed successfully with no output." : cappedOutput)
+                    ? "Unverified: " + outcome.message + "\n"
+                        + (cappedOutput.isEmpty ? "Script executed successfully with no output." : cappedOutput)
                     : "Script failed with exit code \(run.exitCode)." + (errors.isEmpty ? "" : "\n\(errors)"),
                 displayCommand: "run_synthesized_script(\(appName))",
                 exitCode: run.exitCode,

@@ -46,6 +46,19 @@ struct ComputerUseSemanticLoopTests {
         #expect(outcome?.status == .unverified)
     }
 
+    @Test func repeatedIdenticalStateStallsEvenWhenActionsDiffer() {
+        var loop = ComputerUseSemanticLoop(target: target, maxIdenticalStates: 1)
+        let first = ComputerUseObservation(kind: .menu, target: target, fingerprint: "same", summary: "same")
+        let second = ComputerUseObservation(kind: .menu, target: target, fingerprint: "same", summary: "same")
+
+        #expect(loop.begin(actionKey: "open", before: first) == nil)
+        _ = loop.finish(before: first, after: second)
+        #expect(loop.begin(actionKey: "focus", before: second) == nil)
+        let outcome = loop.finish(before: second, after: second)
+        #expect(outcome.control == .stalled)
+        #expect(!outcome.claimsSuccess)
+    }
+
     @Test func verifierCanContradictChangedEvidence() {
         var loop = ComputerUseSemanticLoop(target: target)
         let before = ComputerUseObservation(kind: .script, target: target, fingerprint: "before", summary: "before")

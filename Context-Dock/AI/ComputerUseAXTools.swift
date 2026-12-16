@@ -349,6 +349,7 @@ enum ComputerUseAXRunner {
         }
 
         let before = ComputerUseEvidence.describe(app: app)
+        let pixelBefore = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
         let targetIdentity = ComputerUseTargetIdentity(
             bundleID: bundleID,
             processID: app.processIdentifier,
@@ -361,7 +362,8 @@ enum ComputerUseAXRunner {
             kind: pixel == nil ? .accessibility : .pixel,
             target: targetIdentity,
             fingerprint: before + "|" + displayTarget + "|"
-                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? ""),
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
+                + "|" + (pixelBefore ?? ""),
             summary: before)
         let actionKey = action.rawValue + "|" + id + "|" + (text ?? "")
         if let blocked = semanticLoop.begin(
@@ -447,19 +449,13 @@ enum ComputerUseAXRunner {
                 "ax_act(\(appName): \(displayTarget)) · failed")
         }
 
-        if let learned = ComputerUseSkillRecorder.describe(
-            action: action.rawValue, role: role, label: label, isPixel: pixel != nil)
-        {
-            ComputerUseSkillRecorder.shared.succeeded(
-                bundleID: bundleID, appName: appName, goal: reason, step: learned)
-        }
-
         try? await Task.sleep(nanoseconds: 600_000_000)
         guard ComputerUseSession.shared.actionStillValid(actionToken) else {
             ComputerUseSession.shared.failAction()
             return fail("Computer Use was interrupted before the action completed.", "ax_act(\(appName)) · interrupted")
         }
         let after = ComputerUseEvidence.describe(app: app)
+        let pixelAfter = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
         let fresh = AXSnapshotter.take(app: app, bundleID: bundleID)
         let view = fresh.map { AXSnapshotter.render(appName: appName, snapshot: $0) } ?? "window no longer readable"
         let afterTarget = ComputerUseTargetIdentity(
@@ -470,7 +466,8 @@ enum ComputerUseAXRunner {
             kind: pixel == nil ? .accessibility : .pixel,
             target: afterTarget,
             fingerprint: after + "|" + displayTarget + "|"
-                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? ""),
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
+                + "|" + (pixelAfter ?? ""),
             summary: after)
         let semanticOutcome = semanticLoop.finish(
             before: beforeObservation, after: afterObservation)
@@ -483,6 +480,12 @@ enum ComputerUseAXRunner {
                 "ax_act(\(appName): \(displayTarget)) · \(semanticOutcome.status.rawValue)")
         }
         semanticLoops[bundleID] = (semanticLoop, Date())
+        if let learned = ComputerUseSkillRecorder.describe(
+            action: action.rawValue, role: role, label: label, isPixel: pixel != nil)
+        {
+            ComputerUseSkillRecorder.shared.succeeded(
+                bundleID: bundleID, appName: appName, goal: reason, step: learned)
+        }
         ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(

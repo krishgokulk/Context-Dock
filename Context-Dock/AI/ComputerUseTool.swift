@@ -289,6 +289,19 @@ enum ComputerUseRunner {
         // What the app looked like before. A click nobody can see afterwards is a click
         // nobody can check.
         let before = ComputerUseEvidence.describe(app: app)
+        let menuBefore = MenuOutcomeVerifier.snapshot(bundleID: bundleID)
+        let targetIdentity = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        var semanticLoop = ComputerUseSemanticLoop(target: targetIdentity)
+        let beforeObservation = ComputerUseObservation(
+            kind: .menu, target: targetIdentity, fingerprint: before, summary: before)
+        if let blocked = semanticLoop.begin(actionKey: chosen.display, before: beforeObservation) {
+            return AgentToolResult(
+                success: false, output: blocked.message,
+                displayCommand: "operate_app(\(appName)) · \(blocked.control)")
+        }
 
         // One card, whichever door this is. An app that has never been granted is asked about
         // here — with the exact item named, because "let DoraX operate Code" is a vaguer
@@ -345,6 +358,15 @@ enum ComputerUseRunner {
                 displayCommand: "operate_app(\(appName)) · stopped by user"
             ).withUserSummary("Stopped. DoraX won't take more steps in \(appName) unless you ask again.")
         }
+        guard targetIdentity == ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier)) else {
+            return AgentToolResult(
+                success: false,
+                output: "The app or window changed while approval was pending. Re-acquire the target before acting.",
+                displayCommand: "operate_app(\(appName)) · stale target")
+        }
         guard ComputerUseSession.shared.beginAction(
             appName: appName, bundleID: bundleID, processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope,
@@ -378,10 +400,6 @@ enum ComputerUseRunner {
                 .withUserSummary("\(chosen.display) couldn't be pressed, so nothing happened.")
         }
 
-        ComputerUseSkillRecorder.shared.succeeded(
-            bundleID: bundleID, appName: appName, goal: reason,
-            step: ComputerUseSkillRecorder.describeMenu(path: chosen.display))
-
         // Let the app respond before reading it back; a window that has not appeared yet
         // reads as an unchanged app, and "nothing happened" is the one wrong answer here.
         try? await Task.sleep(nanoseconds: 700_000_000)
@@ -393,6 +411,42 @@ enum ComputerUseRunner {
                 output: "Computer Use stopped before the menu action could be completed.",
                 displayCommand: "operate_app(\(appName)) · session interrupted")
         }
+        let afterTarget = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        let afterObservation = ComputerUseObservation(
+            kind: .menu, target: afterTarget, fingerprint: after, summary: after)
+        let verification: VerificationStatus
+        let verificationMessage: String
+        if let menuBefore,
+           let menuAfter = MenuOutcomeVerifier.snapshot(bundleID: bundleID),
+           let comparison = MenuOutcomeVerifier.compare(
+                before: menuBefore, after: menuAfter,
+                appName: appName, path: chosen.path) {
+            verification = comparison.verified ? .verified : .unverified
+            verificationMessage = comparison.message
+        } else {
+            verification = .unverified
+            verificationMessage = "The menu action ran, but no semantic read-back was available."
+        }
+        let semanticOutcome = semanticLoop.finish(
+            before: beforeObservation,
+            after: afterObservation,
+            verification: verification,
+            message: verificationMessage)
+        guard semanticOutcome.claimsSuccess else {
+            ComputerUseSession.shared.failAction()
+            ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
+            return AgentToolResult(
+                success: false,
+                output: "Pressed \(chosen.display) in \(appName), but the result is \(semanticOutcome.status.rawValue): \(semanticOutcome.message)",
+                displayCommand: "operate_app(\(appName): \(chosen.display)) · \(semanticOutcome.status.rawValue)")
+                .withUserSummary("Pressed \(chosen.display), but the result is unconfirmed: \(semanticOutcome.message)")
+        }
+        ComputerUseSkillRecorder.shared.succeeded(
+            bundleID: bundleID, appName: appName, goal: reason,
+            step: ComputerUseSkillRecorder.describeMenu(path: chosen.display))
         ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(
