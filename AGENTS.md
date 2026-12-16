@@ -142,11 +142,11 @@ from `docs/master/00-NOW.md`. Stop only for a real failure, safety concern, or p
 requiring the owner. This applies to every agent and includes fixing repository/tooling blockers
 discovered during the loop.
 
-The hand-check is functional, not launch-only: exercise the changed workflow in the running app
-and record the observed result. If it finds a defect, limitation, or missing capability, fix it in
-the same task when it is in scope; otherwise document the concrete blocker in the relevant repo
-doc and handoff. After the merge, update the relevant status/work-order doc with the hand-check
-result and finish with the next-task paste block.
+After the merge, perform a functional hand-check against the canonical merged app; a launch-only
+smoke test is not enough. Exercise the changed workflow and record the observed result. Fix every
+in-scope finding in the same task; if a finding is out of scope or blocked, document the concrete
+reason in the relevant repo doc and handoff. After the hand-check, update the relevant
+status/work-order doc with the result and finish with the next-task paste block.
 
 ## Finish the started task before taking the next one
 
