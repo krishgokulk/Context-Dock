@@ -142,6 +142,12 @@ from `docs/master/00-NOW.md`. Stop only for a real failure, safety concern, or p
 requiring the owner. This applies to every agent and includes fixing repository/tooling blockers
 discovered during the loop.
 
+The hand-check is functional, not launch-only: exercise the changed workflow in the running app
+and record the observed result. If it finds a defect, limitation, or missing capability, fix it in
+the same task when it is in scope; otherwise document the concrete blocker in the relevant repo
+doc and handoff. After the merge, update the relevant status/work-order doc with the hand-check
+result and finish with the next-task paste block.
+
 ## Finish the started task before taking the next one
 
 Work is sequenced deliberately, and the sequence is the owner's.

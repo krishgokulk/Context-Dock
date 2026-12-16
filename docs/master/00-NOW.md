@@ -35,6 +35,13 @@ None currently `in-progress` ([PR #540](https://github.com/krishgokulk/Context-D
 
 ## Done (most recent first)
 
+**Task #71 post-merge hand-check (2026-12-16, PR #547):**
+- Launch-only verification was corrected with functional checks. The menu action and harmless
+  script action returned explicit `unverified` results because the selected providers had no
+  usable app-action/script capability; no action was falsely reported as Done.
+- File-move and canvas/pixel checks remain blocked until a provider with Computer Use tools and a
+  safe canvas target are available. This is a provider/P3 capability gap, not a P2 loop failure.
+
 **Task #39 (PR #541): B6 · Feedback (2026-12-13):**
 - Added Settings Report a Problem (`FeedbackSettingsPage`, `FeedbackPreviewCard`, `ProblemReportBuilder`, `ProblemReportTests`) with path redaction, live preview of what is sent, optional turn log attachment, VoiceOver/Tab focus polish, 812pt card rail alignment, and pinned bottom action bar (`cb922ed7`).
 
