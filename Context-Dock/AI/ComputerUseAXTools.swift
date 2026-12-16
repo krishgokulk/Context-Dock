@@ -96,6 +96,7 @@ enum AXSnapshotter {
     /// Element handles from the latest snapshot, per bundle id. Ids are valid until the next
     /// snapshot of the same app; a stale id is refused rather than guessed at.
     private static var handles: [String: [String: AXUIElement]] = [:]
+    private static var generations: [String: Int] = [:]
 
     static func take(app: NSRunningApplication, bundleID: String) -> (
         elements: [AXSnapshotElement], context: [String], windowTitle: String
@@ -170,8 +171,11 @@ enum AXSnapshotter {
         }
 
         handles[bundleID] = table
+        generations[bundleID, default: 0] += 1
         return (elements, context, string(window, kAXTitleAttribute) ?? "")
     }
+
+    static func generation(for bundleID: String) -> Int { generations[bundleID] ?? 0 }
 
     static func element(id: String, bundleID: String) -> AXUIElement? {
         handles[bundleID]?[id]
@@ -300,6 +304,7 @@ enum ComputerUseAXRunner {
         var pixel = ComputerUseVision.isPixelID(id)
             ? ComputerUseVision.target(id: id, bundleID: bundleID) : nil
         let element = pixel == nil ? AXSnapshotter.element(id: id, bundleID: bundleID) : nil
+        let snapshotGeneration = AXSnapshotter.generation(for: bundleID)
         guard element != nil || pixel != nil else {
             return fail(
                 "Element \(id) is not in the latest snapshot. Call ax_snapshot again and use an id from it.",
@@ -400,6 +405,7 @@ enum ComputerUseAXRunner {
             bundleID: bundleID,
             processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier)),
+            AXSnapshotter.generation(for: bundleID) == snapshotGeneration,
             element.flatMap({ AXSnapshotter.string($0, kAXValueAttribute) }) == beforeValue
         else {
             semanticLoops.removeValue(forKey: bundleID)
@@ -508,10 +514,9 @@ enum ComputerUseAXRunner {
         if action == .focus {
             expectedVerification = element.map { AXSnapshotter.isFocused($0) } == true
                 ? .verified : .unverified
-        } else if action == .click, pixel != nil {
-            expectedVerification = pixelBefore != pixelAfter && pixelAfter != nil ? .verified : .unverified
-        } else if action == .click, before == after {
-            expectedVerification = .unverified
+        } else if action == .click {
+            expectedVerification = pixel != nil && pixelBefore != pixelAfter && pixelAfter != nil
+                ? .verified : .unverified
         }
         let semanticOutcome = semanticLoop.finish(
             before: beforeObservation,
