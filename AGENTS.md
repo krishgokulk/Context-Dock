@@ -133,6 +133,15 @@ edited by someone else **right now**, and that HEAD moves under you.
 - Cross-session progress goes in `MEMORY.md` at the repo root — append-only, one dated line per
   session.
 
+## Mandatory completion loop
+
+Every agent owns the full task loop: perform the required hand-check, review the draft PR, record
+the audit confirmation (for example `#545 checked`), commit explicit paths, launch the canonical
+app, and merge when the change is correct and checks are acceptable. Then prompt for the next task
+from `docs/master/00-NOW.md`. Stop only for a real failure, safety concern, or product decision
+requiring the owner. This applies to every agent and includes fixing repository/tooling blockers
+discovered during the loop.
+
 ## Finish the started task before taking the next one
 
 Work is sequenced deliberately, and the sequence is the owner's.
