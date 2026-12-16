@@ -21,6 +21,29 @@ struct PixelTarget {
     let point: CGPoint
 }
 
+enum ComputerUseVisualMode: String, Equatable, Sendable {
+    case liveVision
+    case snapshot
+    case accessibility
+}
+
+enum ComputerUseVisualNegotiation {
+    static func mode(
+        sessionActive: Bool,
+        targetWindowAvailable: Bool,
+        providerSupportsLiveVision: Bool
+    ) -> ComputerUseVisualMode? {
+        guard sessionActive, targetWindowAvailable else { return nil }
+        return providerSupportsLiveVision ? .liveVision : .snapshot
+    }
+}
+
+struct ComputerUseVisualObservation: Equatable, Sendable {
+    let target: ComputerUseTargetIdentity
+    let capturedAt: Date
+    let ocr: String
+}
+
 @MainActor
 enum ComputerUseVision {
 
@@ -31,8 +54,17 @@ enum ComputerUseVision {
 
     static func target(id: String, bundleID: String) -> PixelTarget? { targets[bundleID]?[id] }
 
-    /// Capture the app's largest on-screen window and list its text with click points.
+    /// Capture the pinned target window and list its text with click points.
     static func read(bundleID: String, appName: String) async -> String? {
+        let windowID = ComputerUseSession.windowID(
+            for: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first?.processIdentifier ?? 0)
+        return await read(bundleID: bundleID, appName: appName, windowID: windowID)
+    }
+
+    static func read(
+        bundleID: String, appName: String, windowID: CGWindowID?
+    ) async -> String? {
         guard CGPreflightScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
@@ -42,8 +74,10 @@ enum ComputerUseVision {
                     .filter({
                         $0.owningApplication?.bundleIdentifier == bundleID && $0.isOnScreen
                             && $0.frame.width > 80 && $0.frame.height > 80
+                            && (windowID == nil || $0.windowID == windowID)
                     })
-                    .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+                    .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
+                windowID == nil || window.windowID == windowID
             else { return nil }
 
             let config = SCStreamConfiguration()
@@ -81,6 +115,50 @@ enum ComputerUseVision {
                 + lines.joined(separator: "\n")
         } catch {
             return nil
+        }
+    }
+
+    /// Bounded, window-scoped visual observations for an explicitly active Computer Use session.
+    /// Each screenshot and OCR result dies after the continuation yields; no frame is retained.
+    static func visualObservations(
+        target: ComputerUseTargetIdentity,
+        appName: String,
+        providerSupportsLiveVision: Bool,
+        maxDuration: TimeInterval = 30,
+        frameInterval: TimeInterval = 0.5
+    ) -> AsyncStream<ComputerUseVisualObservation> {
+        let interval = min(max(frameInterval, 0.25), 2)
+        let duration = min(max(maxDuration, 0), 30)
+        return AsyncStream { continuation in
+            let task = Task { @MainActor in
+                let mode = ComputerUseVisualNegotiation.mode(
+                    sessionActive: ComputerUseSession.shared.contract?.target == target
+                        && ComputerUseSession.shared.state != .idle
+                        && ComputerUseSession.shared.contract?.isTerminal == false,
+                    targetWindowAvailable: target.windowID != nil,
+                    providerSupportsLiveVision: providerSupportsLiveVision)
+                guard mode != nil else {
+                    continuation.finish()
+                    return
+                }
+                let deadline = Date().addingTimeInterval(duration)
+                while !Task.isCancelled, Date() < deadline {
+                    guard ComputerUseSession.shared.contract?.target == target,
+                        ComputerUseSession.shared.state != .paused,
+                        ComputerUseSession.shared.contract?.isTerminal == false
+                    else { break }
+                    if let ocr = await read(
+                        bundleID: target.bundleID, appName: appName, windowID: target.windowID)
+                    {
+                        continuation.yield(
+                            ComputerUseVisualObservation(
+                                target: target, capturedAt: Date(), ocr: ocr))
+                    }
+                    try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 

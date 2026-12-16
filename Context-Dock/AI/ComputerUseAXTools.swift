@@ -264,7 +264,9 @@ enum ComputerUseAXRunner {
         _ = app.activate(options: [])
         if screen {
             try? await Task.sleep(nanoseconds: 150_000_000)
-            guard let text = await ComputerUseVision.read(bundleID: bundleID, appName: appName) else {
+            guard let text = await ComputerUseVision.read(
+                bundleID: bundleID, appName: appName,
+                windowID: ComputerUseSession.windowID(for: app.processIdentifier)) else {
                 return fail(
                     "Could not read \(appName)'s window from pixels. Screen Recording permission "
                         + "may be missing (System Settings → Privacy & Security → Screen Recording), "
@@ -358,7 +360,9 @@ enum ComputerUseAXRunner {
         }
 
         let before = ComputerUseEvidence.describe(app: app)
-        let pixelBefore = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+        let pixelBefore = pixel == nil ? nil : await ComputerUseVision.read(
+            bundleID: bundleID, appName: appName,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
         if let currentPixel = pixel {
             guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
                 refreshed.label == currentPixel.label else {
@@ -414,7 +418,9 @@ enum ComputerUseAXRunner {
                 "ax_act(\(appName)) · stale target")
         }
         if let currentPixel = pixel {
-            let latestOCR = await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+            let latestOCR = await ComputerUseVision.read(
+                bundleID: bundleID, appName: appName,
+                windowID: ComputerUseSession.windowID(for: app.processIdentifier))
             guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
                 refreshed.label == currentPixel.label,
                 latestOCR != nil else {
@@ -496,7 +502,9 @@ enum ComputerUseAXRunner {
             return fail("Computer Use was interrupted before the action completed.", "ax_act(\(appName)) · interrupted")
         }
         let after = ComputerUseEvidence.describe(app: app)
-        let pixelAfter = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+        let pixelAfter = pixel == nil ? nil : await ComputerUseVision.read(
+            bundleID: bundleID, appName: appName,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
         let fresh = AXSnapshotter.take(app: app, bundleID: bundleID)
         let view = fresh.map { AXSnapshotter.render(appName: appName, snapshot: $0) } ?? "window no longer readable"
         let afterTarget = ComputerUseTargetIdentity(

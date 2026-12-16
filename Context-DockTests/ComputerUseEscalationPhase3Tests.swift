@@ -114,4 +114,28 @@ struct ComputerUseEscalationPhase3Tests {
         let result = AXUIFocusHelper.focusSearchOrTextField(in: 0)
         #expect(!result.success)
     }
+
+    @Test("Live visual mode requires an active pinned target and falls back for non-vision providers")
+    func visualModeNegotiationIsBoundedToAnActiveTarget() {
+        #expect(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: false,
+                targetWindowAvailable: true,
+                providerSupportsLiveVision: true) == nil)
+        #expect(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: true,
+                targetWindowAvailable: false,
+                providerSupportsLiveVision: true) == nil)
+        #expect(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: true,
+                targetWindowAvailable: true,
+                providerSupportsLiveVision: true) == .liveVision)
+        #expect(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: true,
+                targetWindowAvailable: true,
+                providerSupportsLiveVision: false) == .snapshot)
+    }
 }
