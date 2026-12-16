@@ -197,6 +197,10 @@ enum AXSnapshotter {
         return ref as? String
     }
 
+    static func isFocused(_ element: AXUIElement) -> Bool {
+        bool(element, kAXFocusedAttribute) == true
+    }
+
     private static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success
@@ -293,7 +297,7 @@ enum ComputerUseAXRunner {
             return fail("DoraX needs Accessibility permission to operate \(appName).", "ax_act(\(appName))")
         }
         if let stopped = stopRefusal(appName) { return stopped }
-        let pixel = ComputerUseVision.isPixelID(id)
+        var pixel = ComputerUseVision.isPixelID(id)
             ? ComputerUseVision.target(id: id, bundleID: bundleID) : nil
         let element = pixel == nil ? AXSnapshotter.element(id: id, bundleID: bundleID) : nil
         guard element != nil || pixel != nil else {
@@ -350,6 +354,13 @@ enum ComputerUseAXRunner {
 
         let before = ComputerUseEvidence.describe(app: app)
         let pixelBefore = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+        if let currentPixel = pixel {
+            guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
+                refreshed.label == currentPixel.label else {
+                return fail("The pixel target changed while it was being observed. Re-snapshot before acting.", "ax_act(\(appName)) · stale pixel target")
+            }
+            pixel = refreshed
+        }
         let targetIdentity = ComputerUseTargetIdentity(
             bundleID: bundleID,
             processID: app.processIdentifier,
@@ -395,6 +406,16 @@ enum ComputerUseAXRunner {
             return fail(
                 "The app, window, or target changed while approval was pending. Re-snapshot and reacquire the target.",
                 "ax_act(\(appName)) · stale target")
+        }
+        if let currentPixel = pixel {
+            let latestOCR = await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+            guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
+                refreshed.label == currentPixel.label,
+                latestOCR != nil else {
+                semanticLoops.removeValue(forKey: bundleID)
+                return fail("The pixel target changed while approval was pending. Re-snapshot and reacquire it.", "ax_act(\(appName)) · stale pixel target")
+            }
+            pixel = refreshed
         }
         guard ComputerUseSession.shared.beginAction(
             appName: appName, bundleID: bundleID, processID: app.processIdentifier,
@@ -483,11 +504,20 @@ enum ComputerUseAXRunner {
                 + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
                 + "|" + (pixelAfter ?? ""),
             summary: after)
+        var expectedVerification = typedVerification
+        if action == .focus {
+            expectedVerification = element.map { AXSnapshotter.isFocused($0) } == true
+                ? .verified : .unverified
+        } else if action == .click, pixel != nil {
+            expectedVerification = pixelBefore != pixelAfter && pixelAfter != nil ? .verified : .unverified
+        } else if action == .click, before == after {
+            expectedVerification = .unverified
+        }
         let semanticOutcome = semanticLoop.finish(
             before: beforeObservation,
             after: afterObservation,
-            verification: typedVerification,
-            message: typedVerification == .contradicted
+            verification: expectedVerification,
+            message: expectedVerification == .contradicted
                 ? "The field did not contain the requested text after typing."
                 : nil)
         guard semanticOutcome.claimsSuccess else {
