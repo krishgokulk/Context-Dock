@@ -247,7 +247,11 @@ enum ComputerUseAXRunner {
             return refusal
         }
         if let stopped = stopRefusal(appName) { return stopped }
-        ComputerUseSession.shared.began(appName: appName, bundleID: bundleID)
+        guard ComputerUseSession.shared.beginObservation(
+            appName: appName, bundleID: bundleID, processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope) else {
+            return fail("Computer Use paused because the app or target window changed, or its bounded budget expired.", "ax_snapshot(\(appName)) · session blocked")
+        }
         _ = app.activate(options: [])
         if screen {
             try? await Task.sleep(nanoseconds: 150_000_000)
@@ -355,11 +359,22 @@ enum ComputerUseAXRunner {
 
         // The user may have pressed Stop while the approval card was open.
         if let stopped = stopRefusal(appName) { return stopped }
-        ComputerUseSession.shared.began(appName: appName, bundleID: bundleID)
+        guard ComputerUseSession.shared.beginAction(
+            appName: appName, bundleID: bundleID, processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope,
+            step: "\(action.rawValue):\(id)") else {
+            return fail("Computer Use paused because the app or target window changed, or its bounded budget was exhausted.", "ax_act(\(appName)) · session blocked")
+        }
+        guard let actionToken = ComputerUseSession.shared.actionToken else {
+            return fail("Computer Use could not establish an action token.", "ax_act(\(appName)) · session blocked")
+        }
 
         // Pin: the elements belong to this app; make sure it is the one that receives events.
         _ = app.activate(options: [])
         try? await Task.sleep(nanoseconds: 150_000_000)
+        guard ComputerUseSession.shared.actionStillValid(actionToken) else {
+            return fail("Computer Use was interrupted before the action ran.", "ax_act(\(appName)) · interrupted")
+        }
 
         let performed: Bool
         if let pixel {
@@ -401,6 +416,7 @@ enum ComputerUseAXRunner {
         }
 
         guard performed else {
+            ComputerUseSession.shared.failAction()
             ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
             return fail(
                 "\(displayTarget) did not take effect in \(appName). Nothing is known to have changed. "
@@ -416,9 +432,14 @@ enum ComputerUseAXRunner {
         }
 
         try? await Task.sleep(nanoseconds: 600_000_000)
+        guard ComputerUseSession.shared.actionStillValid(actionToken) else {
+            ComputerUseSession.shared.failAction()
+            return fail("Computer Use was interrupted before the action completed.", "ax_act(\(appName)) · interrupted")
+        }
         let after = ComputerUseEvidence.describe(app: app)
         let fresh = AXSnapshotter.take(app: app, bundleID: bundleID)
         let view = fresh.map { AXSnapshotter.render(appName: appName, snapshot: $0) } ?? "window no longer readable"
+        ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(
             success: true,
