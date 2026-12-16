@@ -222,6 +222,7 @@ enum ComputerUseAXRunner {
 
     /// One guard per app, forgotten after five idle minutes so a new task starts fresh.
     private static var guards: [String: (guard: AXLoopGuard, last: Date)] = [:]
+    private static var semanticLoops: [String: (loop: ComputerUseSemanticLoop, last: Date)] = [:]
     private static let idleReset: TimeInterval = 300
 
     enum Action: String { case click, type, focus }
@@ -348,6 +349,28 @@ enum ComputerUseAXRunner {
         }
 
         let before = ComputerUseEvidence.describe(app: app)
+        let targetIdentity = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        var semanticLoop = semanticLoops[bundleID].flatMap {
+            Date().timeIntervalSince($0.last) < idleReset && $0.loop.target == targetIdentity
+                ? $0.loop : nil
+        } ?? ComputerUseSemanticLoop(target: targetIdentity)
+        let beforeObservation = ComputerUseObservation(
+            kind: pixel == nil ? .accessibility : .pixel,
+            target: targetIdentity,
+            fingerprint: before + "|" + displayTarget + "|"
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? ""),
+            summary: before)
+        let actionKey = action.rawValue + "|" + id + "|" + (text ?? "")
+        if let blocked = semanticLoop.begin(
+            actionKey: actionKey,
+            before: beforeObservation) {
+            semanticLoops.removeValue(forKey: bundleID)
+            return fail(blocked.message, "ax_act(\(appName)) · \(blocked.control)")
+        }
+        semanticLoops[bundleID] = (semanticLoop, Date())
         if let refusal = await ensureConsent(
             app: app, appName: appName, bundleID: bundleID,
             target: ComputerUseTarget(path: [displayTarget], isEnabled: true),
@@ -439,6 +462,27 @@ enum ComputerUseAXRunner {
         let after = ComputerUseEvidence.describe(app: app)
         let fresh = AXSnapshotter.take(app: app, bundleID: bundleID)
         let view = fresh.map { AXSnapshotter.render(appName: appName, snapshot: $0) } ?? "window no longer readable"
+        let afterTarget = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        let afterObservation = ComputerUseObservation(
+            kind: pixel == nil ? .accessibility : .pixel,
+            target: afterTarget,
+            fingerprint: after + "|" + displayTarget + "|"
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? ""),
+            summary: after)
+        let semanticOutcome = semanticLoop.finish(
+            before: beforeObservation, after: afterObservation)
+        guard semanticOutcome.claimsSuccess else {
+            semanticLoops.removeValue(forKey: bundleID)
+            ComputerUseSession.shared.failAction()
+            ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
+            return fail(
+                "\(displayTarget) was attempted in \(appName), but the result is \(semanticOutcome.status.rawValue): \(semanticOutcome.message)",
+                "ax_act(\(appName): \(displayTarget)) · \(semanticOutcome.status.rawValue)")
+        }
+        semanticLoops[bundleID] = (semanticLoop, Date())
         ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(
