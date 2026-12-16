@@ -10,20 +10,39 @@
 
 ## In progress
 
-Coordinator: Codex desktop (Mac) — since 2026-12-05 09:03 UTC.
+Coordinator (2026-12-16): Dot coordinates; the coding session owns its isolated worktree.
 
-None currently `in-progress` ([PR #540](https://github.com/krishgokulk/Context-Dock/pull/540) for `#38 B5 · Receipts & history` and [PR #541](https://github.com/krishgokulk/Context-Dock/pull/541) for `#39 B6 · Feedback` merged into `general-chat-agent`). Next queued: **#41 B8 · Crash reporting + usage counts (opt-in)** (`ready`) → **#51 User-added Global Extensions search** (`ready`), plus **App Packs extension plan Stage 1** (post-#38 B5). (Fix lane: [PR #539](https://github.com/krishgokulk/Context-Dock/pull/539) open, CI failing.)
+**Active: #73 P3 targeted live visual collaboration.** Started in a separate Codex worktree
+from `3f534af4`; no merge or live verification is claimed. Acceptance: one disposable
+window, one real visual action, independent read-back, and a safe stop when the target
+changes or is lost. P0 (#70), P1 (#69), and P2 (#71) are in integration via #545, #546,
+and #547. The #548 closeout did not verify a real file move or canvas action.
+
+**Owner decision, 2026-12-16:** Natural-language actions must not rely on exact-word hits
+or keyword lists. Use typed semantic intent + app/board scope and rank real capabilities
+by outcome. Exact command IDs or verified menu paths may identify a concrete action
+after intent is already known; they must not decide intent or authorize a write.
+See [Freeform App Pet: semantic intent and verified drawing](FREEFORM-SEMANTIC-APP-PET.md).
+
+**Release checkout correction:** #41 B8 crash reporting code is present at `55362bf6`;
+its privacy hand-check is still unverified. #51 Global Extensions search and App Packs
+Stage 1 remain queued. The previous #539 fix-lane note is historical; this update does
+not assert its current CI or PR status.
 
 ## Queued (next)
 
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): execute in this order **#70 P0 route/verification audit** → **#69 P1 canonical bounded session** → **#71 P2 observe–act–verify** → **#73 P3 targeted live visual collaboration** → **#74 P4 operating overlay/takeover** → **#72 P5 learned skills and acceptance matrix**. Do not start live visual streaming before #70–#71 establish the canonical execution and verification contracts; keep the existing one-task-at-a-time rule and begin only after the current in-progress issue is finished or the owner explicitly switches.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
-- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item: **#41 B8 Crash reporting** (`ready`).
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item to verify: **#41 B8 Crash reporting** (code present; privacy hand-check pending).
 - **App Packs extension plan (post-#40 B7 & #38 B5, spec `docs/superpowers/specs/2026-12-07-app-packs-extension-plan.md`):** Stage 1 Rex delta & core safeguards (`rex-mcp.py` typed `send_to_rex_pane`/`run_in_rex_pane` + argv-safe fallback + Swift `rex events` `OSC 7501` stream, pre-read gates, `OutboundGate.TurnTaint` barrier, `ApprovalBinding` 60s expiry + tightened `.restored` + non-idempotent reconciliation, optional `DoraXActionReceipt` evidence fields, `"No independent read-back"` chip copy, calm `App Pet` activation row + `AppScopeCard` Pack/`SolvedSkill` sections) → Stage 2 headless `GitHub.doraxpack` via `AppPetID.cli(command: "gh")` + `@App` Combined Chat promotion → Stage 3 `AgenticAIPackBuilder` v2→v3 + MCP/OAuth introspection.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Hand-check queue
+
+- **After #73's core visual gate:** Freeform house-sketch follow-up (not a second active issue):
+  test semantic paraphrases, correct board binding, preview/insert/verify, no duplicate and
+  honest fallback. [Acceptance criteria](FREEFORM-SEMANTIC-APP-PET.md#delivery-sequence-and-acceptance).
 
 - **PR #541 (`#39 B6 · Feedback`):** Open Settings and search `"feedback"` or `"report a problem"`; verify the live preview shows redacted paths, version info, optional turn-log toggle, and pinned bottom action bar. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PR #540 (`#38 B5 · Receipts & history`):** Run an action in Corner or General Chat, then open Settings and search `"receipts"` or `"history"` to verify today's actions appear with status, verification state, command, and timestamp. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
