@@ -6,6 +6,7 @@ enum ComputerUseEvidenceKind: String, Codable, Sendable {
     case menu
     case script
     case pixel
+    case pixelOCR
 }
 
 struct ComputerUseObservation: Equatable, Sendable {

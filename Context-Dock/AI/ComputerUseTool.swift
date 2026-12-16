@@ -70,6 +70,8 @@ extension AgentToolRegistry {
 
 @MainActor
 enum ComputerUseRunner {
+    private static var semanticLoops: [String: (loop: ComputerUseSemanticLoop, last: Date)] = [:]
+    private static let semanticIdleReset: TimeInterval = 300
 
     static func run(
         target: String, reason: String, text: String? = nil, scope: GeneralChatScope?
@@ -294,14 +296,19 @@ enum ComputerUseRunner {
             bundleID: bundleID,
             processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier))
-        var semanticLoop = ComputerUseSemanticLoop(target: targetIdentity)
+        var semanticLoop = semanticLoops[bundleID].flatMap {
+            Date().timeIntervalSince($0.last) < semanticIdleReset && $0.loop.target == targetIdentity
+                ? $0.loop : nil
+        } ?? ComputerUseSemanticLoop(target: targetIdentity)
         let beforeObservation = ComputerUseObservation(
             kind: .menu, target: targetIdentity, fingerprint: before, summary: before)
         if let blocked = semanticLoop.begin(actionKey: chosen.display, before: beforeObservation) {
+            semanticLoops.removeValue(forKey: bundleID)
             return AgentToolResult(
                 success: false, output: blocked.message,
                 displayCommand: "operate_app(\(appName)) · \(blocked.control)")
         }
+        semanticLoops[bundleID] = (semanticLoop, Date())
 
         // One card, whichever door this is. An app that has never been granted is asked about
         // here — with the exact item named, because "let DoraX operate Code" is a vaguer
@@ -436,6 +443,7 @@ enum ComputerUseRunner {
             verification: verification,
             message: verificationMessage)
         guard semanticOutcome.claimsSuccess else {
+            semanticLoops.removeValue(forKey: bundleID)
             ComputerUseSession.shared.failAction()
             ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
             return AgentToolResult(
@@ -444,6 +452,7 @@ enum ComputerUseRunner {
                 displayCommand: "operate_app(\(appName): \(chosen.display)) · \(semanticOutcome.status.rawValue)")
                 .withUserSummary("Pressed \(chosen.display), but the result is unconfirmed: \(semanticOutcome.message)")
         }
+        semanticLoops[bundleID] = (semanticLoop, Date())
         ComputerUseSkillRecorder.shared.succeeded(
             bundleID: bundleID, appName: appName, goal: reason,
             step: ComputerUseSkillRecorder.describeMenu(path: chosen.display))

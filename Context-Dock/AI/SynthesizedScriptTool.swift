@@ -238,7 +238,21 @@ enum SynthesizedScriptRunner {
             )
         }
 
-        // 3. Execution
+        // 3. Observe immediately before execution. A successful exit code is not proof.
+        let beforeApp = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first(where: { !$0.isTerminated })
+        let scriptTarget = ComputerUseTargetIdentity(
+            bundleID: bundleID, processID: beforeApp?.processIdentifier ?? 0, windowID: nil)
+        var semanticLoop = ComputerUseSemanticLoop(target: scriptTarget)
+        let beforeSummary = beforeApp.map { ComputerUseEvidence.describe(app: $0) } ?? "app not running"
+        let beforeObservation = ComputerUseObservation(
+            kind: .script, target: scriptTarget, fingerprint: beforeSummary, summary: beforeSummary)
+        if let blocked = semanticLoop.begin(actionKey: "script", before: beforeObservation) {
+            return AgentToolResult(
+                success: false, output: blocked.message,
+                displayCommand: "run_synthesized_script((appName)) · (blocked.control)")
+        }
+
         let selection = AXContextReader.shared.current.selectedFilePaths.map(URL.init(fileURLWithPath:))
         let env = AppAgentScript.environment(
             appName: appName, bundleID: bundleID, query: userRequest, selection: selection
@@ -259,22 +273,22 @@ enum SynthesizedScriptRunner {
             let errors = run.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             let succeeded = run.exitCode == 0
             let cappedOutput = output.count > 50_000 ? String(output.prefix(50_000)) + "\n…[truncated]" : output
-            let target = ComputerUseTargetIdentity(
+            let afterApp = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first(where: { !$0.isTerminated })
+            let afterTarget = ComputerUseTargetIdentity(
                 bundleID: bundleID,
-                processID: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                    .first(where: { !$0.isTerminated })?.processIdentifier ?? 0,
+                processID: afterApp?.processIdentifier ?? 0,
                 windowID: nil)
-            var semanticLoop = ComputerUseSemanticLoop(target: target)
-            let observation = ComputerUseObservation(
-                kind: .script, target: target, fingerprint: script, summary: output)
-            _ = semanticLoop.begin(actionKey: "script", before: observation)
+            let afterSummary = afterApp.map { ComputerUseEvidence.describe(app: $0) } ?? "app not running"
+            let afterObservation = ComputerUseObservation(
+                kind: .script, target: afterTarget, fingerprint: afterSummary, summary: output)
             let outcome = semanticLoop.finish(
-                before: observation,
-                after: observation,
-                verification: succeeded ? .unverified : .contradicted,
+                before: beforeObservation,
+                after: afterObservation,
+                verification: .unverified,
                 message: succeeded
                     ? "The script exited successfully, but no semantic read-back was available."
-                    : "The script exited with code \(run.exitCode).")
+                    : "The script exited with code \(run.exitCode); no opposite app state was observed.")
             return AgentToolResult(
                 success: outcome.claimsSuccess,
                 output: succeeded

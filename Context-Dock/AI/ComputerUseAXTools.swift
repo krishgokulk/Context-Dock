@@ -358,8 +358,9 @@ enum ComputerUseAXRunner {
             Date().timeIntervalSince($0.last) < idleReset && $0.loop.target == targetIdentity
                 ? $0.loop : nil
         } ?? ComputerUseSemanticLoop(target: targetIdentity)
+        let beforeValue = element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) }
         let beforeObservation = ComputerUseObservation(
-            kind: pixel == nil ? .accessibility : .pixel,
+            kind: pixel == nil ? .accessibility : .pixelOCR,
             target: targetIdentity,
             fingerprint: before + "|" + displayTarget + "|"
                 + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
@@ -384,6 +385,17 @@ enum ComputerUseAXRunner {
 
         // The user may have pressed Stop while the approval card was open.
         if let stopped = stopRefusal(appName) { return stopped }
+        guard targetIdentity == ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier)),
+            element.flatMap({ AXSnapshotter.string($0, kAXValueAttribute) }) == beforeValue
+        else {
+            semanticLoops.removeValue(forKey: bundleID)
+            return fail(
+                "The app, window, or target changed while approval was pending. Re-snapshot and reacquire the target.",
+                "ax_act(\(appName)) · stale target")
+        }
         guard ComputerUseSession.shared.beginAction(
             appName: appName, bundleID: bundleID, processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope,
@@ -402,6 +414,7 @@ enum ComputerUseAXRunner {
         }
 
         let performed: Bool
+        var typedVerification: VerificationStatus?
         if let pixel {
             switch action {
             case .click, .focus:
@@ -430,8 +443,9 @@ enum ComputerUseAXRunner {
             if AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
                 == .success
             {
-                // Read back: some apps accept the call and ignore it.
-                performed = AXSnapshotter.string(element, kAXValueAttribute) == text
+                performed = true
+                typedVerification = AXSnapshotter.string(element, kAXValueAttribute) == text
+                    ? .verified : .contradicted
             } else {
                 performed = false
             }
@@ -463,14 +477,19 @@ enum ComputerUseAXRunner {
             processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier))
         let afterObservation = ComputerUseObservation(
-            kind: pixel == nil ? .accessibility : .pixel,
+            kind: pixel == nil ? .accessibility : .pixelOCR,
             target: afterTarget,
             fingerprint: after + "|" + displayTarget + "|"
                 + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
                 + "|" + (pixelAfter ?? ""),
             summary: after)
         let semanticOutcome = semanticLoop.finish(
-            before: beforeObservation, after: afterObservation)
+            before: beforeObservation,
+            after: afterObservation,
+            verification: typedVerification,
+            message: typedVerification == .contradicted
+                ? "The field did not contain the requested text after typing."
+                : nil)
         guard semanticOutcome.claimsSuccess else {
             semanticLoops.removeValue(forKey: bundleID)
             ComputerUseSession.shared.failAction()

@@ -10,6 +10,7 @@ struct ComputerUseSemanticLoopTests {
         .menu,
         .script,
         .pixel,
+        .pixelOCR,
     ])
     func changedStateIsVerifiedForEveryEvidenceSource(_ kind: ComputerUseEvidenceKind) {
         var loop = ComputerUseSemanticLoop(target: target)
