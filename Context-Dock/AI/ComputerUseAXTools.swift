@@ -96,6 +96,7 @@ enum AXSnapshotter {
     /// Element handles from the latest snapshot, per bundle id. Ids are valid until the next
     /// snapshot of the same app; a stale id is refused rather than guessed at.
     private static var handles: [String: [String: AXUIElement]] = [:]
+    private static var generations: [String: Int] = [:]
 
     static func take(app: NSRunningApplication, bundleID: String) -> (
         elements: [AXSnapshotElement], context: [String], windowTitle: String
@@ -170,8 +171,11 @@ enum AXSnapshotter {
         }
 
         handles[bundleID] = table
+        generations[bundleID, default: 0] += 1
         return (elements, context, string(window, kAXTitleAttribute) ?? "")
     }
+
+    static func generation(for bundleID: String) -> Int { generations[bundleID] ?? 0 }
 
     static func element(id: String, bundleID: String) -> AXUIElement? {
         handles[bundleID]?[id]
@@ -195,6 +199,10 @@ enum AXSnapshotter {
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success
         else { return nil }
         return ref as? String
+    }
+
+    static func isFocused(_ element: AXUIElement) -> Bool {
+        bool(element, kAXFocusedAttribute) == true
     }
 
     private static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
@@ -222,6 +230,7 @@ enum ComputerUseAXRunner {
 
     /// One guard per app, forgotten after five idle minutes so a new task starts fresh.
     private static var guards: [String: (guard: AXLoopGuard, last: Date)] = [:]
+    private static var semanticLoops: [String: (loop: ComputerUseSemanticLoop, last: Date)] = [:]
     private static let idleReset: TimeInterval = 300
 
     enum Action: String { case click, type, focus }
@@ -292,9 +301,10 @@ enum ComputerUseAXRunner {
             return fail("DoraX needs Accessibility permission to operate \(appName).", "ax_act(\(appName))")
         }
         if let stopped = stopRefusal(appName) { return stopped }
-        let pixel = ComputerUseVision.isPixelID(id)
+        var pixel = ComputerUseVision.isPixelID(id)
             ? ComputerUseVision.target(id: id, bundleID: bundleID) : nil
         let element = pixel == nil ? AXSnapshotter.element(id: id, bundleID: bundleID) : nil
+        let snapshotGeneration = AXSnapshotter.generation(for: bundleID)
         guard element != nil || pixel != nil else {
             return fail(
                 "Element \(id) is not in the latest snapshot. Call ax_snapshot again and use an id from it.",
@@ -348,6 +358,38 @@ enum ComputerUseAXRunner {
         }
 
         let before = ComputerUseEvidence.describe(app: app)
+        let pixelBefore = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+        if let currentPixel = pixel {
+            guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
+                refreshed.label == currentPixel.label else {
+                return fail("The pixel target changed while it was being observed. Re-snapshot before acting.", "ax_act(\(appName)) · stale pixel target")
+            }
+            pixel = refreshed
+        }
+        let targetIdentity = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        var semanticLoop = semanticLoops[bundleID].flatMap {
+            Date().timeIntervalSince($0.last) < idleReset && $0.loop.target == targetIdentity
+                ? $0.loop : nil
+        } ?? ComputerUseSemanticLoop(target: targetIdentity)
+        let beforeValue = element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) }
+        let beforeObservation = ComputerUseObservation(
+            kind: pixel == nil ? .accessibility : .pixelOCR,
+            target: targetIdentity,
+            fingerprint: before + "|" + displayTarget + "|"
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
+                + "|" + (pixelBefore ?? ""),
+            summary: before)
+        let actionKey = action.rawValue + "|" + id + "|" + (text ?? "")
+        if let blocked = semanticLoop.begin(
+            actionKey: actionKey,
+            before: beforeObservation) {
+            semanticLoops.removeValue(forKey: bundleID)
+            return fail(blocked.message, "ax_act(\(appName)) · \(blocked.control)")
+        }
+        semanticLoops[bundleID] = (semanticLoop, Date())
         if let refusal = await ensureConsent(
             app: app, appName: appName, bundleID: bundleID,
             target: ComputerUseTarget(path: [displayTarget], isEnabled: true),
@@ -359,6 +401,28 @@ enum ComputerUseAXRunner {
 
         // The user may have pressed Stop while the approval card was open.
         if let stopped = stopRefusal(appName) { return stopped }
+        guard targetIdentity == ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier)),
+            AXSnapshotter.generation(for: bundleID) == snapshotGeneration,
+            element.flatMap({ AXSnapshotter.string($0, kAXValueAttribute) }) == beforeValue
+        else {
+            semanticLoops.removeValue(forKey: bundleID)
+            return fail(
+                "The app, window, or target changed while approval was pending. Re-snapshot and reacquire the target.",
+                "ax_act(\(appName)) · stale target")
+        }
+        if let currentPixel = pixel {
+            let latestOCR = await ComputerUseVision.read(bundleID: bundleID, appName: appName)
+            guard let refreshed = ComputerUseVision.target(id: id, bundleID: bundleID),
+                refreshed.label == currentPixel.label,
+                latestOCR != nil else {
+                semanticLoops.removeValue(forKey: bundleID)
+                return fail("The pixel target changed while approval was pending. Re-snapshot and reacquire it.", "ax_act(\(appName)) · stale pixel target")
+            }
+            pixel = refreshed
+        }
         guard ComputerUseSession.shared.beginAction(
             appName: appName, bundleID: bundleID, processID: app.processIdentifier,
             windowID: ComputerUseSession.windowID(for: app.processIdentifier), scope: scope,
@@ -377,6 +441,7 @@ enum ComputerUseAXRunner {
         }
 
         let performed: Bool
+        var typedVerification: VerificationStatus?
         if let pixel {
             switch action {
             case .click, .focus:
@@ -405,8 +470,9 @@ enum ComputerUseAXRunner {
             if AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFTypeRef)
                 == .success
             {
-                // Read back: some apps accept the call and ignore it.
-                performed = AXSnapshotter.string(element, kAXValueAttribute) == text
+                performed = true
+                typedVerification = AXSnapshotter.string(element, kAXValueAttribute) == text
+                    ? .verified : .contradicted
             } else {
                 performed = false
             }
@@ -424,21 +490,56 @@ enum ComputerUseAXRunner {
                 "ax_act(\(appName): \(displayTarget)) · failed")
         }
 
-        if let learned = ComputerUseSkillRecorder.describe(
-            action: action.rawValue, role: role, label: label, isPixel: pixel != nil)
-        {
-            ComputerUseSkillRecorder.shared.succeeded(
-                bundleID: bundleID, appName: appName, goal: reason, step: learned)
-        }
-
         try? await Task.sleep(nanoseconds: 600_000_000)
         guard ComputerUseSession.shared.actionStillValid(actionToken) else {
             ComputerUseSession.shared.failAction()
             return fail("Computer Use was interrupted before the action completed.", "ax_act(\(appName)) · interrupted")
         }
         let after = ComputerUseEvidence.describe(app: app)
+        let pixelAfter = pixel == nil ? nil : await ComputerUseVision.read(bundleID: bundleID, appName: appName)
         let fresh = AXSnapshotter.take(app: app, bundleID: bundleID)
         let view = fresh.map { AXSnapshotter.render(appName: appName, snapshot: $0) } ?? "window no longer readable"
+        let afterTarget = ComputerUseTargetIdentity(
+            bundleID: bundleID,
+            processID: app.processIdentifier,
+            windowID: ComputerUseSession.windowID(for: app.processIdentifier))
+        let afterObservation = ComputerUseObservation(
+            kind: pixel == nil ? .accessibility : .pixelOCR,
+            target: afterTarget,
+            fingerprint: after + "|" + displayTarget + "|"
+                + (element.flatMap { AXSnapshotter.string($0, kAXValueAttribute) } ?? "")
+                + "|" + (pixelAfter ?? ""),
+            summary: after)
+        var expectedVerification = typedVerification
+        if action == .focus {
+            expectedVerification = element.map { AXSnapshotter.isFocused($0) } == true
+                ? .verified : .unverified
+        } else if action == .click {
+            expectedVerification = pixel != nil && pixelBefore != pixelAfter && pixelAfter != nil
+                ? .verified : .unverified
+        }
+        let semanticOutcome = semanticLoop.finish(
+            before: beforeObservation,
+            after: afterObservation,
+            verification: expectedVerification,
+            message: expectedVerification == .contradicted
+                ? "The field did not contain the requested text after typing."
+                : nil)
+        guard semanticOutcome.claimsSuccess else {
+            semanticLoops.removeValue(forKey: bundleID)
+            ComputerUseSession.shared.failAction()
+            ComputerUseSkillRecorder.shared.failed(bundleID: bundleID)
+            return fail(
+                "\(displayTarget) was attempted in \(appName), but the result is \(semanticOutcome.status.rawValue): \(semanticOutcome.message)",
+                "ax_act(\(appName): \(displayTarget)) · \(semanticOutcome.status.rawValue)")
+        }
+        semanticLoops[bundleID] = (semanticLoop, Date())
+        if let learned = ComputerUseSkillRecorder.describe(
+            action: action.rawValue, role: role, label: label, isPixel: pixel != nil)
+        {
+            ComputerUseSkillRecorder.shared.succeeded(
+                bundleID: bundleID, appName: appName, goal: reason, step: learned)
+        }
         ComputerUseSession.shared.finishAction()
 
         return AgentToolResult(

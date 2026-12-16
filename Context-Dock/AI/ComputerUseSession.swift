@@ -22,7 +22,7 @@ enum ComputerUsePermissionState: String, Codable, Equatable {
     case unknown, pending, approved, denied
 }
 
-struct ComputerUseTargetIdentity: Codable, Equatable {
+struct ComputerUseTargetIdentity: Codable, Equatable, Sendable {
     let bundleID: String
     let processID: Int32
     let windowID: CGWindowID?
