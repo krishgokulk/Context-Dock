@@ -28,7 +28,7 @@ do not reopen the completed P3/P4 work unless a new regression is found.
 **Other release verification:** B8 (#41) is implemented in the integration checkout at
 `55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
 report preview excludes synthetic private data, and that nothing is sent without the user
-choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
+choosing to submit. Privacy hand-check completed 2026-12-17; no known B8 privacy blocker remains. #51 Global
 Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
 guard now keeps command/extension-only pools eligible for scoring.
 App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete, so the next open high-priority task is #43 Safari benign menu-action cancellation.
@@ -48,12 +48,15 @@ after intent is already known; they must not decide intent or authorize a write.
 See [Freeform App Pet: semantic intent and verified drawing](FREEFORM-SEMANTIC-APP-PET.md).
 
 **Release checkout correction:** #41 B8 crash reporting code is present at `55362bf6`;
-its privacy hand-check is still unverified. #51 Global Extensions verification is complete; do not
-queue it again. The previous #539 fix-lane note is historical; this update does
+its privacy hand-check is complete. #51 Global Extensions verification is complete; do not queue it
+again. The previous #539 fix-lane note is historical; this update does
 not assert its current CI or PR status.
 
 ## Queued (next)
 
+- **Next task: #43 Safari benign menu-action cancellation.** Reproduce or trace the stale approval/
+  cached-menu cancellation path, fix the root cause, run focused tests, and hand-check only with a
+  safe already-running Safari workflow.
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
@@ -1007,8 +1010,8 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
-3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · #41 B8 Crash reporting + usage counts (opt-in) (`ready`).
-4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8 and #51 Global Extensions verification are complete; App Packs Stage 1 is next.
+3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · ~~#41 B8 Crash reporting + usage counts~~ (privacy verification complete).
+4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8, #51 Global Extensions verification, and #76 App Packs Stage 1 are complete.
 5. **Bugs and loose wiring:** #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
