@@ -17,7 +17,16 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #43 Safari benign menu-action cancellation (closeout).** #70, #69, #71, #73,
+**Current: #54 App Pet chat must bypass legacy selection-rule name routing.** The fix is local in
+`DockCore+AIChat.swift`: the existing connected App Pet chat state now prevents the pre-model
+saved-trigger matcher from claiming chat text, without changing explicit Selection Scope entry
+points. The reported Finder request and paraphrases are covered by focused regression cases.
+The focused `CornerSelectionActionsTests` passed 52/52 and the Debug build/check gate passed.
+The canonical Finder App Pet path reached chat for the reported request with no `Shortcut: Trigger
+Rule` trace and no conversion. Explicit Selection Scope UI triggers remain unverified because the
+native UI connector denied Finder control; synthetic Cmd-S was not treated as proof.
+
+#70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
 disposable local fixture to exercise the real ScreenCaptureKit/Vision path without owner data or
 network access; #74's shared Corner operating overlay, target pin, verification, takeover and
@@ -54,8 +63,9 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Next task: #54 Legacy selection rule keyword in App Pet chat triggers rule action instead of model.**
-  Reconcile the existing issue evidence and current routing path before making the smallest fix.
+- **Next task: #65 Rex dynamic action refresh and hidden-menu edge cases.** Reconcile the current
+  issue evidence and existing dynamic-action paths before editing; do not start until #54's
+  blocked test/hand-check evidence is resolved in a fresh session.
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).

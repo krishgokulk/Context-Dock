@@ -794,6 +794,37 @@ struct CornerSelectionActionsTests {
         #expect(DockCore.mayAutoRunExtension(isSelectionQuestion: false))
     }
 
+    @Test("App Pet chat never treats natural-language requests as saved trigger names")
+    func appPetChatSkipsLegacyTriggerRouting() {
+        let finderRequests = [
+            "convert this to text file",
+            "please turn this into a text document",
+            "make a text version of this",
+        ]
+
+        for request in finderRequests {
+            #expect(!DockCore.triesCommandRouting(
+                isSelectionQuestion: false,
+                looksLikeQuestion: false,
+                scopedHasLinkedCLI: false,
+                isAppPetChat: true), "App Pet request was intercepted: \(request)")
+        }
+    }
+
+    @Test("Explicit Selection Scope routing remains available")
+    func explicitSelectionTriggersStillRoute() {
+        #expect(DockCore.triesCommandRouting(
+            isSelectionQuestion: false,
+            looksLikeQuestion: false,
+            scopedHasLinkedCLI: false,
+            isAppPetChat: false))
+        #expect(!DockCore.triesCommandRouting(
+            isSelectionQuestion: true,
+            looksLikeQuestion: false,
+            scopedHasLinkedCLI: false,
+            isAppPetChat: false))
+    }
+
     // MARK: Asking inside the card
 
     @Test("An extension that may change things asks in the card; Return runs it, approved once")
