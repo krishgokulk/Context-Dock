@@ -17,6 +17,7 @@
 #   scripts/corner.sh card [open|close]             open or close the ⚙ App Settings card
 #   scripts/corner.sh hide                put the Corner away
 #   scripts/corner.sh state               only report the state
+#   scripts/corner.sh live-fixture        open the disposable live-vision canvas fixture
 #
 #   --app <bundle id>   bring that app to the front first, so the Corner scopes to it
 #
@@ -32,7 +33,7 @@ if [ "${1:-}" = "--app" ]; then
     shift 2
 fi
 
-COMMAND="${1:?usage: corner.sh [--app <bundle id>] centre|bottom|global|general|cmd|ask <text>|attach <path>|clear [bundle id]|type <text>|down|enter|back|scope <bundleID> [AppName]|card [open|close]|v3 <pack/cmd>|studio|notch [dismiss]|hide|state}"
+COMMAND="${1:?usage: corner.sh [--app <bundle id>] centre|bottom|global|general|cmd|ask <text>|attach <path>|clear [bundle id]|type <text>|down|enter|back|scope <bundleID> [AppName]|card [open|close]|v3 <pack/cmd>|studio|notch [dismiss]|live-fixture|hide|state}"
 [ "$COMMAND" = "ask" ] && COMMAND="ask:${2:?ask needs the question}"
 [ "$COMMAND" = "clear" ] && COMMAND="clear:${2:-}"
 [ "$COMMAND" = "attach" ] && COMMAND="attach:${2:?attach needs an absolute file path}"

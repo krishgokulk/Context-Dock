@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 
 /// Scriptable summon for hand checks. DEBUG only.
 ///
@@ -14,6 +15,7 @@ import AppKit
 enum DevCornerRemote {
     static let notificationName = Notification.Name("com.krishgokul.ContextDock.dev.corner")
     private static var observer: NSObjectProtocol?
+    private static var liveFixtureWindow: NSWindow?
 
     static func start() {
         guard observer == nil else { return }
@@ -125,6 +127,8 @@ enum DevCornerRemote {
             if argument == "dismiss" {
                 DynamicNotchState.shared.dismissPackActivity()
             }
+        case "live-fixture":
+            startLiveFixture()
         case "down":
             _ = controller.prompt.moveMenuFocus(by: 1)
             controller.refresh()
@@ -170,6 +174,72 @@ enum DevCornerRemote {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { writeState(after: raw) }
     }
 
+    /// DEBUG-only real-window fixture for ScreenCaptureKit hand checks. It contains no owner data.
+    private static func startLiveFixture() {
+        let window: NSWindow
+        if let existing = liveFixtureWindow {
+            window = existing
+        } else {
+            let created = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 680, height: 420),
+                styleMask: [.titled, .closable, .resizable],
+                backing: .buffered,
+                defer: false)
+            created.title = "DoraX Safe Canvas Fixture"
+            created.isReleasedWhenClosed = false
+            created.contentView = NSHostingView(rootView: SafeCanvasFixtureView())
+            created.center()
+            liveFixtureWindow = created
+            window = created
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let session = ComputerUseSession.shared
+        let target = ComputerUseTargetIdentity(
+            bundleID: Bundle.main.bundleIdentifier ?? "com.krishgokul.ContextDock",
+            processID: ProcessInfo.processInfo.processIdentifier,
+            windowID: CGWindowID(window.windowNumber))
+        guard session.began(
+            appName: "Safe Canvas Fixture",
+            bundleID: target.bundleID,
+            processID: target.processID,
+            windowID: target.windowID,
+            intent: "Read the safe canvas fixture") else { return }
+        guard session.beginAction(
+            appName: "Safe Canvas Fixture",
+            bundleID: target.bundleID,
+            processID: target.processID,
+            windowID: target.windowID,
+            scope: nil,
+            step: "Capture the pinned canvas window",
+            intent: "Read the safe canvas fixture") else { return }
+
+        Task { @MainActor in
+            var captured = false
+            for await _ in ComputerUseVision.visualObservations(
+                target: target,
+                appName: "Safe Canvas Fixture",
+                providerSupportsLiveVision: true,
+                maxDuration: 5,
+                frameInterval: 0.5) {
+                captured = true
+                break
+            }
+            if captured {
+                window.title = "DoraX Safe Canvas Fixture — live frame verified"
+                // Leave the captured action visible for a human takeover/Stop hand-check.
+                try? await Task.sleep(nanoseconds: 15 * 1_000_000_000)
+                if session.state == .acting {
+                    _ = session.finishAction(verification: .verified)
+                }
+            } else {
+                _ = session.failAction()
+                window.title = "DoraX Safe Canvas Fixture — capture failed"
+            }
+        }
+    }
+
     private static func writeState(after command: String) {
         let controller = CornerDockController.shared
         let presentation = controller.chatPresentation
@@ -204,6 +274,33 @@ enum DevCornerRemote {
                 withJSONObject: state, options: [.prettyPrinted, .sortedKeys])
         else { return }
         try? data.write(to: directory.appendingPathComponent("corner-state.json"), options: .atomic)
+    }
+}
+
+private struct SafeCanvasFixtureView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("SAFE CANVAS FIXTURE")
+                .font(.title2.weight(.bold))
+            Text("Disposable target window · no owner data · no network")
+                .foregroundStyle(.secondary)
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.blue.opacity(0.18))
+                .overlay {
+                    Text("Live visual target")
+                        .font(.headline)
+                }
+                .frame(height: 150)
+            HStack {
+                Label("Canvas ready", systemImage: "checkmark.circle")
+                Spacer()
+                Text("Fixture only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 #endif
