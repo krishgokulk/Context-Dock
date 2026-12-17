@@ -49,7 +49,7 @@ enum VerificationStatus: String, Codable, Equatable {
         case .verified: return "Verified"
         case .contradicted: return "Did not land"
         case .unverified: return "Unconfirmed"
-        case .notApplicable: return "Executor confirmed"
+        case .notApplicable: return "No independent read-back"
         }
     }
 }

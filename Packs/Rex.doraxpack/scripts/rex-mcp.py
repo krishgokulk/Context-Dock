@@ -21,6 +21,10 @@ def find_rex_binary() -> str | None:
         os.path.join(home, ".local", "bin", "rex"),
         "/opt/homebrew/bin/rex",
         "/usr/local/bin/rex",
+        os.path.join(
+            home,
+            "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
+        ),
         "/Applications/Rex.app/Contents/MacOS/rex",
     ]
     for path in candidates:
@@ -50,6 +54,28 @@ def run_rex(args: list[str], timeout: float = 8.0) -> tuple[bool, str]:
         return False, f"rex command timed out after {timeout}s"
     except Exception as exc:
         return False, str(exc)
+
+
+def required_text(arguments: dict, name: str) -> tuple[str | None, str | None]:
+    value = arguments.get(name)
+    if not isinstance(value, str) or not value.strip():
+        return None, f"Missing required argument '{name}'."
+    if any(ord(char) < 32 for char in value):
+        return None, f"Argument '{name}' contains control characters."
+    return value.strip(), None
+
+
+def rex_target_args(arguments: dict, block_name: str = "block") -> tuple[list[str] | None, str | None]:
+    block, error = required_text(arguments, block_name)
+    if error:
+        return None, error
+    args = ["-b", block]
+    host = arguments.get("host")
+    if host is not None:
+        if not isinstance(host, str) or not host.strip() or any(ord(char) < 32 for char in host):
+            return None, "Argument 'host' must be a non-empty host without control characters."
+        args = ["-S", host.strip()] + args
+    return args, None
 
 
 TOOLS = [
@@ -181,6 +207,34 @@ TOOLS = [
             "destructiveHint": False,
         },
     },
+    {
+        "name": "send_to_rex_pane",
+        "description": "Send one explicit text payload to an immutable Rex block UUID; optionally bind a saved remote host.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "block": {"type": "string", "description": "Immutable Rex block UUID."},
+                "text": {"type": "string", "description": "Exact text to send."},
+                "host": {"type": "string", "description": "Optional saved remote host for Rex -S binding."},
+            },
+            "required": ["block", "text"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
+    {
+        "name": "run_in_rex_pane",
+        "description": "Run one explicit command in an immutable Rex block and wait for Rex to report completion.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "block": {"type": "string", "description": "Immutable Rex block UUID."},
+                "command": {"type": "string", "description": "Exact command to run in the pane."},
+                "host": {"type": "string", "description": "Optional saved remote host for Rex -S binding."},
+            },
+            "required": ["block", "command"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
 ]
 
 
@@ -238,6 +292,23 @@ def handle_call(name: str, arguments: dict) -> tuple[bool, str]:
         if cwd:
             cmd += ["-c", os.path.expanduser(cwd)]
         return run_rex(cmd)
+
+    if name == "send_to_rex_pane":
+        target, error = rex_target_args(arguments)
+        text, text_error = required_text(arguments, "text")
+        if error or text_error:
+            return False, error or text_error
+        return run_rex(["send", *target, text])
+
+    if name == "run_in_rex_pane":
+        target, error = rex_target_args(arguments)
+        command, command_error = required_text(arguments, "command")
+        if error or command_error:
+            return False, error or command_error
+        return run_rex(
+            ["run", *target, "--split", "right", "--wait", "--", "/bin/sh", "-lc", command],
+            timeout=30.0,
+        )
 
     return False, f"Unknown tool: {name}"
 

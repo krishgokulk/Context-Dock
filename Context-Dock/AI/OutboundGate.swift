@@ -502,7 +502,7 @@ enum OutboundGate {
     /// Whether a SUCCESSFUL call just read the user's private data.
     static func readsPrivateData(toolName: String, arguments: [String: Any]) -> Bool {
         switch toolName {
-        case "read_file", "read_selection", "find_files",
+        case "read_file", "read_selection", "find_files", "get_rex_pane_output",
             "run_mcp_tool", "run_route":
             return true
         case "run_command", "spawn_worker":
@@ -558,6 +558,7 @@ enum OutboundGate {
         "finder.listfolder", "finder.summarizefolder", "finder.searchfiles", "finder.recent",
         "finder.fileinfo", "browser.history", "browser.bookmarks", "capture.",
         "system.capturescreenshot", "dorax.clipboard", "dorax.preview", "rex.read_pane",
+        "get_rex_pane_output",
     ]
 
     // MARK: - The approval card

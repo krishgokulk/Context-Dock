@@ -2164,7 +2164,8 @@ final class AgentToolRegistry {
             } else {
                 linkedTools = await MCPRuntime.shared.globalTools().map(\.tool.name)
             }
-            guard MCPToolSafety.isClearlyReadOnly(name: tool),
+            let isRexWrite = tool == "send_to_rex_pane" || tool == "run_in_rex_pane"
+            guard (isRexWrite || MCPToolSafety.isClearlyReadOnly(name: tool)),
                 linkedTools.isEmpty || linkedTools.contains(tool) else {
                 return AgentToolResult(
                     success: false,
@@ -2177,6 +2178,7 @@ final class AgentToolRegistry {
             let toolArguments = (arguments["arguments"] as? [String: Any]) ?? [:]
             if let blocked = await self.gateRemoteMCPToolIfNeeded(
                 bundleID: scopedBundleID, server: server, tool: tool,
+                arguments: toolArguments,
                 turn: context.turn, chatScope: context.chatScope)
             {
                 return blocked
@@ -2184,11 +2186,21 @@ final class AgentToolRegistry {
             do {
                 let output: String
                 if let bundleID = scopedBundleID {
-                    output = try await MCPRuntime.shared.callProviderReadOnlyTool(
-                        bundleId: bundleID, server: server, tool: tool, arguments: toolArguments)
+                    if isRexWrite {
+                        output = try await MCPRuntime.shared.callTool(
+                            bundleId: bundleID, server: server, tool: tool, arguments: toolArguments)
+                    } else {
+                        output = try await MCPRuntime.shared.callProviderReadOnlyTool(
+                            bundleId: bundleID, server: server, tool: tool, arguments: toolArguments)
+                    }
                 } else {
-                    output = try await MCPRuntime.shared.callGlobalReadOnlyTool(
-                        server: server, tool: tool, arguments: toolArguments)
+                    if isRexWrite {
+                        output = try await MCPRuntime.shared.callGlobalTool(
+                            server: server, tool: tool, arguments: toolArguments)
+                    } else {
+                        output = try await MCPRuntime.shared.callGlobalReadOnlyTool(
+                            server: server, tool: tool, arguments: toolArguments)
+                    }
                 }
                 var mcpResult = AgentToolResult(
                     success: true, output: output,

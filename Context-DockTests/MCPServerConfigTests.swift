@@ -219,6 +219,14 @@ struct MCPServerConfigTests {
         #expect(
             OutboundGate.readsPrivateData(
                 toolName: "run_capability", arguments: ["capability_id": "rex.read_pane"]) == true)
+        #expect(
+            PrivateContextPolicy.isPrivateRead(
+                toolName: "get_rex_pane_output", arguments: [:]) == true)
+        #expect(
+            OutboundGate.readsPrivateData(
+                toolName: "get_rex_pane_output", arguments: [:]) == true)
+        #expect(MCPToolSafety.classify(name: "send_to_rex_pane") == .write)
+        #expect(MCPToolSafety.classify(name: "run_in_rex_pane") == .write)
 
         let taint = TurnTaint(readPrivateData: true, readUntrustedContent: true)
         let remoteTarget = OutboundGate.Target(
@@ -321,7 +329,7 @@ struct MCPServerConfigTests {
     }
 
     @MainActor
-    @Test func rexLocalMCPScriptValidatesAndExposesSevenTools() async throws {
+    @Test func rexLocalMCPScriptValidatesAndExposesNineTools() async throws {
         let scriptPath = try #require(MCPServerManager.rexLocalMCPScriptPath())
         let cfg = MCPServerConfig(name: "rex-local", command: "/usr/bin/python3", args: [scriptPath])
         let res = await MCPServerManager.shared.validateServer(cfg)
@@ -329,6 +337,6 @@ struct MCPServerConfigTests {
             Issue.record("expected rex-local MCP to validate cleanly, got \(res)")
             return
         }
-        #expect(detail == "Connected · 7 tools found")
+        #expect(detail == "Connected · 9 tools found")
     }
 }

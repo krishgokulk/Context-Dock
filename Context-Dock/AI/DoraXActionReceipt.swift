@@ -29,9 +29,12 @@ struct DoraXActionReceipt: Codable, Equatable, Identifiable {
     /// True when this receipt is the read-back rather than the action it checked.
     let isVerification: Bool
     let recordedAt: Date
+    let observedEvidence: String?
+    let probeIdentifier: String?
+    let observedAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case command, output, success, isVerification, recordedAt
+        case command, output, success, isVerification, recordedAt, observedEvidence, probeIdentifier, observedAt
     }
 
     init(
@@ -39,13 +42,19 @@ struct DoraXActionReceipt: Codable, Equatable, Identifiable {
         output: String,
         success: Bool,
         isVerification: Bool = false,
-        recordedAt: Date = Date()
+        recordedAt: Date = Date(),
+        observedEvidence: String? = nil,
+        probeIdentifier: String? = nil,
+        observedAt: Date? = nil
     ) {
         self.command = command
         self.output = output
         self.success = success
         self.isVerification = isVerification
         self.recordedAt = recordedAt
+        self.observedEvidence = observedEvidence
+        self.probeIdentifier = probeIdentifier
+        self.observedAt = observedAt
     }
 
     /// Deliberately single-argument: call sites map a run of executed commands straight
@@ -69,5 +78,8 @@ struct DoraXActionReceipt: Codable, Equatable, Identifiable {
             && lhs.success == rhs.success
             && lhs.isVerification == rhs.isVerification
             && lhs.recordedAt == rhs.recordedAt
+            && lhs.observedEvidence == rhs.observedEvidence
+            && lhs.probeIdentifier == rhs.probeIdentifier
+            && lhs.observedAt == rhs.observedAt
     }
 }

@@ -109,13 +109,14 @@ enum PrivateContextPolicy {
     /// Tools whose result is what the user is looking at or keeps in an app.
     static let privateReadTools: Set<String> = [
         "read_selection", "read_page", "clipboard.read", "calendar.list", "get_today_events",
+        "get_rex_pane_output",
         "run_mcp_tool",
     ]
 
     /// Capability families whose results are private; the ones below only write.
     private static let privateCapabilityPrefixes = [
         "mail.", "contacts.", "calendar.", "notes.", "reminders.", "messages.", "browser.",
-        "rex.read_pane",
+        "rex.read_pane", "get_rex_pane_output",
     ]
     private static let writeOnlyCapabilities: Set<String> = [
         "mail.send", "mail.createDraft", "contacts.create",

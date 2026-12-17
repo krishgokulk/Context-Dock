@@ -388,6 +388,21 @@ actor MCPRuntime {
         return try await client.callTool(name: tool, arguments: arguments)
     }
 
+    /// Approval-backed callers may invoke a known mutating global tool after their own gate.
+    func callGlobalTool(
+        server: String, tool: String, arguments: [String: Any]
+    ) async throws -> String {
+        let configs = await MainActor.run { MCPServerManager.shared.globalServers() }
+        guard let config = Self.resolveConfig(named: server, in: configs) else {
+            throw MCPClientError.notConnected
+        }
+        guard let client = await connectedClient(for: config) else {
+            throw MCPClientError.notConnected
+        }
+        CrashAndUsageStore.current.recordFeature(.mcpTools)
+        return try await client.callTool(name: tool, arguments: arguments)
+    }
+
     /// Dispatch a tool call to any enabled configured server by name — no bundleId scope.
     func callToolGlobally(server: String, tool: String, arguments: [String: Any]) async throws -> String {
         let configs = await MainActor.run { MCPServerManager.shared.servers.filter(\.isEnabled) }

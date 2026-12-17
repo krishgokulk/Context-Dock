@@ -32,6 +32,28 @@ struct VerificationStatusTests {
             [VerificationStatus.verified, .contradicted, .unverified, .notApplicable]
                 .map(\.chipLabel))
         #expect(labels.count == 4)
+        #expect(VerificationStatus.notApplicable.chipLabel == "No independent read-back")
+    }
+
+    @Test func oldReceiptsDecodeWithoutEvidenceFields() throws {
+        struct LegacyReceipt: Codable {
+            let command: String
+            let output: String
+            let success: Bool
+            let isVerification: Bool
+            let recordedAt: Date
+        }
+
+        let data = try JSONEncoder().encode(LegacyReceipt(
+            command: "rex.read_pane",
+            output: "ok",
+            success: true,
+            isVerification: false,
+            recordedAt: Date(timeIntervalSinceReferenceDate: 0)))
+        let receipt = try JSONDecoder().decode(DoraXActionReceipt.self, from: data)
+        #expect(receipt.observedEvidence == nil)
+        #expect(receipt.probeIdentifier == nil)
+        #expect(receipt.observedAt == nil)
     }
 
     @Test func statusRoundTripsThroughCoding() throws {

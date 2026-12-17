@@ -79,12 +79,28 @@ extension AgentToolRegistry {
     /// so a user-typed endpoint URL must never auto-bypass taint gating.
     func gateRemoteMCPToolIfNeeded(
         bundleID: String?, server: String, tool: String,
+        arguments: [String: Any] = [:],
         turn: AgentTurnToken?, chatScope: GeneralChatScope?
     ) async -> AgentToolResult? {
         let configs = if let bundleID, !bundleID.isEmpty {
             MCPServerManager.shared.servers(forBundleId: bundleID)
         } else {
             MCPServerManager.shared.globalServers()
+        }
+        if tool == "send_to_rex_pane" || tool == "run_in_rex_pane" {
+            let rawHost = arguments["host"] as? String
+            let target = OutboundGate.Target(
+                kind: .external,
+                host: rawHost.flatMap { OutboundGate.normalizedHost(fromURL: $0) },
+                url: nil,
+                label: rawHost == nil
+                    ? "send a command to a Rex pane"
+                    : "send a command to a remote Rex host")
+            return await gateOutbound(
+                target: target,
+                what: tool + "(" + (arguments["block"] as? String ?? "block") + ")",
+                turn: turn,
+                chatScope: chatScope)
         }
         guard let resolvedConfig = MCPRuntime.resolveConfig(named: server, in: configs),
             AppPack.isRemote(resolvedConfig)
