@@ -28,7 +28,8 @@ do not reopen the completed P3/P4 work unless a new regression is found.
 `55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
 report preview excludes synthetic private data, and that nothing is sent without the user
 choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
-Extensions and Global Command verification completed 2026-12-17; no code change was needed.
+Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
+guard now keeps command/extension-only pools eligible for scoring.
 App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. The next task remains #72 P5 learned skills and acceptance matrix.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
