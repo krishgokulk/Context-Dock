@@ -17,15 +17,12 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #71 Skydive P2 positive-path verification.** Implementation landed at `3c7b5169`.
-The hand-check recorded by #548 confirms that the menu and script routes did not claim success
-when provider capabilities were missing. Still verify that a successful state change in a safe
-native fixture reports success, with the tested SHA and observed outcome. Do not require a canvas
-check to close P2: the canvas capability belongs to P3 (#73). A fresh isolated Swift harness at
-`3f534af4` passed four logic cases: changed state verifies, no-op remains unconfirmed, stale
-target is rejected, and changed window remains unconfirmed. This is not the native app hand-check.
-A positive live check still needs a safe local Computer Use-capable provider session and test
-fixture; don't stop the active app or send fixture data externally to manufacture a pass.
+**Current: #72 Skydive P5 learned skills and acceptance matrix.** #70, #69, #71, #73 and #74 are
+implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only disposable local
+fixture to exercise the real ScreenCaptureKit/Vision path without owner data or network access;
+#74's shared Corner operating overlay, target pin, verification, takeover and Stop/Escape paths
+were checked against that fixture. The next task is the learned-skills/acceptance-matrix slice;
+do not reopen the completed P3/P4 work unless a new regression is found.
 
 **Other release verification:** B8 (#41) is implemented in the integration checkout at
 `55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
@@ -41,6 +38,16 @@ Check current Work/Codex allowance after verified closeout; then start the next 
 session with the issue, tested SHA, acceptance checks and a few code pointers. A fresh session
 reduces carried context; it does not restore quota. Use the smallest relevant tool/skill set
 and use a specialist only when it adds coverage or resolves a concrete blocker.
+**Owner decision, 2026-12-16:** Natural-language actions must not rely on exact-word hits
+or keyword lists. Use typed semantic intent + app/board scope and rank real capabilities
+by outcome. Exact command IDs or verified menu paths may identify a concrete action
+after intent is already known; they must not decide intent or authorize a write.
+See [Freeform App Pet: semantic intent and verified drawing](FREEFORM-SEMANTIC-APP-PET.md).
+
+**Release checkout correction:** #41 B8 crash reporting code is present at `55362bf6`;
+its privacy hand-check is still unverified. #51 Global Extensions search and App Packs
+Stage 1 remain queued. The previous #539 fix-lane note is historical; this update does
+not assert its current CI or PR status.
 
 ## Queued (next)
 
@@ -52,6 +59,10 @@ and use a specialist only when it adds coverage or resolves a concrete blocker.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
 ## Hand-check queue
+
+- **After #73's core visual gate:** Freeform house-sketch follow-up (not a second active issue):
+  test semantic paraphrases, correct board binding, preview/insert/verify, no duplicate and
+  honest fallback. [Acceptance criteria](FREEFORM-SEMANTIC-APP-PET.md#delivery-sequence-and-acceptance).
 
 - **PR #541 (`#39 B6 · Feedback`):** Open Settings and search `"feedback"` or `"report a problem"`; verify the live preview shows redacted paths, version info, optional turn-log toggle, and pinned bottom action bar. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PR #540 (`#38 B5 · Receipts & history`):** Run an action in Corner or General Chat, then open Settings and search `"receipts"` or `"history"` to verify today's actions appear with status, verification state, command, and timestamp. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.

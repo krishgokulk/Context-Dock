@@ -268,6 +268,10 @@ Add targeted active-session visual streaming only for canvas/custom apps:
 
 Deliverable: one canvas-app workflow with visible targeting and verified completion.
 
+[Freeform App Pet follow-up](FREEFORM-SEMANTIC-APP-PET.md) captures the owner decision
+to route by semantic intent rather than exact wording. It depends on the #73 visual
+gate; do not mark it implemented merely because one generic canvas fixture passes.
+
 ### Phase 4 — operating UI
 
 Use the existing Corner shell to show:
