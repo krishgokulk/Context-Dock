@@ -64,6 +64,41 @@ enum ApprovalRisk: Int, Comparable {
     }
 }
 
+struct ApprovalBinding: Equatable, Sendable {
+    let host: String
+    let account: String?
+    let targetIDs: [String]
+    let argumentsDigest: String
+    let isIdempotent: Bool
+    let expiresAt: Date
+
+    var isExpired: Bool { expiresAt <= Date() }
+
+    func matches(host: String, account: String?, targetIDs: [String], argumentsDigest: String) -> Bool {
+        !isExpired && self.host == host && self.account == account
+            && self.targetIDs == targetIDs && self.argumentsDigest == argumentsDigest
+    }
+
+    func reconcile(
+        host: String, account: String?, targetIDs: [String], argumentsDigest: String
+    ) -> ApprovalReconciliation {
+        guard !isExpired else { return .required(reason: "Approval expired; request fresh approval") }
+        guard matches(host: host, account: account, targetIDs: targetIDs, argumentsDigest: argumentsDigest)
+        else {
+            return .required(reason: isIdempotent
+                ? "Target changed; refresh the approval"
+                : "Outcome is unknown; read back before retrying")
+        }
+        return .resolved(summary: isIdempotent ? "Bound target unchanged" : "Bound target unchanged; execute once")
+    }
+}
+
+enum ApprovalReconciliation: Equatable, Sendable {
+    case notNeeded
+    case required(reason: String)
+    case resolved(summary: String)
+}
+
 /// What is being asked, in the terms a card needs: who wants what, how risky, and the
 /// detail that lets the user judge it.
 struct ApprovalRequest: Identifiable {
@@ -104,6 +139,7 @@ struct ApprovalRequest: Identifiable {
     /// The thing itself: the command line, the capability and its inputs, the action target.
     let body: String?
     let risk: ApprovalRisk
+    let binding: ApprovalBinding? = nil
     /// Which surface raised it, for the surfaces that only answer for themselves.
     let origin: TerminalAIBridge.ApprovalOrigin?
 
@@ -330,6 +366,10 @@ final class ApprovalCenter: ObservableObject {
     // MARK: - Answering
 
     func approve(_ request: ApprovalRequest) {
+        if let binding = request.binding, binding.isExpired {
+            deny(request)
+            return
+        }
         switch request.kind {
         case .command(let command):
             // Write receipt before running: if the app crashes after the user taps

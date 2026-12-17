@@ -18,6 +18,28 @@ import Testing
 @MainActor
 struct DoraxPackV3Tests {
 
+    @Test("Rex attention events decode OSC 7501 frames and approval bindings expire")
+    func rexAttentionAndApprovalBinding() {
+        let frames = AttentionLifecycleManager.events(in: "noise\u{1b}]7501;{"state":1}\u{7}tail")
+        #expect(frames == ["{\"state\":1}"])
+
+        let binding = ApprovalBinding(
+            host: "local", account: "me", targetIDs: ["block-1"],
+            argumentsDigest: "digest", isIdempotent: false,
+            expiresAt: Date().addingTimeInterval(60))
+        #expect(binding.matches(host: "local", account: "me", targetIDs: ["block-1"], argumentsDigest: "digest"))
+        #expect(!binding.matches(host: "other", account: "me", targetIDs: ["block-1"], argumentsDigest: "digest"))
+    }
+
+    @Test("Rex pack declares argv-only write fallbacks")
+    func rexPackDeclaresArgvFallbacks() throws {
+        let url = try #require(FirstPartyPacks.resolvePacksDirectory())
+            .appendingPathComponent("Rex.doraxpack/pack.json")
+        let metadata = try JSONDecoder().decode(DoraxPackMetadata.self, from: Data(contentsOf: url))
+        #expect(metadata.tools?.contains(where: { $0.id == "rex.send" && $0.binary == "rex" && $0.safety == "write" }) == true)
+        #expect(metadata.tools?.contains(where: { $0.id == "rex.run" && $0.args?.contains("--wait") == true }) == true)
+    }
+
     // MARK: - Step 2: Safe .zip Backup & Legacy Cleanup
 
     @Test("LegacyPluginCleanup zips existing legacy clutter before removing it and keeps non-legacy files")

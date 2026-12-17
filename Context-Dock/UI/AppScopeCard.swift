@@ -149,6 +149,8 @@ struct AppScopeCard: View {
     var subject: (bundleID: String, name: String)? = nil
 
     @State private var expanded: Set<String> = []
+    @ObservedObject private var packRegistry = DoraxPackV3Registry.shared
+    @ObservedObject private var attention = AttentionLifecycleManager.shared
 
     private var bundleID: String { subject?.bundleID ?? model.appBundleID }
     private var name: String { subject?.name ?? model.appName }
@@ -173,6 +175,9 @@ struct AppScopeCard: View {
                     if !isOtherApp {
                         AppScopeSection("Sees now") { AppScopeSeesNowList(lines: seesNowLines) }
                     }
+                    if let pack = appPack {
+                        packSection(pack)
+                    }
                     AppScopeSection("Allowed") { AppScopeAllowedList(bundleID: bundleID) }
                 }
             }
@@ -180,6 +185,43 @@ struct AppScopeCard: View {
         }
         .padding(14)
         .frame(width: width)
+    }
+
+    private var appPack: DoraxPackV2? {
+        packRegistry.packs.first { pack in
+            pack.metadata.effectiveScope.matchesBundleID(bundleID)
+        }
+    }
+
+    private func packSection(_ pack: DoraxPackV2) -> some View {
+        let config = packRegistry.packConfig(for: pack.id)
+        let snapshot = attention.snapshot(for: pack.id)
+        return AppScopeSection("Pack & Transport") {
+            HStack(spacing: 8) {
+                Image(systemName: pack.metadata.icon).frame(width: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pack.name).fontWeight(.medium)
+                    Text("MCP stdio · CLI fallback · Attention (snapshot.status.rawValue)")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { config.hooksEnabled },
+                    set: { enabled in
+                        var updated = config
+                        updated.hooksEnabled = enabled
+                        packRegistry.setPackConfig(updated, for: pack.id)
+                        attention.setEnabled(enabled, packID: pack.id)
+                    }))
+                .labelsHidden()
+                .accessibilityLabel("Enable (pack.name)")
+            }
+            if let observedAt = snapshot.observedAt {
+                Text("Updated (observedAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 11.5))
     }
 
     private var header: some View {

@@ -8,6 +8,88 @@ import AppKit
 import Combine
 import Foundation
 
+// MARK: - Pack attention lifecycle
+
+enum DoraxAttentionStatus: String, Codable, Equatable {
+    case live, stale, disconnected, disabled
+}
+
+struct DoraxAttentionSnapshot: Equatable, Codable {
+    var status: DoraxAttentionStatus = .disabled
+    var payload: String?
+    var observedAt: Date?
+}
+
+/// The passive lifetime for a pack is deliberately separate from a user turn.  Rex's
+/// `events` stream is best-effort: losing it makes the card stale/disconnected, never a
+/// reason to retry a write.
+@MainActor
+final class AttentionLifecycleManager: ObservableObject {
+    static let shared = AttentionLifecycleManager()
+
+    @Published private(set) var snapshots: [String: DoraxAttentionSnapshot] = [:]
+    private var processes: [String: Process] = [:]
+
+    func snapshot(for packID: String) -> DoraxAttentionSnapshot {
+        snapshots[packID] ?? DoraxAttentionSnapshot()
+    }
+
+    func setEnabled(_ enabled: Bool, packID: String) {
+        if enabled { start(packID: packID) } else { stop(packID: packID) }
+    }
+
+    func start(packID: String, executable: String = "rex") {
+        stop(packID: packID)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [executable, "events"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        snapshots[packID] = DoraxAttentionSnapshot(status: .stale, payload: nil, observedAt: nil)
+        pipe.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            let events = Self.events(in: text)
+            guard !events.isEmpty else { return }
+            Task { @MainActor in
+                guard let self, process?.isRunning == true else { return }
+                self.snapshots[packID] = DoraxAttentionSnapshot(
+                    status: .live, payload: events.last, observedAt: Date())
+            }
+        }
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.processes[packID] != nil else { return }
+                self.snapshots[packID] = DoraxAttentionSnapshot(
+                    status: .disconnected, payload: self.snapshot(for: packID).payload,
+                    observedAt: self.snapshot(for: packID).observedAt)
+                self.processes.removeValue(forKey: packID)
+            }
+        }
+        do {
+            try process.run()
+            processes[packID] = process
+        } catch {
+            snapshots[packID] = DoraxAttentionSnapshot(status: .disconnected)
+        }
+    }
+
+    func stop(packID: String) {
+        processes.removeValue(forKey: packID)?.terminate()
+        snapshots[packID] = DoraxAttentionSnapshot(status: .disabled)
+    }
+
+    nonisolated static func events(in text: String) -> [String] {
+        let prefix = "\u{1b}]7501;"
+        return text.components(separatedBy: prefix).dropFirst().compactMap {
+            guard let end = $0.firstIndex(of: "\u{7}") else { return nil }
+            return String($0[..<end])
+        }
+    }
+}
+
 // MARK: - Per-Command & Per-Pack Configuration (`⌘K → Configure Command / Pack`)
 
 struct DoraxCommandConfig: Codable, Equatable {

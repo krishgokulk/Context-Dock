@@ -121,6 +121,24 @@
       "safety": "write"
     }
   ],
+  "tools": [
+    {
+      "id": "rex.send",
+      "name": "Send to Rex pane",
+      "description": "Send text to the explicitly named Rex block.",
+      "binary": "rex",
+      "args": ["send", "-b", "{{block}}", "{{text}}"],
+      "safety": "write"
+    },
+    {
+      "id": "rex.run",
+      "name": "Run in Rex pane",
+      "description": "Run a command in the explicitly named Rex block and wait.",
+      "binary": "rex",
+      "args": ["run", "-b", "{{block}}", "--wait", "--", "/bin/sh", "-lc", "{{command}}"],
+      "safety": "write"
+    }
+  ],
   "cli_tools": [
     {
       "name": "rex",
