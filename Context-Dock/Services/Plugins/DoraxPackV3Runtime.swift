@@ -29,6 +29,7 @@ final class AttentionLifecycleManager: ObservableObject {
 
     @Published private(set) var snapshots: [String: DoraxAttentionSnapshot] = [:]
     private var processes: [String: Process] = [:]
+    private var eventBuffers: [String: String] = [:]
 
     func snapshot(for packID: String) -> DoraxAttentionSnapshot {
         snapshots[packID] ?? DoraxAttentionSnapshot()
@@ -42,21 +43,19 @@ final class AttentionLifecycleManager: ObservableObject {
         stop(packID: packID)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [executable, "events"]
+        process.arguments = [executable, "events", "--json", "--all"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         snapshots[packID] = DoraxAttentionSnapshot(status: .stale, payload: nil, observedAt: nil)
+        eventBuffers[packID] = ""
         pipe.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
             let text = String(decoding: data, as: UTF8.self)
-            let events = Self.events(in: text)
-            guard !events.isEmpty else { return }
             Task { @MainActor in
                 guard let self, process?.isRunning == true else { return }
-                self.snapshots[packID] = DoraxAttentionSnapshot(
-                    status: .live, payload: events.last, observedAt: Date())
+                self.consume(text, packID: packID)
             }
         }
         process.terminationHandler = { [weak self] _ in
@@ -78,15 +77,36 @@ final class AttentionLifecycleManager: ObservableObject {
 
     func stop(packID: String) {
         processes.removeValue(forKey: packID)?.terminate()
+        eventBuffers.removeValue(forKey: packID)
         snapshots[packID] = DoraxAttentionSnapshot(status: .disabled)
+    }
+
+    private func consume(_ text: String, packID: String) {
+        eventBuffers[packID, default: ""] += text
+        let parts = eventBuffers[packID, default: ""].split(separator: "\n", omittingEmptySubsequences: false)
+        guard parts.count > 1 else { return }
+        eventBuffers[packID] = String(parts.last ?? "")
+        let events = parts.dropLast().reduce(into: [String]()) { events, part in
+            events.append(contentsOf: Self.events(in: String(part)))
+        }
+        guard let event = events.last else { return }
+        snapshots[packID] = DoraxAttentionSnapshot(status: .live, payload: event, observedAt: Date())
     }
 
     nonisolated static func events(in text: String) -> [String] {
         let prefix = "\u{1b}]7501;"
-        return text.components(separatedBy: prefix).dropFirst().compactMap {
+        let oscEvents: [String] = text.components(separatedBy: prefix).dropFirst().compactMap {
             guard let end = $0.firstIndex(of: "\u{7}") else { return nil }
             return String($0[..<end])
         }
+        let jsonEvents = text.split(separator: "\n").compactMap { line -> String? in
+            let candidate = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let data = candidate.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data),
+                  object is [String: Any] else { return nil }
+            return candidate
+        }
+        return oscEvents + jsonEvents
     }
 }
 

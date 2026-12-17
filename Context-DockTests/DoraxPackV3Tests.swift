@@ -22,6 +22,8 @@ struct DoraxPackV3Tests {
     func rexAttentionAndApprovalBinding() {
         let frames = AttentionLifecycleManager.events(in: "noise\u{1b}]7501;{\"state\":1}\u{7}tail")
         #expect(frames == ["{\"state\":1}"])
+        let rexEvent = "{\"type\":\"session_event\",\"payload\":{\"event\":{\"type\":\"block_created\"}}}"
+        #expect(AttentionLifecycleManager.events(in: rexEvent) == [rexEvent])
 
         let binding = ApprovalBinding(
             host: "local", account: "me", targetIDs: ["block-1"],
