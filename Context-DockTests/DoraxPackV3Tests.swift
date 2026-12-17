@@ -29,6 +29,15 @@ struct DoraxPackV3Tests {
             expiresAt: Date().addingTimeInterval(60))
         #expect(binding.matches(host: "local", account: "me", targetIDs: ["block-1"], argumentsDigest: "digest"))
         #expect(!binding.matches(host: "other", account: "me", targetIDs: ["block-1"], argumentsDigest: "digest"))
+        #expect(binding.reconcile(host: "local", account: "me", targetIDs: ["block-2"], argumentsDigest: "digest")
+            == .required(reason: "Outcome is unknown; read back before retrying"))
+
+        let expired = ApprovalBinding(
+            host: "local", account: "me", targetIDs: ["block-1"],
+            argumentsDigest: "digest", isIdempotent: false,
+            expiresAt: Date().addingTimeInterval(-1))
+        #expect(expired.reconcile(host: "local", account: "me", targetIDs: ["block-1"], argumentsDigest: "digest")
+            == .required(reason: "Approval expired; request fresh approval"))
     }
 
     @Test("Rex pack declares argv-only write fallbacks")
@@ -36,6 +45,8 @@ struct DoraxPackV3Tests {
         let url = try #require(FirstPartyPacks.resolvePacksDirectory())
             .appendingPathComponent("Rex.doraxpack/pack.json")
         let metadata = try JSONDecoder().decode(DoraxPackMetadata.self, from: Data(contentsOf: url))
+        let pack = try DoraxPackV2Loader.load(from: url.deletingLastPathComponent())
+        #expect(pack.metadata.effectiveScope.matchesBundleID("com.superlogical.rex"))
         #expect(metadata.tools?.contains(where: { $0.id == "rex.send" && $0.binary == "rex" && $0.safety == "write" }) == true)
         #expect(metadata.tools?.contains(where: { $0.id == "rex.run" && $0.args?.contains("--wait") == true }) == true)
     }
