@@ -66,6 +66,7 @@ extension AppChatPromptModel {
         }
 
         allMenuItems = AppMenuCapabilityCache.shared.menuItems(for: app, maxResults: 400)
+            .filter { Self.shouldExposeMenuItem($0, bundleID: appBundleID) }
         updateMenuMatches()
         // A browser's pages are read from its history files; fresh ones re-list.
         if BrowserTabList.listsTabs(bundleID: appBundleID) {
@@ -93,10 +94,20 @@ extension AppChatPromptModel {
             // The live menus are the truth: a saved row the live ones have under the same
             // name is an old place for it ("Clear History…" moved from Safari to History and
             // showed twice, owner 2026-10-17). Saved rows the live read did not reach stay.
-            let liveTitles = Set(live.map { $0.title.lowercased() })
-            self.allMenuItems = live + self.allMenuItems.filter { !liveTitles.contains($0.title.lowercased()) }
+            let filteredLive = live.filter { Self.shouldExposeMenuItem($0, bundleID: bundleID) }
+            let liveTitles = Set(filteredLive.map { $0.title.lowercased() })
+            self.allMenuItems = filteredLive
+                + self.allMenuItems.filter { !liveTitles.contains($0.title.lowercased()) }
             self.updateMenuMatches()
         }
+    }
+
+    private static func shouldExposeMenuItem(_ item: AXMenuItem, bundleID: String) -> Bool {
+        guard let top = item.path.first,
+              item.path.count > 1,
+              AXMenuReader.shouldSkipRecursion(menuTitle: top, bundleIdentifier: bundleID)
+        else { return true }
+        return BrowserStableMenuCommand.isStable(title: item.title)
     }
 
     /// A System Events walk (off the main thread) has read the menus of an app whose AX tree
@@ -345,11 +356,11 @@ extension AppChatPromptModel {
                 rows = GlobalQuery.within(range, rows)
             } else {
                 rows += BrowserURLLibraryService.shared
-                    .entries(matching: typed, bundleId: appBundleID, limit: 12)
+                    .entries(matching: typed, bundleId: appBundleID, limit: 24)
                     .map { AppChatRow.global(GlobalSearchService.SearchDocument(browserURL: $0, icon: nil)) }
                 // Its days, as its History menu lists them (owner 2026-10-18).
                 rows = GlobalQuery.historyDayRows(
-                    BrowserURLLibraryService.shared.entries(matching: "", bundleId: appBundleID, limit: 2000),
+                    BrowserURLLibraryService.shared.entries(matching: "history", bundleId: appBundleID, limit: 2000),
                     query: typed) + rows
             }
         }

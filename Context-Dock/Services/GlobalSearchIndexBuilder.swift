@@ -41,6 +41,16 @@ final class GlobalSearchIndexBuilder {
                     MainActor.assumeIsolated { GlobalSearchIndexBuilder.shared.rebuild() }
                 })
         }
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    BrowserURLLibraryService.shared.checkFullDiskAccessTransition()
+                }
+            })
         NotificationCenter.default.publisher(for: .globalSearchIndexRebuildRequested)
             .sink { _ in GlobalSearchIndexBuilder.shared.rebuild() }
             .store(in: &sinks)
@@ -187,15 +197,15 @@ final class GlobalSearchIndexBuilder {
 
     // MARK: - The index
 
-    func rebuild() {
+    func rebuild(force: Bool = false) {
         let started = Date()
         let runningRegularApps = Self.currentRegularRunningApps()
         guard !allApplications.isEmpty || !runningRegularApps.isEmpty else { return }
         // Rebuilding walks every cached menu snapshot and re-grams it on the main thread —
         // spin reports caught it holding the main queue for ~0.5s. The open path alone asks for
         // two rebuilds (frontmost warm, then the recent-app warm a second later), and every
-        // reopen asks again. Coalesce: at most one rebuild per 8s.
-        guard Date().timeIntervalSince(GlobalSearchIndexThrottle.lastRebuild) > 8 else { return }
+        // reopen asks again. Coalesce: at most one rebuild per 8s (unless forced after FDA/import).
+        guard force || Date().timeIntervalSince(GlobalSearchIndexThrottle.lastRebuild) > 8 else { return }
         GlobalSearchIndexThrottle.lastRebuild = Date()
         GlobalSearchIndexStatus.shared.begin(message: "Building Global Context index...")
 
@@ -412,9 +422,9 @@ final class GlobalSearchIndexBuilder {
             )
         }
         BrowserURLLibraryService.shared.refreshIfNeeded {
-            GlobalSearchIndexBuilder.shared.rebuild()
+            GlobalSearchIndexBuilder.shared.rebuild(force: true)
         }
-        for entry in BrowserURLLibraryService.shared.entries(matching: "", limit: 800) {
+        for entry in BrowserURLLibraryService.shared.indexedEntries(historyLimit: 1000, bookmarkLimit: 1000) {
             let icon = Self.applicationIcon(running: runningRegularApps, apps: allApplications, 
                 bundleIdentifier: entry.browserBundleId,
                 appName: entry.browserName

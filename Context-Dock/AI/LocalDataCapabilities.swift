@@ -526,14 +526,14 @@ enum LocalDataCapabilities {
                     // is a fact about the user. Say which this is.
                     let safariDB = NSHomeDirectory() + "/Library/Safari/History.db"
                     if FileManager.default.fileExists(atPath: safariDB),
-                        !FileManager.default.isReadableFile(atPath: safariDB)
+                        !FullDiskAccessCheck.isReadable(path: safariDB)
                     {
                         return .init(
                             success: false,
                             output: "I can't read Safari's history database. macOS requires "
-                                + "Full Disk Access for that: System Settings → Privacy & "
-                                + "Security → Full Disk Access → add Context-Dock. This is "
-                                + "not the same as there being no history.")
+                                + "Full Disk Access for that: Settings → Privacy → Full Disk Access "
+                                + "(or System Settings → Privacy & Security → Full Disk Access → add Context-Dock). "
+                                + "This is not the same as there being no history.")
                     }
                     return .init(success: true, output: "No matching history entries.")
                 }
@@ -560,6 +560,15 @@ enum LocalDataCapabilities {
                     matching: query.isEmpty ? "bookmarks" : query, limit: max(limit, 200))
                 let bookmarks = entries.filter { $0.kind == .bookmark }
                 guard !bookmarks.isEmpty else {
+                    let safariBookmarks = NSHomeDirectory() + "/Library/Safari/Bookmarks.plist"
+                    if FileManager.default.fileExists(atPath: safariBookmarks),
+                       !FullDiskAccessCheck.isReadable(path: safariBookmarks)
+                    {
+                        return .init(
+                            success: false,
+                            output: "I can't read Safari's bookmarks file. Grant Full Disk Access in "
+                                + "Context-Dock Settings → Privacy (or System Settings → Privacy & Security → Full Disk Access).")
+                    }
                     return .init(success: true, output: "No matching bookmarks.")
                 }
                 return .init(success: true, output: describe(Array(bookmarks.prefix(limit))))

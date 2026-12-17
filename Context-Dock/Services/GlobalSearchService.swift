@@ -865,12 +865,16 @@ extension GlobalSearchService.SearchDocument {
         let kindNorm = AppMenuCapabilityCache.normalize(entry.kind.rawValue)
         let domainNorm = AppMenuCapabilityCache.normalize(entry.domain)
         let urlNorm = AppMenuCapabilityCache.normalize(entry.url.absoluteString)
+        let folderNorm = entry.folder.map(AppMenuCapabilityCache.normalize) ?? ""
         var aliases = Set<String>()
         for value in [
             browserNorm,
             kindNorm,
             domainNorm,
             urlNorm,
+            folderNorm,
+            entry.isReadingList ? "reading list" : "",
+            entry.isReadingList ? "\(browserNorm) reading list" : "",
             "\(browserNorm) \(kindNorm)",
             "\(kindNorm) \(browserNorm)",
             "\(browserNorm) url",
@@ -885,10 +889,20 @@ extension GlobalSearchService.SearchDocument {
             let normalized = AppMenuCapabilityCache.normalize(value)
             if !normalized.isEmpty, normalized != norm { aliases.insert(normalized) }
         }
+        let subtitle: String = {
+            switch entry.kind {
+            case .bookmark:
+                if entry.isReadingList { return "\(entry.domain) • Reading List" }
+                if let folder = entry.folder, !folder.isEmpty { return "\(entry.domain) • \(folder)" }
+                return "\(entry.domain) • Bookmark"
+            case .history, .tab:
+                return entry.domain
+            }
+        }()
         self.init(
             id: "browser-url:\(entry.id)",
             title: title,
-            subtitle: entry.domain,
+            subtitle: subtitle,
             bundleId: entry.browserBundleId,
             filePath: nil,
             normalizedTitle: norm,
@@ -897,7 +911,7 @@ extension GlobalSearchService.SearchDocument {
             aliases: Array(aliases),
             aliasWords: Self.words(fromAliases: Array(aliases)),
             sourceKind: .browserURL,
-            rankingBoost: entry.kind == .history ? 180 : 120,
+            rankingBoost: entry.kind == .history ? 180 : 160,
             icon: icon,
             usageTrackingKey: "browser-url:\(entry.id)",
             action: .browserURL(

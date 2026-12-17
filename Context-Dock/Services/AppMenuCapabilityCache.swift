@@ -855,7 +855,7 @@ final class AppMenuCapabilityCache {
         }
 
         if isBrowserHistoryOrBookmarks {
-            return true
+            return normalizedPath.count == 1 || BrowserStableMenuCommand.isStable(title: title)
         }
 
         // Filter version-specific dynamic items that become stale after app updates
@@ -973,12 +973,15 @@ final class AppMenuCapabilityCache {
             "com.apple.Safari",
             "com.apple.SafariTechnologyPreview",
             "com.google.Chrome",
+            "com.google.Chrome.beta",
             "com.google.Chrome.canary",
             "com.brave.Browser",
             "org.chromium.Chromium",
             "com.microsoft.edgemac",
             "company.thebrowser.Browser",
-            "org.mozilla.firefox"
+            "com.vivaldi.Vivaldi",
+            "org.mozilla.firefox",
+            "app.zen-browser.zen"
         ]
         return browserBundles.contains(bundleIdentifier)
     }
