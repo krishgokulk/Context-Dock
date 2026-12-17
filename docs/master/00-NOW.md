@@ -17,7 +17,7 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #43 Safari benign menu-action cancellation.** #70, #69, #71, #73,
+**Current: #43 Safari benign menu-action cancellation (closeout).** #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
 disposable local fixture to exercise the real ScreenCaptureKit/Vision path without owner data or
 network access; #74's shared Corner operating overlay, target pin, verification, takeover and
@@ -31,7 +31,7 @@ report preview excludes synthetic private data, and that nothing is sent without
 choosing to submit. Privacy hand-check completed 2026-12-17; no known B8 privacy blocker remains. #51 Global
 Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
 guard now keeps command/extension-only pools eligible for scoring.
-App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete, so the next open high-priority task is #43 Safari benign menu-action cancellation.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43 is closed below; the next open high-priority task is #54.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -54,9 +54,8 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Next task: #43 Safari benign menu-action cancellation.** Reproduce or trace the stale approval/
-  cached-menu cancellation path, fix the root cause, run focused tests, and hand-check only with a
-  safe already-running Safari workflow.
+- **Next task: #54 Legacy selection rule keyword in App Pet chat triggers rule action instead of model.**
+  Reconcile the existing issue evidence and current routing path before making the smallest fix.
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
@@ -80,6 +79,17 @@ not assert its current CI or PR status.
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Task #43 (2026-12-17, integrated on `general-chat-agent`):**
+- Traced the user-visible cancellation to General Chat's unconditional approval card for cached
+  menu candidates; the existing turn log showed no menu execution record for the old reproduction,
+  while the issue's live evidence and executor path identified the `.ask` → cancel branch.
+- Reused `AppMenuConsentStore`'s destructive/outbound menu classifier for General Chat and compound
+  actions: benign verified-menu clicks use the existing app menu-control grant; destructive,
+  outbound, and non-menu routes still ask.
+- Focused #43 tests passed 12/12; `./scripts/check.sh` passed. The already-running Safari workflow
+  surfaced `New Tab`, executed it, returned to the Safari prompt with no cancellation, and Safari
+  read-back showed 6 open tabs. No neutral app was launched.
 
 **Task #72 (2026-12-17, integrated at `4b9cebde`):**
 - Learned-skill capture requires `VerificationStatus.verified`, redacts typed values and secure

@@ -57,6 +57,21 @@ struct Issue43ExecutionApprovalRiskGateTests {
         #expect(!GeneralAIActionExecutor.requiresPrompt(approval, permissionKey: freshKey()))
     }
 
+    @Test func generalActionUsesTheSameGateForBenignAndDestructiveMenus() {
+        let benign = DoraXActionCandidate(
+            id: "menu.safari.new-tab", title: "Safari: File → New Tab", appName: "Safari",
+            bundleID: Self.safari, source: .cachedMenu, route: .verifiedMenu,
+            capabilityID: nil, requiredInputs: [], riskLevel: .medium, confidence: 0.9,
+            permissionKey: "test.issue43.new-tab", debugReason: "test", menuPath: ["File", "New Tab"])
+        let destructive = DoraXActionCandidate(
+            id: "menu.safari.send", title: "Safari: Message → Send", appName: "Safari",
+            bundleID: Self.safari, source: .cachedMenu, route: .verifiedMenu,
+            capabilityID: nil, requiredInputs: [], riskLevel: .medium, confidence: 0.9,
+            permissionKey: "test.issue43.send", debugReason: "test", menuPath: ["Message", "Send"])
+        #expect(GeneralAIActionExecutor.approval(for: benign) == .granted(.accessPolicy))
+        #expect(GeneralAIActionExecutor.approval(for: destructive) == .ask)
+    }
+
     @Test func aViewToggleIsAlsoGranted() {
         let approval = ChatRouteResolver.executionApproval(for: menuRoute(["View", "Zoom In"]))
         #expect(approval == .granted(.accessPolicy))
