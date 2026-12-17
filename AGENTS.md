@@ -12,6 +12,10 @@ multi-agent safety rules, and where the docs live. Everything else belongs in `d
 - **Models and context:** `docs/master/00-MODEL-ROUTING.md` — which model & quota pool per job across Claude, Antigravity (`GEMINI.md`), Codex, and Gemini Web (`agx`).
 - **The queue:** GitHub Issues, milestone `1.0`. The milestone is the current order of work.
 - **How the code is laid out today:** `docs/engineering/codebase.md`.
+- **Code-backed answers:** Record the checkout branch and commit; check local changes. Use the brain,
+  roadmap and graph to find the right path, then verify every important claim in current source
+  or tests and cite `path:line`. Separate implemented behavior, what tests cover, what ran, and
+  what is only planned. If source cannot be opened, say so instead of giving a code verdict.
 - **How work is done:** `docs/master/00-ENGINEERING-OPERATING-MODEL.md`.
 - **Architecture truth files:** `docs/architecture/`.
 - **Runbooks:** `docs/runbooks/` — ship a release, diagnose an AI turn, the owner's workspace
