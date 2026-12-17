@@ -350,6 +350,65 @@ final class ComputerUseAcceptance3AppTypesTests: XCTestCase {
         XCTAssertEqual(invocation?.arguments["reason"], "read canvas controls")
     }
 
+    // MARK: - P5 acceptance matrix: safety and provider capability
+
+    func testP5AcceptanceMatrixRequiresApprovalAndIndependentReadBack() {
+        let target = ComputerUseTargetIdentity(bundleID: "com.example.Canvas", processID: 42, windowID: 7)
+        var session = ComputerUseSessionContract(
+            conversationID: "p5", scopeID: "app:com.example.Canvas", intent: "send",
+            target: target, startedAt: Date(timeIntervalSince1970: 100))
+
+        XCTAssertTrue(session.observe(at: Date(timeIntervalSince1970: 101)))
+        XCTAssertTrue(session.requestApproval())
+        XCTAssertTrue(session.approve())
+        XCTAssertTrue(session.beginAction(step: "outbound:send", at: Date(timeIntervalSince1970: 102)))
+
+        var loop = ComputerUseSemanticLoop(target: target)
+        let before = ComputerUseObservation(
+            kind: .accessibility, target: target, fingerprint: "draft", summary: "draft")
+        let after = ComputerUseObservation(
+            kind: .accessibility, target: target, fingerprint: "sent", summary: "sent record")
+        XCTAssertNil(loop.begin(actionKey: "send", before: before))
+        let readBack = loop.finish(before: before, after: after, verification: .verified)
+        XCTAssertTrue(readBack.claimsSuccess)
+        XCTAssertTrue(session.finishAction())
+    }
+
+    func testP5AcceptanceMatrixRejectsDeniedApprovalAndSafeTakeover() {
+        let target = ComputerUseTargetIdentity(bundleID: "com.example.App", processID: 42, windowID: 7)
+        var session = ComputerUseSessionContract(
+            conversationID: "p5", scopeID: "general", intent: "delete",
+            target: target, startedAt: Date(timeIntervalSince1970: 100))
+
+        XCTAssertTrue(session.observe(at: Date(timeIntervalSince1970: 101)))
+        XCTAssertTrue(session.requestApproval())
+        XCTAssertTrue(session.deny())
+        XCTAssertFalse(session.beginAction(step: "delete", at: Date(timeIntervalSince1970: 102)))
+
+        var takeover = ComputerUseSessionContract(
+            conversationID: "p5", scopeID: "general", intent: "click",
+            target: target, startedAt: Date(timeIntervalSince1970: 100))
+        XCTAssertTrue(takeover.observe(at: Date(timeIntervalSince1970: 101)))
+        let generation = takeover.targetGeneration
+        XCTAssertTrue(takeover.pause())
+        XCTAssertGreaterThan(takeover.targetGeneration, generation)
+        XCTAssertFalse(takeover.beginAction(step: "stale-target", at: Date(timeIntervalSince1970: 102)))
+    }
+
+    func testP5AcceptanceMatrixNegotiatesVisionAndSnapshotFallback() {
+        XCTAssertEqual(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: true, targetWindowAvailable: true, providerSupportsLiveVision: true),
+            .liveVision)
+        XCTAssertEqual(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: true, targetWindowAvailable: true, providerSupportsLiveVision: false),
+            .snapshot)
+        XCTAssertNil(
+            ComputerUseVisualNegotiation.mode(
+                sessionActive: false, targetWindowAvailable: true, providerSupportsLiveVision: true))
+    }
+
     // MARK: - 4. Skill Capture Acceptance
 
     func testSkillCaptureMultiStepWorkflow() {
@@ -362,14 +421,18 @@ final class ComputerUseAcceptance3AppTypesTests: XCTestCase {
 
         // Step 1: Menu item
         let step1 = ComputerUseSkillRecorder.describeMenu(path: "File ▸ Export as PDF…")
-        recorder.succeeded(bundleID: bundleId, appName: appName, goal: goal, step: step1)
+        recorder.succeeded(
+            bundleID: bundleId, appName: appName, goal: goal, step: step1,
+            verification: .verified)
 
         // Step 2: Button click
         let step2 = ComputerUseSkillRecorder.describe(
             action: "click", role: "Button", label: "Save", isPixel: false
         )
         XCTAssertNotNil(step2)
-        recorder.succeeded(bundleID: bundleId, appName: appName, goal: goal, step: step2!)
+        recorder.succeeded(
+            bundleID: bundleId, appName: appName, goal: goal, step: step2!,
+            verification: .verified)
 
         // Finalize skill
         let store = SkillStore.shared
@@ -388,7 +451,7 @@ final class ComputerUseAcceptance3AppTypesTests: XCTestCase {
         let typed = ComputerUseSkillRecorder.describe(
             action: "type", role: "TextField", label: "File Name", isPixel: false
         )
-        XCTAssertEqual(typed, "type into TextField \"File Name\" (the text from the request)")
+        XCTAssertEqual(typed, "type into TextField (value supplied at run time)")
 
         // Pixel OCR targets: omitted because coordinates shift dynamically
         let pixel = ComputerUseSkillRecorder.describe(

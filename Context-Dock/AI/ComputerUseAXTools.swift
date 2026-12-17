@@ -546,7 +546,8 @@ enum ComputerUseAXRunner {
             action: action.rawValue, role: role, label: label, isPixel: pixel != nil)
         {
             ComputerUseSkillRecorder.shared.succeeded(
-                bundleID: bundleID, appName: appName, goal: reason, step: learned)
+                bundleID: bundleID, appName: appName, goal: reason, step: learned,
+                verification: semanticOutcome.status)
         }
         ComputerUseSession.shared.finishAction(verification: semanticOutcome.status)
 

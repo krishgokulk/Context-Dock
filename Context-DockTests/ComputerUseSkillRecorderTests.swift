@@ -2,6 +2,7 @@ import XCTest
 
 @testable import Context_Dock
 
+@MainActor
 final class ComputerUseSkillRecorderTests: XCTestCase {
 
     func testTooFewStepsMakesNoSkill() {
@@ -29,7 +30,21 @@ final class ComputerUseSkillRecorderTests: XCTestCase {
             ComputerUseSkillRecorder.describe(action: "click", role: "text (pixels)", label: "Hello", isPixel: true))
         let typed = ComputerUseSkillRecorder.describe(
             action: "type", role: "TextField", label: "Name", isPixel: false)
-        XCTAssertEqual(typed, "type into TextField \"Name\" (the text from the request)")
+        XCTAssertEqual(typed, "type into TextField (value supplied at run time)")
+        XCTAssertNil(ComputerUseSkillRecorder.describe(
+            action: "type", role: "SecureTextField", label: "Password", isPixel: false))
+    }
+
+    func testUnverifiedRunCannotBeOfferedAsSkill() {
+        let recorder = ComputerUseSkillRecorder.shared
+        recorder.discard(bundleID: "com.unverified")
+        recorder.succeeded(
+            bundleID: "com.unverified", appName: "X", goal: "Export",
+            step: "click Button \"Export\"", verification: .unverified)
+        recorder.succeeded(
+            bundleID: "com.unverified", appName: "X", goal: "Export",
+            step: "click Button \"Save\"", verification: .unverified)
+        XCTAssertNil(recorder.finish(bundleID: "com.unverified", store: .shared))
     }
 
     // MARK: H1a safety rules

@@ -31,6 +31,7 @@ final class ComputerUseSkillRecorder {
         var goal: String = ""
         var steps: [LearnedStep] = []
         var lastSucceeded = true
+        var verification: VerificationStatus = .notApplicable
         var userQuery: String = ""
         var hasUntrustedContent: Bool = false
     }
@@ -54,12 +55,16 @@ final class ComputerUseSkillRecorder {
         runs[bundleID]?.hasUntrustedContent = true
     }
 
-    func succeeded(bundleID: String, appName: String, goal: String, step: String) {
+    func succeeded(
+        bundleID: String, appName: String, goal: String, step: String,
+        verification: VerificationStatus
+    ) {
         var run = runs[bundleID] ?? Run(appName: appName)
         if run.goal.isEmpty { run.goal = goal.trimmingCharacters(in: .whitespacesAndNewlines) }
         if run.userQuery.isEmpty { run.userQuery = currentTurnQuery }
         if run.steps.last?.text != step { run.steps.append(LearnedStep(text: step)) }
         run.lastSucceeded = true
+        run.verification = verification
         runs[bundleID] = run
     }
 
@@ -80,7 +85,7 @@ final class ComputerUseSkillRecorder {
     @discardableResult
     func finish(bundleID: String, store: SkillStore = .shared) -> AdapterSkill? {
         guard let run = runs.removeValue(forKey: bundleID) else { return nil }
-        guard run.lastSucceeded else {
+        guard run.lastSucceeded, run.verification == .verified else {
             // H2 staleness: the run failed, which counts against the recipe for this job.
             if let job = Self.titleAndKey(
                 bundleID: bundleID, goal: run.goal, firstStep: run.steps.first?.text ?? "",
@@ -111,7 +116,11 @@ final class ComputerUseSkillRecorder {
         // Rows and cells are the user's data (a mail subject, a file name), not the app's UI.
         if role == "Row" || role == "Cell" { return nil }
         switch action {
-        case "type": return "type into \(role) \"\(label)\" (the text from the request)"
+        case "type":
+            let sensitive = role.localizedCaseInsensitiveContains("password")
+                || role.localizedCaseInsensitiveContains("secure")
+                || role.localizedCaseInsensitiveContains("credential")
+            return sensitive ? nil : "type into \(role) (value supplied at run time)"
         default: return "\(action) \(role) \"\(label)\""
         }
     }

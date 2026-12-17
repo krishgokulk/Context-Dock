@@ -455,7 +455,8 @@ enum ComputerUseRunner {
         semanticLoops[bundleID] = (semanticLoop, Date())
         ComputerUseSkillRecorder.shared.succeeded(
             bundleID: bundleID, appName: appName, goal: reason,
-            step: ComputerUseSkillRecorder.describeMenu(path: chosen.display))
+            step: ComputerUseSkillRecorder.describeMenu(path: chosen.display),
+            verification: verification)
         ComputerUseSession.shared.finishAction(verification: verification)
 
         return AgentToolResult(
