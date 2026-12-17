@@ -29,7 +29,7 @@ do not reopen the completed P3/P4 work unless a new regression is found.
 report preview excludes synthetic private data, and that nothing is sent without the user
 choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
 Extensions and Global Command verification completed 2026-12-17; no code change was needed.
-App Packs Stage 1 is now the next planned implementation lane.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `fbfeb216` (Rex attention lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, isolated OCR passed 3/3, and the live Rex App Pet/connector surface was hand-checked. The full suite had one unrelated OCR fallback flake (4134 passed, 1 failed; isolated rerun passed). Next implementation lane: #51 Global Extensions search.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -70,6 +70,7 @@ not assert its current CI or PR status.
 - **PRs #537 & #538 (`#40 B7 · Accessibility`):** Turn on VoiceOver (`⌘F5`), run `./scripts/corner.sh general`, and Tab through the General Chat header icon buttons (panel, expand, clear, minimize, pin) so each announces its label; verify Dynamic Type / larger text across Corner, Global Context, and Settings without clipping. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
 - **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
+- **App Packs Stage 1 (#76, `fbfeb216`):** Rex App Pet and its local connector/progress surface were hand-checked after the shared attention/approval and Pack & Transport changes. No follow-up is waiting for this task; #65 remains the separate dynamic-action edge-case issue.
 
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
