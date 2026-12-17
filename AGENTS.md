@@ -177,8 +177,9 @@ for a fresh session.
 The final handoff must state: issue and PR link, merged commit SHA, branch, focused/full test
 commands and counts, `check.sh` result, live hand-check commands and observed results, screenshot
 locations for UI work, `git status`, and the next task. Include one short “Skipped / risk” line;
-never hide an unverified path behind a green build. A docs-only or test-only task may explicitly
-say that no app hand-check was applicable.
+never hide an unverified path behind a green build. Every task still hand-checks the running
+canonical app when it can run; docs-only and test-only tasks should state that no changed workflow
+was applicable, but must not silently skip the live-app sanity check.
 
 After merge, inspect `git worktree list --porcelain` and running Context-Dock processes. Remove only
 worktrees whose branch is merged, whose status is clean, whose commits are reachable from
