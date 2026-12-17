@@ -29,7 +29,7 @@ do not reopen the completed P3/P4 work unless a new regression is found.
 report preview excludes synthetic private data, and that nothing is sent without the user
 choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
 Extensions and Global Command verification completed 2026-12-17; no code change was needed.
-App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `247f9b8f` (Rex attention lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the committed Rex App Pet card was hand-checked with pack toggle and disabled attention state, and expiry/changed-target rejection is covered. The full suite had two unrelated transient failures; both passed in isolated reruns. Next implementation lane: #51 Global Extensions search.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. Next implementation lane: #51 Global Extensions search.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -70,7 +70,7 @@ not assert its current CI or PR status.
 - **PRs #537 & #538 (`#40 B7 · Accessibility`):** Turn on VoiceOver (`⌘F5`), run `./scripts/corner.sh general`, and Tab through the General Chat header icon buttons (panel, expand, clear, minimize, pin) so each announces its label; verify Dynamic Type / larger text across Corner, Global Context, and Settings without clipping. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
 - **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
-- **App Packs Stage 1 (#76, `247f9b8f`):** Rex App Pet card, pack toggle, disabled attention state, argv-safe fallback, approval expiry, and changed-target reconciliation were verified. No follow-up is waiting for this task; #65 remains the separate dynamic-action edge-case issue.
+- **App Packs Stage 1 (#76, `a75a8507`):** Rex App Pet card, real JSON event stream (`stale` → `live`), pack disable (`disabled`), argv-safe fallback, approval expiry, and changed-target reconciliation were verified. No follow-up is waiting for this task; #65 remains the separate dynamic-action edge-case issue.
 
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
