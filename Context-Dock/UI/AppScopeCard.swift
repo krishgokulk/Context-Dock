@@ -214,10 +214,10 @@ struct AppScopeCard: View {
                         attention.setEnabled(enabled, packID: pack.id)
                     }))
                 .labelsHidden()
-                .accessibilityLabel("Enable (pack.name)")
+                .accessibilityLabel("Enable \(pack.name)")
             }
             if let observedAt = snapshot.observedAt {
-                Text("Updated (observedAt.formatted(date: .omitted, time: .shortened))")
+                Text("Updated \(observedAt.formatted(date: .omitted, time: .shortened))")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }

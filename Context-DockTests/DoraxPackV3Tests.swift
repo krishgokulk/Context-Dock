@@ -20,7 +20,7 @@ struct DoraxPackV3Tests {
 
     @Test("Rex attention events decode OSC 7501 frames and approval bindings expire")
     func rexAttentionAndApprovalBinding() {
-        let frames = AttentionLifecycleManager.events(in: "noise\u{1b}]7501;{"state":1}\u{7}tail")
+        let frames = AttentionLifecycleManager.events(in: "noise\u{1b}]7501;{\"state\":1}\u{7}tail")
         #expect(frames == ["{\"state\":1}"])
 
         let binding = ApprovalBinding(
