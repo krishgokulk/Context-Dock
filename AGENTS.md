@@ -150,7 +150,9 @@ After the merge, perform a functional hand-check against the canonical merged ap
 smoke test is not enough. Exercise the changed workflow and record the observed result. Fix every
 in-scope finding in the same task; if a finding is out of scope or blocked, document the concrete
 reason in the relevant repo doc and handoff. After the hand-check, update the relevant
-status/work-order doc with the result and finish with the next-task paste block.
+status/work-order doc and `docs/master/00-NOW.md` with the result and next queue position,
+finish any required commit/push in the current session, and end with the next-task paste block
+for a fresh session.
 
 ## Finish the started task before taking the next one
 
