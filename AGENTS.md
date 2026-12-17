@@ -139,12 +139,30 @@ edited by someone else **right now**, and that HEAD moves under you.
 
 ## Mandatory completion loop
 
-Every agent owns the full task loop: perform the required hand-check, review the draft PR, record
-the audit confirmation (for example `#545 checked`), commit explicit paths, launch the canonical
-app, and merge when the change is correct and checks are acceptable. Then prompt for the next task
-from `docs/master/00-NOW.md`. Stop only for a real failure, safety concern, or product decision
-requiring the owner. This applies to every agent and includes fixing repository/tooling blockers
-discovered during the loop.
+Every agent owns the full task loop. A task is not complete because the code compiles: it is
+complete only after the changed workflow is verified, committed, merged, and handed off. Treat the
+checkout, running app, tests, PR, worktrees, and queue as production assets you own.
+
+1. Claim exactly one issue and record the branch, starting SHA, and dirty files. If another PR or
+   worktree owns it, stop and coordinate instead of overlapping.
+2. Implement the smallest complete change. Run focused tests while the app is stopped, then run
+   `./scripts/check.sh` (and `--full` when the task requires the full suite).
+3. Launch the canonical signed app with `./scripts/dev-run.sh`. Hand-check the real entry point,
+   not only a launch smoke test. For UI, check every required placement/theme/reference surface;
+   for app integrations, exercise the real installed app or a disposable safe fixture. Record the
+   exact observed result, not “looks good.”
+4. Review the draft PR/diff with fresh context, fix every in-scope finding, and record an audit
+   confirmation in the issue (for example `#545 checked`). Stage explicit paths, commit, push, and
+   merge through the PR with green required checks. Never bypass the PR gate by pushing directly to
+   `general-chat-agent`; if the repository or tooling forces a bypass, report it as an exception
+   and do not call it a normal merge.
+5. After merge, pull/verify the merged integration SHA in the main checkout, relaunch the
+   canonical app, and repeat the changed workflow. A pre-merge hand-check does not replace this.
+6. Update the brain issue and status/work-order docs with: tested SHA, tests, hand-check result,
+   PR/merge result, remaining gaps, and the next issue. Then provide the next-task paste block.
+
+Stop only for a real failure, safety concern, or product decision requiring the owner. If stopped,
+leave an issue comment with what ran, the exact blocker, current SHA/worktree, and the resume point.
 
 After the merge, perform a functional hand-check against the canonical merged app; a launch-only
 smoke test is not enough. Exercise the changed workflow and record the observed result. Fix every
@@ -153,6 +171,21 @@ reason in the relevant repo doc and handoff. After the hand-check, update the re
 status/work-order doc and `docs/master/00-NOW.md` with the result and next queue position,
 finish any required commit/push in the current session, and end with the next-task paste block
 for a fresh session.
+
+### Closeout evidence and cleanup
+
+The final handoff must state: issue and PR link, merged commit SHA, branch, focused/full test
+commands and counts, `check.sh` result, live hand-check commands and observed results, screenshot
+locations for UI work, `git status`, and the next task. Include one short “Skipped / risk” line;
+never hide an unverified path behind a green build. A docs-only or test-only task may explicitly
+say that no app hand-check was applicable.
+
+After merge, inspect `git worktree list --porcelain` and running Context-Dock processes. Remove only
+worktrees whose branch is merged, whose status is clean, whose commits are reachable from
+`general-chat-agent`, and which are not building or running the canonical app. Use
+`git worktree remove <path>` and delete only the merged local branch. Never delete a dirty,
+unmerged, active, or another agent's worktree; report it and leave it in place. Do not delete
+`.build`, shared DerivedData, app state, receipts, or owner conversations to save space.
 
 ## Finish the started task before taking the next one
 
