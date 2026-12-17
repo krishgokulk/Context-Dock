@@ -21,8 +21,10 @@ not observe private agent sessions. Owner approval remains required for external
 `DockCore+AIChat.swift`: the existing connected App Pet chat state now prevents the pre-model
 saved-trigger matcher from claiming chat text, without changing explicit Selection Scope entry
 points. The reported Finder request and paraphrases are covered by focused regression cases.
-The Debug build/check gate passed, but the focused test host and live functional hand-check are
-blocked by the owner's already-running canonical app (PID 35326); it was not interrupted.
+The focused `CornerSelectionActionsTests` passed 52/52 and the Debug build/check gate passed.
+The canonical Finder App Pet path reached chat for the reported request with no `Shortcut: Trigger
+Rule` trace and no conversion. Explicit Selection Scope UI triggers remain unverified because the
+native UI connector denied Finder control; synthetic Cmd-S was not treated as proof.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
