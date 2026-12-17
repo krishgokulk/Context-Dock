@@ -17,11 +17,12 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #72 Skydive P5 learned skills and acceptance matrix.** #70, #69, #71, #73 and #74 are
-implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only disposable local
-fixture to exercise the real ScreenCaptureKit/Vision path without owner data or network access;
-#74's shared Corner operating overlay, target pin, verification, takeover and Stop/Escape paths
-were checked against that fixture. The next task is the learned-skills/acceptance-matrix slice;
+**Current: #43 Safari benign menu-action cancellation.** #70, #69, #71, #73,
+#74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
+disposable local fixture to exercise the real ScreenCaptureKit/Vision path without owner data or
+network access; #74's shared Corner operating overlay, target pin, verification, takeover and
+Stop/Escape paths were checked against that fixture. #72's learned-skill capture is gated on
+verified completion, strips private/transient data, and has the P5 acceptance matrix coverage;
 do not reopen the completed P3/P4 work unless a new regression is found.
 
 **Other release verification:** B8 (#41) is implemented in the integration checkout at
@@ -30,7 +31,7 @@ report preview excludes synthetic private data, and that nothing is sent without
 choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
 Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
 guard now keeps command/extension-only pools eligible for scoring.
-App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. The next task remains #72 P5 learned skills and acceptance matrix.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete, so the next open high-priority task is #43 Safari benign menu-action cancellation.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -53,7 +54,7 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): execute in this order **#70 P0 route/verification audit** → **#69 P1 canonical bounded session** → **#71 P2 observe–act–verify** → **#73 P3 targeted live visual collaboration** → **#74 P4 operating overlay/takeover** → **#72 P5 learned skills and acceptance matrix**. Do not start live visual streaming before #70–#71 establish the canonical execution and verification contracts; keep the existing one-task-at-a-time rule and begin only after the current in-progress issue is finished or the owner explicitly switches.
+- **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
 - **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item to verify: **#41 B8 Crash reporting** (code present; privacy hand-check pending).
@@ -76,6 +77,15 @@ not assert its current CI or PR status.
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Task #72 (2026-12-17, integrated at `4b9cebde`):**
+- Learned-skill capture requires `VerificationStatus.verified`, redacts typed values and secure
+  fields, and excludes OCR/pixel targets, rows/cells and transient ids from reusable instructions.
+- P5 acceptance coverage passes approval/read-back, denied approval, takeover/target invalidation,
+  live-vision/snapshot fallback, and the multi-step safe fixture capture path.
+- Focused P5 coverage passed 26/26 on the current checkout; `./scripts/check.sh` passed; the
+  canonical DEBUG app was rebuilt and the disposable safe canvas fixture reached “live frame
+  verified”. No owner data or network access was used.
 
 **Task #71 post-merge hand-check (2026-12-16, PR #547):**
 - Launch-only verification was corrected with functional checks. The menu action and harmless
