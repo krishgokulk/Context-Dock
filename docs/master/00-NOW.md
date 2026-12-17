@@ -27,8 +27,9 @@ do not reopen the completed P3/P4 work unless a new regression is found.
 **Other release verification:** B8 (#41) is implemented in the integration checkout at
 `55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
 report preview excludes synthetic private data, and that nothing is sent without the user
-choosing to submit. Privacy hand-check and current PR status are unverified. Keep #51 and App
-Packs Stage 1 queued; do not open another implementation lane while the active check is pending.
+choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
+Extensions and Global Command verification completed 2026-12-17; no code change was needed.
+App Packs Stage 1 is now the next planned implementation lane.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -995,8 +996,8 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
 3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · #41 B8 Crash reporting + usage counts (opt-in) (`ready`).
-4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. Next queue items: #41 (`ready`) → #51 (`ready`).
-5. **Bugs and loose wiring:** #51 user-added Global Extensions never appear in search (`ready`) · #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
+4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8 and #51 Global Extensions verification are complete; App Packs Stage 1 is next.
+5. **Bugs and loose wiring:** #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
 
