@@ -79,6 +79,11 @@ struct SelectionAskRequest: Equatable {
 
 /// One row of the Selection list, detached from how the Dock draws it.
 struct SelectionActionRow: Identifiable, Equatable {
+    enum LocalAction: Equatable {
+        case extractText
+        case ocrImage
+    }
+
     enum Kind: Equatable {
         /// An AI prompt about the selection. The corner asks it in its own chat; the Dock's
         /// chat would answer in a window nobody is looking at.
@@ -101,6 +106,7 @@ struct SelectionActionRow: Identifiable, Equatable {
     /// What running this row may do, when it asks first (a Selection extension with side
     /// effects). The card asks inside itself.
     var approval: String? = nil
+    var localAction: LocalAction? = nil
 
     /// A Finder menu command: it acts on whatever Finder has selected when it runs.
     var actsOnFinderSelection: Bool { id.hasPrefix("finder-") }
@@ -152,6 +158,9 @@ protocol SelectionActionHost: AnyObject {
     /// Display feedback notification (e.g. "Copied selected text")
     func showFeedback(title: String, icon: String, success: Bool)
 
+    /// Run a deterministic local reader without entering an AI turn.
+    func runLocalSelectionAction(_ action: SelectionActionRow.LocalAction, snapshot: SelectionSnapshot)
+
     /// Present macOS native sharing picker or dispatch share intent
     func presentShare(items: [Any], from rect: NSRect?)
 
@@ -193,6 +202,12 @@ final class DefaultSelectionActionHost: SelectionActionHost {
 
     func showFeedback(title: String, icon: String, success: Bool) {
         AppToast.show(title, icon: icon, tint: success ? .primary : .secondary)
+    }
+
+    func runLocalSelectionAction(
+        _ action: SelectionActionRow.LocalAction, snapshot: SelectionSnapshot
+    ) {
+        CornerDockController.shared.selection.runLocalExtraction(action: action, snapshot: snapshot)
     }
 
     func presentShare(items: [Any], from rect: NSRect?) {

@@ -162,6 +162,33 @@ struct CornerSelectionActionsTests {
         #expect(dock.ran.first?.snapshot == text)
     }
 
+    @Test("Extract Text stays local and never enters selection chat")
+    func extractTextIsLocal() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("selection-extract-\(UUID().uuidString).txt")
+        try "Local extraction fixture".write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let dock = FakeDock()
+        let model = SelectionScopeModel()
+        model.providerOverride = dock
+        model.reportResult = { _, _ in }
+        model.summon(from: AXContext(
+            appName: "Finder", bundleId: "com.apple.finder", pid: 1,
+            selectedFilePaths: [url.path]))
+        model.run(SelectionActionRow(
+            id: "selection-file-extract-text", title: "Extract Text", icon: "",
+            badge: "Document", accentColorName: nil, kind: .perform,
+            localAction: .extractText))
+
+        for _ in 0..<20 where model.localOutputText == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.localOutputText == "Local extraction fixture")
+        #expect(dock.ran.isEmpty)
+        #expect(!model.isShowingAnswer)
+    }
+
     @Test("A row runs on the selection the card captured, not the Dock's current one")
     func aRowRunsOnTheCapturedSelection() {
         let dock = FakeDock()
@@ -259,6 +286,12 @@ struct CornerSelectionActionsTests {
         #expect(DockCore.selectionRow(from: shared).kind == .share)
         #expect(DockCore.selectionRow(from: dest).kind == .share)
         #expect(DockCore.selectionRow(from: copy).kind == .perform)
+        var extract = DockPill(
+            id: "selection-file-extract-text", name: "Extract Text", icon: "",
+            accentColorName: nil, badge: "Document", execute: {})
+        extract.trackingIdentifier = "selection-file:extract-text"
+        #expect(SelectionActionSource.selectionRow(from: extract).localAction == .extractText)
+        #expect(SelectionActionSource.selectionRow(from: ai).localAction == nil)
     }
 
     // MARK: Keys and closing
