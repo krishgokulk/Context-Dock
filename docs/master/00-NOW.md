@@ -86,6 +86,15 @@ not assert its current CI or PR status.
   Services/context-menu action that opens the existing Selection Scope for supported selections;
   preserve Control-S and current local/AI action behavior, and hand-check the native right-click
   path before marking complete. [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
+- **#556 Verify user-created Selection Scope extensions end-to-end:** create a uniquely named inert
+  extension through the supported Create Extension entry points, verify Show Output and Copy Result
+  plus receipt/failure behavior on a disposable fixture, then remove only the temporary artifacts.
+  This is a missing live-verification gate, not a confirmed editor defect.
+  [Issue #556](https://github.com/krishgokulk/Context-Dock/issues/556)
+- **#557 Prevent duplicate floating launcher under standalone Selection Scope:** reproduce the
+  reported launcher/pill beneath a standalone card across the documented dock states, then fix only
+  if confirmed while preserving intentional embedded layouts.
+  [Issue #557](https://github.com/krishgokulk/Context-Dock/issues/557)
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
