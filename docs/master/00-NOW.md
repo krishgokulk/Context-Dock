@@ -28,6 +28,12 @@ card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The
 retry cannot reach the app's global event monitor and is not evidence against the product; the
 hotkey/card path is not skipped.
 
+The remaining live evidence gate is narrower: the Finder context-menu entry, the card's selection
+chip interaction, and the intended safe legacy-rule execution/read-back on a disposable fixture
+were not independently observed. Minimal follow-up: select only the disposable fixture in Finder,
+press the real Control-S hotkey, confirm the one-file card/chip, run the safe rule once, and verify
+the receipt plus the fixture outcome before calling those paths hand-checked.
+
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
 disposable local fixture to exercise the real ScreenCaptureKit/Vision path without owner data or
@@ -98,6 +104,8 @@ not assert its current CI or PR status.
   Finder file and shows the expected one-file action card. The synthetic CUA key retry was excluded
   because it cannot reach the global event monitor; this is a test-driver limitation, not a product
   failure.
+- The Finder context-menu entry, selection-chip interaction, and safe legacy-rule execution/read-back
+  remain an explicit live-evidence gate; they are not claimed verified from the screenshot alone.
 - Disposable fixtures were removed after attempts. No source changes were required; #65 is next.
 
 **Task #43 (2026-12-17, integrated on `general-chat-agent`):**
