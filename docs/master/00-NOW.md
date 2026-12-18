@@ -32,11 +32,12 @@ card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The
 retry cannot reach the app's global event monitor and is not evidence against the product; the
 hotkey/card path is not skipped.
 
-The remaining live evidence gate is narrower: on the merged build, select only the disposable
-fixture in Finder, press the real Control-S hotkey, click Extract Text, confirm selectable local
-output plus Copy/Back, then exercise one user extension with its declared presentation. The
-Finder context-menu entry is not claimed: the native menu was inspected and contains no DoraX
-entry; Selection Scope's own card is the supported entry surface.
+The post-merge live check is recorded: physical Control-S opened Selection Scope for the disposable
+Finder fixture; Extract Text showed selectable local output with Copy/Back; Back restored the action
+list; and the Selection chip collapsed to DoraX Dock and reopened the same file-bound scope. No
+user-created extension was present in the live action list, so extension execution remains a
+tracked verification gap in #556. The native Finder context-menu entry is not claimed: the menu
+was inspected and contains no DoraX entry; Selection Scope's own card is the supported surface.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
@@ -75,10 +76,22 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Close #54's remaining live-evidence gate first:** context-menu entry, selection-chip interaction,
-  and safe legacy-rule execution/read-back on the disposable fixture. Only after that, start **#65
+- **Finish #54 evidence reconciliation:** the local extraction and Selection chip paths are live
+  verified; remaining follow-ups are tracked separately in #554, #556, and #557. Then start **#65
   Rex dynamic action refresh and hidden-menu edge cases** and reconcile its issue evidence before
   editing.
+- **#554 Finder context-menu entry for DoraX Selection Scope:** add a supported macOS Finder
+  Services/context-menu action that opens the existing Selection Scope for supported selections;
+  preserve Control-S and current local/AI action behavior, and hand-check the native right-click
+  path before marking complete. [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
+- **#556 Verify user-created Selection Scope extensions end-to-end:** use the supported Create
+  Extension entry points to verify inert Show Output and Copy Result fixtures, receipts, failures,
+  and cleanup. This is a missing live-verification gate, not a confirmed editor defect.
+  [Issue #556](https://github.com/krishgokulk/Context-Dock/issues/556)
+- **#557 Prevent duplicate floating launcher under standalone Selection Scope:** reproduce the
+  reported launcher/pill beneath the standalone card across documented dock states, then fix only
+  if confirmed while preserving intentional embedded layouts.
+  [Issue #557](https://github.com/krishgokulk/Context-Dock/issues/557)
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
@@ -110,14 +123,15 @@ not assert its current CI or PR status.
   Finder file and shows the expected one-file action card. The synthetic CUA key retry was excluded
   because it cannot reach the global event monitor; this is a test-driver limitation, not a product
   failure.
-- The Finder context-menu entry, selection-chip interaction, and safe legacy-rule execution/read-back
-  remain an explicit live-evidence gate; they are not claimed verified from the screenshot alone.
+- The native Finder context-menu entry remains unclaimed and is tracked in #554. The live Selection
+  chip and local Extract Text paths were verified post-merge against the disposable fixture.
 - Disposable fixtures were removed after attempts. No source changes were required; finish this
   gate before starting #65.
 - PR #552 then fixed the reported Extract Text routing defect: deterministic extraction stays local
   and selectable with Copy/Back, explicit AI rows remain chat actions, and user extensions honor
-  their declared output mode. CI run `50204754508` passed; the remaining live gate is the owner
-  check of the patched row and one extension presentation.
+  their declared output mode. CI run `50204754508` passed. Extension live verification remains
+  unclaimed because no user-created extension was available and the supported editor route was not
+  opened during the hand-check; see #556.
 
 **Task #43 (2026-12-17, integrated on `general-chat-agent`):**
 - Traced the user-visible cancellation to General Chat's unconditional approval card for cached
