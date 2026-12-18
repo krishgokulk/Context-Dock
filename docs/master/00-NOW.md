@@ -17,8 +17,7 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Task #54 follow-up is in progress in PR #552** (`codex/task54-extract-text-fix`, tested SHA
-`82005b00`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
+**Task #54 follow-up merged in PR #552** at `a6bf3f1b` (tested SHA `013a2411`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
 rows, and routes user-created Selection Scope extensions through their declared output mode with
 approval and failure handling. The focused Selection Scope suite passes 53/53. The merged #54
 code remains complete at `35f9a2bb`; this follow-up closes the newly observed extraction UX defect.
@@ -33,7 +32,7 @@ card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The
 retry cannot reach the app's global event monitor and is not evidence against the product; the
 hotkey/card path is not skipped.
 
-The remaining live evidence gate is narrower: on the patched build, select only the disposable
+The remaining live evidence gate is narrower: on the merged build, select only the disposable
 fixture in Finder, press the real Control-S hotkey, click Extract Text, confirm selectable local
 output plus Copy/Back, then exercise one user extension with its declared presentation. The
 Finder context-menu entry is not claimed: the native menu was inspected and contains no DoraX
@@ -104,7 +103,7 @@ not assert its current CI or PR status.
 
 ## Done (most recent first)
 
-**Task #54 (2026-12-18 verification closeout, merged PR #551):**
+**Task #54 (2026-12-18 verification closeout, merged PRs #551 and #552):**
 - Confirmed the merged ordinary Finder App Pet path remains model-routed for `convert this to text
   file`, with no `Shortcut: Trigger Rule`, conversion, or external provider action.
 - Owner-provided live evidence confirmed Control-S opens DoraX Selection Scope for the selected
@@ -115,6 +114,10 @@ not assert its current CI or PR status.
   remain an explicit live-evidence gate; they are not claimed verified from the screenshot alone.
 - Disposable fixtures were removed after attempts. No source changes were required; finish this
   gate before starting #65.
+- PR #552 then fixed the reported Extract Text routing defect: deterministic extraction stays local
+  and selectable with Copy/Back, explicit AI rows remain chat actions, and user extensions honor
+  their declared output mode. CI run `50204754508` passed; the remaining live gate is the owner
+  check of the patched row and one extension presentation.
 
 **Task #43 (2026-12-17, integrated on `general-chat-agent`):**
 - Traced the user-visible cancellation to General Chat's unconditional approval card for cached
