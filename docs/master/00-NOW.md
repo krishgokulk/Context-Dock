@@ -17,14 +17,16 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #54 is merged at `35f9a2bb`.** The existing connected App Pet chat state prevents the
-pre-model saved-trigger matcher from claiming chat text, without changing explicit Selection Scope
-entry points. The reported Finder request and paraphrases are covered by focused regression cases.
-`CornerSelectionActionsTests` passed 52/52, the Debug build/check gate passed, CI run `50131927491`
-passed, and the merged canonical app reached Finder App Pet chat for the reported request with no
-`Shortcut: Trigger Rule` trace and no conversion. Explicit Selection Scope UI triggers remain
-unverified because the native UI connector denied Finder control; synthetic Cmd-S was not treated as
-proof.
+**No active task. #54 is complete at `35f9a2bb`.** The existing connected App Pet chat state prevents
+the pre-model saved-trigger matcher from claiming chat text, without changing explicit Selection
+Scope entry points. The reported Finder request and paraphrases are covered by focused regression
+cases. `CornerSelectionActionsTests` passed 52/52, the Debug build/check gate passed, CI run
+`50131927491` passed, and the merged canonical app reached Finder App Pet chat for the reported
+request with no `Shortcut: Trigger Rule` trace and no conversion. The owner-provided live screenshots
+verify the real global Control-S event opens DoraX Selection Scope and displays the one-file Finder
+card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The CUA synthetic-key
+retry cannot reach the app's global event monitor and is not evidence against the product; the
+hotkey/card path is not skipped.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
@@ -88,6 +90,15 @@ not assert its current CI or PR status.
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Task #54 (2026-12-18 verification closeout, merged PR #551):**
+- Confirmed the merged ordinary Finder App Pet path remains model-routed for `convert this to text
+  file`, with no `Shortcut: Trigger Rule`, conversion, or external provider action.
+- Owner-provided live evidence confirmed Control-S opens DoraX Selection Scope for the selected
+  Finder file and shows the expected one-file action card. The synthetic CUA key retry was excluded
+  because it cannot reach the global event monitor; this is a test-driver limitation, not a product
+  failure.
+- Disposable fixtures were removed after attempts. No source changes were required; #65 is next.
 
 **Task #43 (2026-12-17, integrated on `general-chat-agent`):**
 - Traced the user-visible cancellation to General Chat's unconditional approval card for cached
