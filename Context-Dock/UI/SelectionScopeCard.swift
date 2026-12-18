@@ -74,14 +74,17 @@ struct SelectionScopeCard: View {
     @State private var mouseGate = MouseGate()
     @Namespace private var selectionSpace
 
-    var body: some View {
-        Group {
-            if embeddedInPanel {
-                embeddedBody
-            } else {
-                standaloneBody
-            }
+    @ViewBuilder
+    private var surfaceBody: some View {
+        if embeddedInPanel {
+            embeddedBody
+        } else {
+            standaloneBody
         }
+    }
+
+    var body: some View {
+        surfaceBody
         .onHover { inside in model.pointerChanged(inside: inside) }
         .onAppear { fieldFocused = keyboardState.owner == .selection }
         .onChange(of: keyboardState.owner) { _, owner in fieldFocused = owner == .selection }
