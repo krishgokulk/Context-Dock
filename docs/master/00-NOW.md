@@ -32,9 +32,12 @@ card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The
 retry cannot reach the app's global event monitor and is not evidence against the product; the
 hotkey/card path is not skipped.
 
-The remaining live evidence gate is narrower: on the merged build, select only the disposable
-fixture in Finder, press the real Control-S hotkey, click Extract Text, confirm selectable local
-output plus Copy/Back, then exercise one user extension with its declared presentation. The
+The remaining live evidence gate is narrower: native Finder context-menu integration is tracked
+separately in #554. The merged build has now been live-checked with the disposable fixture: the
+real Control-S hotkey opened Selection Scope, Extract Text showed selectable local output with
+Copy/Back, and the Selection chip collapsed to DoraX Dock and reopened the same file-bound scope.
+No user-created extension was present in the live action list, so extension execution remains
+unclaimed. The
 Finder context-menu entry is not claimed: the native menu was inspected and contains no DoraX
 entry; Selection Scope's own card is the supported entry surface.
 
