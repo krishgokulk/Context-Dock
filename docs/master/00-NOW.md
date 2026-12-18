@@ -17,8 +17,12 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**No active coding task. #54 code is complete at `35f9a2bb`; its remaining live-evidence gate is
-listed below.** The existing connected App Pet chat state prevents
+**Task #54 follow-up is in progress in PR #552** (`codex/task54-extract-text-fix`, tested SHA
+`82005b00`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
+rows, and routes user-created Selection Scope extensions through their declared output mode with
+approval and failure handling. The focused Selection Scope suite passes 53/53. The merged #54
+code remains complete at `35f9a2bb`; this follow-up closes the newly observed extraction UX defect.
+The existing connected App Pet chat state prevents
 the pre-model saved-trigger matcher from claiming chat text, without changing explicit Selection
 Scope entry points. The reported Finder request and paraphrases are covered by focused regression
 cases. `CornerSelectionActionsTests` passed 52/52, the Debug build/check gate passed, CI run
@@ -29,11 +33,11 @@ card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The
 retry cannot reach the app's global event monitor and is not evidence against the product; the
 hotkey/card path is not skipped.
 
-The remaining live evidence gate is narrower: the Finder context-menu entry, the card's selection
-chip interaction, and the intended safe legacy-rule execution/read-back on a disposable fixture
-were not independently observed. Minimal follow-up: select only the disposable fixture in Finder,
-press the real Control-S hotkey, confirm the one-file card/chip, run the safe rule once, and verify
-the receipt plus the fixture outcome before calling those paths hand-checked.
+The remaining live evidence gate is narrower: on the patched build, select only the disposable
+fixture in Finder, press the real Control-S hotkey, click Extract Text, confirm selectable local
+output plus Copy/Back, then exercise one user extension with its declared presentation. The
+Finder context-menu entry is not claimed: the native menu was inspected and contains no DoraX
+entry; Selection Scope's own card is the supported entry surface.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only

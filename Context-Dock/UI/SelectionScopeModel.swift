@@ -76,10 +76,16 @@ final class SelectionScopeModel: ObservableObject {
     /// The first question this card asked, once it is in the conversation. Everything from it
     /// on is this card's thread; what came before belongs to the app's earlier chat.
     @Published private(set) var answerAnchorID: UUID?
+    /// Local deterministic output stays in this card; it must not become an AI turn.
+    @Published private(set) var localOutputText: String?
+    @Published private(set) var localOutputTitle = "Extracted Text"
+    @Published private(set) var isExtractingLocalOutput = false
     private var messageIDsBeforeAsking: Set<UUID> = []
     /// The card's first question, as asked — what its thread is found by.
     private var firstQuestion = ""
     private var conversationSink: AnyCancellable?
+    private var localExtractionTask: Task<Void, Never>?
+    private var localExtractionGeneration = UUID()
 
     /// Whether Computer Use is on for an app — what lets Replace write into it.
     var computerUseAllowed: (String) -> Bool = { bundleID in
@@ -104,6 +110,7 @@ final class SelectionScopeModel: ObservableObject {
     }
 
     var isAnswering: Bool { isShowingAnswer && conversation.isLoading }
+    var isShowingLocalOutput: Bool { localOutputText != nil || isExtractingLocalOutput }
 
     /// Pure: the card's question in `messages` — a user message that was not there before it
     /// was asked and says what was asked. Matching the words matters: asking can switch the
@@ -155,6 +162,8 @@ final class SelectionScopeModel: ObservableObject {
             cancelApproval()
         } else if pendingConsent != nil {
             cancelConsent()
+        } else if localOutputText != nil || isExtractingLocalOutput {
+            clearLocalOutput()
         } else if isSharing {
             leaveShare()
         } else if isShowingAnswer {
@@ -518,6 +527,12 @@ final class SelectionScopeModel: ObservableObject {
         isSharingAnswer = false
         sharePayload = []
         outcome = nil
+        localExtractionTask?.cancel()
+        localExtractionTask = nil
+        localExtractionGeneration = UUID()
+        localOutputText = nil
+        localOutputTitle = "Extracted Text"
+        isExtractingLocalOutput = false
         isSending = false
         pendingSend = nil
         set(.showing)
@@ -653,6 +668,7 @@ final class SelectionScopeModel: ObservableObject {
             allowOnce()
             return true
         }
+        if isShowingLocalOutput { return true }
         if isShowingAnswer { return submit() }
         if let row = focusedRow {
             run(row)
@@ -679,6 +695,10 @@ final class SelectionScopeModel: ObservableObject {
 
     func run(_ row: SelectionActionRow) {
         touch()
+        if let localAction = row.localAction {
+            runLocalExtraction(action: localAction, snapshot: snapshot)
+            return
+        }
         switch row.kind {
         case .ask(let prompt):
             let request = SelectionAskRequest.make(prompt: prompt, snapshot: snapshot)
@@ -695,6 +715,107 @@ final class SelectionScopeModel: ObservableObject {
             } else {
                 share(row)
             }
+        }
+    }
+
+    func runLocalExtraction(action: SelectionActionRow.LocalAction, snapshot: SelectionSnapshot) {
+        let urls = snapshot.filePaths.map(URL.init(fileURLWithPath:))
+        guard !urls.isEmpty else {
+            reportResult("No file selected", false)
+            outcome = "No file selected"
+            return
+        }
+        let eligibleURLs: [URL]
+        switch action {
+        case .extractText:
+            let documentExts: Set<String> = ["pdf", "txt", "md", "rtf", "rtfd", "doc", "docx", "pages", "csv", "json", "xml", "html"]
+            eligibleURLs = urls.filter { documentExts.contains($0.pathExtension.lowercased()) }
+            localOutputTitle = "Extracted Text"
+        case .ocrImage:
+            let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp", "gif"]
+            eligibleURLs = urls.filter { imageExts.contains($0.pathExtension.lowercased()) }
+            localOutputTitle = "OCR Text"
+        }
+        guard !eligibleURLs.isEmpty else {
+            reportResult("No supported files selected", false)
+            outcome = "No supported files selected"
+            return
+        }
+        localExtractionTask?.cancel()
+        let generation = UUID()
+        localExtractionGeneration = generation
+        localOutputText = nil
+        isExtractingLocalOutput = true
+        localExtractionTask = Task { @MainActor [weak self] in
+            let extracted = await Task.detached(priority: .userInitiated) {
+                eligibleURLs.map { url -> String in
+                    let text = LocalFileTextExtractor.extractText(from: url)
+                    guard eligibleURLs.count > 1 else { return text }
+                    return "— \(url.lastPathComponent) —\n\(text)"
+                }
+                .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .joined(separator: "\n\n")
+            }.value
+            guard let self else { return }
+            guard !Task.isCancelled, self.localExtractionGeneration == generation else { return }
+            self.isExtractingLocalOutput = false
+            self.localOutputText = extracted
+            self.outcome = extracted.isEmpty ? "No readable text found" : nil
+            self.reportResult(
+                extracted.isEmpty ? "No readable text found" : "Extracted text locally", !extracted.isEmpty)
+            self.touch()
+        }
+    }
+
+    func clearLocalOutput() {
+        localExtractionTask?.cancel()
+        localExtractionTask = nil
+        localExtractionGeneration = UUID()
+        isExtractingLocalOutput = false
+        localOutputText = nil
+        localOutputTitle = "Extracted Text"
+        outcome = nil
+        touch()
+    }
+
+    private func runUserExtension(
+        _ item: UserSelectionExtensionItem, snapshot: SelectionSnapshot, query: String
+    ) {
+        outcome = nil
+        guard snapshot.filePaths.count <= 1 else {
+            reportResult("Run this extension on one file at a time", false)
+            outcome = "Run this extension on one file at a time"
+            return
+        }
+        localExtractionTask?.cancel()
+        let generation = UUID()
+        localExtractionGeneration = generation
+        localOutputTitle = item.name
+        localOutputText = nil
+        isExtractingLocalOutput = true
+        let fileURL = snapshot.filePaths.first.map(URL.init(fileURLWithPath:))
+        localExtractionTask = Task { @MainActor [weak self] in
+            let result = await UserSelectionExtensionStore.shared.executeResult(
+                item, fileURL: fileURL, selectedText: snapshot.text, query: query)
+            guard let self, !Task.isCancelled, self.localExtractionGeneration == generation else { return }
+            self.isExtractingLocalOutput = false
+            if item.outputPresentation == .copyToClipboard {
+                guard result.succeeded else {
+                    self.localOutputText = result.output
+                    self.reportResult("\(item.name) failed", false)
+                    self.touch()
+                    return
+                }
+                self.copyText(result.output)
+                self.localOutputText = nil
+                self.reportResult("Copied \(item.name)", true)
+            } else {
+                self.localOutputText = result.output
+                self.reportResult(
+                    result.succeeded ? "Ran \(item.name)" : "\(item.name) failed",
+                    result.succeeded)
+            }
+            self.touch()
         }
     }
 
@@ -810,6 +931,10 @@ final class SelectionScopeModel: ObservableObject {
             let wasApproved = SelectionActions.runApprovedInCard
             SelectionActions.runApprovedInCard = approved
             defer { SelectionActions.runApprovedInCard = wasApproved }
+            if let extensionItem = UserSelectionExtensionStore.shared.item(forRowID: row.id) {
+                self.runUserExtension(extensionItem, snapshot: captured, query: query)
+                return
+            }
             let ran = self.provider?.runSelectionRow(id: row.id, query: query, for: captured) ?? false
             self.say(ran ? row.title : "\(row.title) is not available", ran)
         }
@@ -848,6 +973,15 @@ final class SelectionScopeModel: ObservableObject {
         }
         isShowingAnswer = true
         outcome = nil
+        localExtractionTask?.cancel()
+        localExtractionTask = nil
+        localExtractionGeneration = UUID()
+        localOutputText = nil
+        localOutputTitle = "Extracted Text"
+        isExtractingLocalOutput = false
+        localExtractionTask?.cancel()
+        localExtractionTask = nil
+        localExtractionGeneration = UUID()
         if let askHandler {
             askHandler(request)
         } else {
@@ -908,6 +1042,7 @@ final class SelectionScopeModel: ObservableObject {
     }
 
     func dismiss() {
+        clearLocalOutput()
         // A send waiting on its confirmation never outlives the card that asked.
         pendingSend = nil
         cancel()
