@@ -100,10 +100,10 @@ def run_json(rex_bin, args, timeout=2.5):
             check=False,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
-            return None
-        return json.loads(proc.stdout)
+            return False, None
+        return True, json.loads(proc.stdout)
     except Exception:
-        return None
+        return False, None
 
 
 def load_fixture_json(fixture_dir, filename):
@@ -314,16 +314,17 @@ def main():
 
     rex_bin = find_rex_binary()
     if not rex_bin:
-        print(json.dumps({"actions": []}))
-        return
+        raise SystemExit("Rex CLI not found")
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_server = pool.submit(run_json, rex_bin, ["actions", "--json"])
         f_clients = pool.submit(run_json, rex_bin, ["client", "ls", "--json"])
         f_sessions = pool.submit(run_json, rex_bin, ["ls", "--json"])
-        server_actions = f_server.result()
-        clients = f_clients.result()
-        sessions = f_sessions.result()
+    server_ok, server_actions = f_server.result()
+    clients_ok, clients = f_clients.result()
+    sessions_ok, sessions = f_sessions.result()
+    if not all((server_ok, clients_ok, sessions_ok)):
+        raise SystemExit("Rex catalog command failed")
 
     app_client_id = None
     for c in (clients or {}).get("clients") or []:
@@ -331,11 +332,11 @@ def main():
             app_client_id = c.get("client_id")
             break
 
-    client_actions = (
-        run_json(rex_bin, ["-C", app_client_id, "actions", "--json"])
-        if app_client_id
-        else None
-    )
+    client_actions = None
+    if app_client_id:
+        client_ok, client_actions = run_json(rex_bin, ["-C", app_client_id, "actions", "--json"])
+        if not client_ok:
+            raise SystemExit("Rex app-client catalog command failed")
 
     actions = build_catalog(rex_bin, server_actions, clients, sessions, client_actions, app_client_id)
     print(json.dumps({"actions": actions}))
