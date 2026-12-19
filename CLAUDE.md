@@ -1,5 +1,10 @@
 @AGENTS.md
 
+The shared `AGENTS.md` closeout loop is mandatory for Claude too: hand-check the real workflow,
+record exact evidence, review and merge through a PR, verify the merged integration SHA, clean only
+safe merged worktrees, and end with the next-task paste block. Never treat a direct push bypass as
+a normal merge.
+
 ## Claude-only notes
 
 `AGENTS.md` above is the shared instruction file; everything here applies to Claude Code only.

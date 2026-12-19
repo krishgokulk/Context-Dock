@@ -2,6 +2,11 @@
 
 Read [AGENTS.md](AGENTS.md) first — it is the shared source of truth for architecture, worktrees, build gates, and hand checks. Everything below maps [docs/master/00-MODEL-ROUTING.md](docs/master/00-MODEL-ROUTING.md) onto Antigravity (`agy`), Gemini CLI, and the `agx` (`gemini-web*`) quota-offload relay.
 
+The shared closeout loop is mandatory: verify the real workflow, record exact hand-check results,
+commit and merge through a PR with green checks, verify the merged integration SHA, remove only safe
+merged worktrees, and hand off the next task. Direct pushes that bypass the PR gate are exceptions,
+not successful merges.
+
 ## Task-to-Subagent & Quota-Pool Routing
 
 Antigravity has access to **three separate model pools** on this Mac: Antigravity's **Gemini Models** meter, Antigravity's **Claude & GPT Models** meter, and **Gemini Web (`agx` / `gemini-web`)** at ~0% Antigravity weekly cost. Route every sub-task by job:
