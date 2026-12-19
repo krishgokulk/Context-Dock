@@ -21,7 +21,9 @@ not observe private agent sessions. Owner approval remains required for external
 isolated branch `codex/issue-65`. The store fix distinguishes successful empty Rex catalogs from
 runner/parse failures: success replaces and persists the catalog, including empty; failure keeps
 the last known-good in-memory and disk catalog. Hidden dynamic actions no longer shadow native AX
-menu paths. Focused Rex tests pass 11/11 and `./scripts/check.sh` passes. The live Settings entry
+menu paths. A stale failed refresh now records an in-memory last-attempt time so repeated menu or
+search lookups do not tight-loop while preserving the last-good persisted timestamp. Focused Rex
+tests pass 12/12 and `./scripts/check.sh` passes. The live Settings entry
 point was checked through Apps & Integrations → Rex → Live App Actions with a read-only filter for
 “Split Pane Right”; native Rex menu hide/unhide read-back remains blocked because Rex was not
 running and using the owner’s live catalog would violate the controlled-fixture hand-check scope.
