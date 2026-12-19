@@ -539,8 +539,12 @@ final class DoraxDynamicActionStore: ObservableObject {
                 // Re-fetch catalog once app starts so client ID is fresh when needed.
                 let fresh = await fetchCatalogs(for: pack)
                 if case .success(let actions) = fresh {
+                    let now = Date()
                     actionsByPack[pack.id] = actions
-                    fetchedAtByPack[pack.id] = Date()
+                    fetchedAtByPack[pack.id] = now
+                    if persistToDisk {
+                        savePersistedCatalog(packID: pack.id, actions: actions, fetchedAt: now)
+                    }
                     if let updated = actions.first(where: { $0.id == action.id }), !updated.runArgv.isEmpty {
                         return await runValidatedArgv(
                             updated.runArgv,
