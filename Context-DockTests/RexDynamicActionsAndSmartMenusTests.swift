@@ -30,6 +30,16 @@ struct RexDynamicActionsAndSmartMenusTests {
         #expect(store.actions(forPackID: packID) == expected)
     }
 
+    @MainActor
+    private func waitForFile(_ url: URL, timeout: Duration = .seconds(2)) async {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if FileManager.default.fileExists(atPath: url.path) { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
     private func writeCatalog(_ actionsJSON: String, to folderURL: URL) throws {
         let commands = folderURL.appendingPathComponent("commands", isDirectory: true)
         try FileManager.default.createDirectory(at: commands, withIntermediateDirectories: true)
@@ -504,9 +514,43 @@ struct RexDynamicActionsAndSmartMenusTests {
 
         try "#!/bin/sh\nexit 1\n"
             .write(to: root.appendingPathComponent("commands/catalog.sh"), atomically: true, encoding: .utf8)
-        store.setActions(expected, forPackID: pack.id)
-        store.refreshIfNeeded(pack: pack, force: true)
+        let failureStore = DoraxDynamicActionStore(persistToDisk: false)
+        failureStore.setActions(expected, forPackID: pack.id, fetchedAt: .distantPast)
+        failureStore.refreshIfNeeded(pack: pack)
         try? await Task.sleep(for: .milliseconds(100))
+        failureStore.refreshIfNeeded(pack: pack)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(failureStore.actions(forPackID: pack.id) == expected)
+    }
+
+    @Test("Failed stale refreshes are throttled without changing the last-good catalog")
+    @MainActor
+    func failedRefreshDoesNotTightLoop() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dorax-failed-refresh-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let attempts = root.appendingPathComponent("attempts")
+        try "#!/bin/sh\nprintf x >> \"$DORAX_PACK_DIR/attempts\"\nexit 1\n"
+            .write(to: root.appendingPathComponent("catalog.sh"), atomically: true, encoding: .utf8)
+        let metadata = DoraxPackMetadata(
+            formatVersion: 2, schemaVersion: 3, id: "rex-failure", name: "Rex", version: "3.0.0",
+            icon: "terminal.fill", description: "Rex", bundleId: "com.superlogical.rex",
+            scope: DoraxPackScope(surfaces: ["global", "appPet"], apps: ["com.superlogical.rex"], domains: []),
+            actionCatalogs: [DoraxPackActionCatalog(id: "test", script: "catalog.sh")])
+        let pack = DoraxPackV2(
+            metadata: metadata, agentInstructions: nil, modes: [], skills: [], scripts: [],
+            pageScripts: [], folderURL: root)
+        let expected = [DoraxDynamicAction(id: "last-good", title: "Last Good")]
+        let store = DoraxDynamicActionStore(persistToDisk: false)
+        store.setActions(expected, forPackID: pack.id, fetchedAt: .distantPast)
+
+        store.refreshIfNeeded(pack: pack)
+        await waitForFile(attempts)
+        store.refreshIfNeeded(pack: pack)
+        try? await Task.sleep(for: .milliseconds(100))
+
+        #expect(String(decoding: try Data(contentsOf: attempts), as: UTF8.self) == "x")
         #expect(store.actions(forPackID: pack.id) == expected)
     }
 

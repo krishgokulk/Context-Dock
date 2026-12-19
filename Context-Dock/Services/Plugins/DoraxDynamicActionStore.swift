@@ -77,6 +77,7 @@ final class DoraxDynamicActionStore: ObservableObject {
     @Published private(set) var hiddenActionKeys: Set<String> = []
 
     private var inFlightPackIDs: Set<String> = []
+    private var lastRefreshAttemptAtByPack: [String: Date] = [:]
     private let runner = PluginScriptRunner()
     private let cacheDirectory: URL
     private let persistToDisk: Bool
@@ -188,11 +189,16 @@ final class DoraxDynamicActionStore: ObservableObject {
         guard !inFlightPackIDs.contains(pack.id) else { return }
 
         let minTTL = TimeInterval(catalogs.map(\.refreshSeconds).min() ?? 30)
-        if !force, let last = fetchedAtByPack[pack.id], Date().timeIntervalSince(last) < max(5, minTTL) {
-            return
+        if !force {
+            let lastSuccess = fetchedAtByPack[pack.id] ?? .distantPast
+            let lastAttempt = lastRefreshAttemptAtByPack[pack.id] ?? .distantPast
+            if Date().timeIntervalSince(max(lastSuccess, lastAttempt)) < max(5, minTTL) {
+                return
+            }
         }
 
         inFlightPackIDs.insert(pack.id)
+        lastRefreshAttemptAtByPack[pack.id] = Date()
         Task { [weak self] in
             guard let self else { return }
             defer { self.inFlightPackIDs.remove(pack.id) }
