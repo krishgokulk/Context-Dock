@@ -60,6 +60,11 @@ private struct PersistedDynamicActionCatalog: Codable {
     let actions: [DoraxDynamicAction]
 }
 
+private enum DynamicActionCatalogFetchResult {
+    case success([DoraxDynamicAction])
+    case failure
+}
+
 @MainActor
 final class DoraxDynamicActionStore: ObservableObject {
     static let shared = DoraxDynamicActionStore()
@@ -192,28 +197,27 @@ final class DoraxDynamicActionStore: ObservableObject {
             guard let self else { return }
             defer { self.inFlightPackIDs.remove(pack.id) }
             let fetched = await self.fetchCatalogs(for: pack)
-            if !fetched.isEmpty {
+            if case .success(let actions) = fetched {
                 let now = Date()
-                self.actionsByPack[pack.id] = fetched
+                self.actionsByPack[pack.id] = actions
                 self.fetchedAtByPack[pack.id] = now
                 if self.persistToDisk {
-                    self.savePersistedCatalog(packID: pack.id, actions: fetched, fetchedAt: now)
+                    self.savePersistedCatalog(packID: pack.id, actions: actions, fetchedAt: now)
                 }
             } else {
-                // Record timestamp even on empty fetch so a closed/uninstalled tool doesn't tight-loop.
-                self.fetchedAtByPack[pack.id] = Date()
+                // Keep the last known good catalog and its timestamp on transient failures.
             }
         }
     }
 
-    private func fetchCatalogs(for pack: DoraxPackV2) async -> [DoraxDynamicAction] {
-        guard let catalogs = pack.metadata.actionCatalogs, !catalogs.isEmpty else { return [] }
+    private func fetchCatalogs(for pack: DoraxPackV2) async -> DynamicActionCatalogFetchResult {
+        guard let catalogs = pack.metadata.actionCatalogs, !catalogs.isEmpty else { return .success([]) }
         var combined: [DoraxDynamicAction] = []
         var seenIDs: Set<String> = []
         let env = Self.augmentedEnvironment(pack: pack)
 
         for catalog in catalogs {
-            guard let scriptPath = Self.resolveCatalogScript(catalog.script, in: pack) else { continue }
+            guard let scriptPath = Self.resolveCatalogScript(catalog.script, in: pack) else { return .failure }
             let ext = URL(fileURLWithPath: scriptPath).pathExtension.lowercased()
             let result: Result<PluginRunResult, PluginRunFailure>
             let timeout = TimeInterval(max(1, catalog.timeoutSeconds))
@@ -236,13 +240,13 @@ final class DoraxDynamicActionStore: ObservableObject {
 
             guard case .success(let output) = result,
                   let parsed = Self.parseCatalogJSON(output.stdout)
-            else { continue }
+            else { return .failure }
 
             for item in parsed where seenIDs.insert(item.id).inserted {
                 combined.append(item)
             }
         }
-        return combined
+        return .success(combined)
     }
 
     nonisolated static func parseCatalogJSON(_ stdout: String) -> [DoraxDynamicAction]? {
@@ -272,6 +276,7 @@ final class DoraxDynamicActionStore: ObservableObject {
         var shadowed = Set<String>()
         for pack in sourcePacks where pack.metadata.effectiveScope.matchesBundleID(bundleID) {
             for action in actionsByPack[pack.id] ?? [] {
+                guard !isHidden(actionID: action.id, packID: pack.id) else { continue }
                 for rawPath in action.shadowsMenuPaths {
                     let norm = Self.normalizeMenuPath(rawPath)
                     if !norm.isEmpty { shadowed.insert(norm) }
@@ -527,10 +532,10 @@ final class DoraxDynamicActionStore: ObservableObject {
                 try? await Task.sleep(nanoseconds: 650_000_000)
                 // Re-fetch catalog once app starts so client ID is fresh when needed.
                 let fresh = await fetchCatalogs(for: pack)
-                if !fresh.isEmpty {
-                    actionsByPack[pack.id] = fresh
+                if case .success(let actions) = fresh {
+                    actionsByPack[pack.id] = actions
                     fetchedAtByPack[pack.id] = Date()
-                    if let updated = fresh.first(where: { $0.id == action.id }), !updated.runArgv.isEmpty {
+                    if let updated = actions.first(where: { $0.id == action.id }), !updated.runArgv.isEmpty {
                         return await runValidatedArgv(
                             updated.runArgv,
                             action: updated,
