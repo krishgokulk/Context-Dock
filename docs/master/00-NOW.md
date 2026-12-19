@@ -23,7 +23,10 @@ runner/parse failures: success replaces and persists the catalog, including empt
 the last known-good in-memory and disk catalog. Hidden dynamic actions no longer shadow native AX
 menu paths. A stale failed refresh now records an in-memory last-attempt time so repeated menu or
 search lookups do not tight-loop while preserving the last-good persisted timestamp. Focused Rex
-tests pass 12/12 and `./scripts/check.sh` passes. The live Settings entry
+tests pass 12/12 and `./scripts/check.sh` passes. The production `catalog.py` contract was also
+checked with inert mocked Rex subprocesses: valid empty/no-app succeeds; nonzero, malformed,
+timeout, app-client failure, and missing-binary cases fail without emitting an empty envelope. The
+live Settings entry
 point was checked through Apps & Integrations → Rex → Live App Actions with a read-only filter for
 “Split Pane Right”; native Rex menu hide/unhide read-back remains blocked because Rex was not
 running and using the owner’s live catalog would violate the controlled-fixture hand-check scope.
