@@ -17,6 +17,21 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
+**Task #65 is in progress** from tested baseline `98c098dff6ada3e57e9ca6dc0b0fd12dbd1d2d2f` on
+isolated branch `codex/issue-65`. The store fix distinguishes successful empty Rex catalogs from
+runner/parse failures: success replaces and persists the catalog, including empty; failure keeps
+the last known-good in-memory and disk catalog. Hidden dynamic actions no longer shadow native AX
+menu paths. A stale failed refresh now records an in-memory last-attempt time so repeated menu or
+search lookups do not tight-loop while preserving the last-good persisted timestamp. Focused Rex
+tests pass 12/12 and `./scripts/check.sh` passes. The production `catalog.py` contract was also
+checked with inert mocked Rex subprocesses: valid empty/no-app succeeds; nonzero, malformed,
+timeout, app-client failure, and missing-binary cases fail without emitting an empty envelope. The
+live Settings entry
+point was checked through Apps & Integrations → Rex → Live App Actions with a read-only filter for
+“Split Pane Right”; native Rex menu hide/unhide read-back remains blocked because Rex was not
+running and using the owner’s live catalog would violate the controlled-fixture hand-check scope.
+Leave this task unmerged until that native check is available.
+
 **Task #54 follow-up merged in PR #552** at `a6bf3f1b` (tested SHA `013a2411`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
 rows, and routes user-created Selection Scope extensions through their declared output mode with
 approval and failure handling. The focused Selection Scope suite passes 53/53. The merged #54
@@ -76,10 +91,9 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Finish #54 evidence reconciliation:** the local extraction and Selection chip paths are live
-  verified; remaining follow-ups are tracked separately in #554, #556, and #557. Then start **#65
-  Rex dynamic action refresh and hidden-menu edge cases** and reconcile its issue evidence before
-  editing.
+- **After #65 native hand-check:** finish #54 evidence reconciliation if still needed; the local
+  extraction and Selection chip paths are live verified, with remaining follow-ups tracked in
+  #554, #556, and #557. Do not start another task while #65 is blocked on the native Rex check.
 - **#554 Finder context-menu entry for DoraX Selection Scope:** add a supported macOS Finder
   Services/context-menu action that opens the existing Selection Scope for supported selections;
   preserve Control-S and current local/AI action behavior, and hand-check the native right-click

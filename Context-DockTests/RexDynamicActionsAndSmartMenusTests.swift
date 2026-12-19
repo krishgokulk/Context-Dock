@@ -15,6 +15,38 @@ import Testing
 @Suite("Dynamic Pack Actions & Smart Menus")
 struct RexDynamicActionsAndSmartMenusTests {
 
+    @MainActor
+    private func waitForCatalog(
+        _ store: DoraxDynamicActionStore,
+        packID: String,
+        expected: [DoraxDynamicAction],
+        timeout: Duration = .seconds(2)
+    ) async {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if store.actions(forPackID: packID) == expected { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.actions(forPackID: packID) == expected)
+    }
+
+    @MainActor
+    private func waitForFile(_ url: URL, timeout: Duration = .seconds(2)) async {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if FileManager.default.fileExists(atPath: url.path) { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    private func writeCatalog(_ actionsJSON: String, to folderURL: URL) throws {
+        let commands = folderURL.appendingPathComponent("commands", isDirectory: true)
+        try FileManager.default.createDirectory(at: commands, withIntermediateDirectories: true)
+        try "#!/bin/sh\nprintf '%s' '\(actionsJSON)'\n"
+            .write(to: commands.appendingPathComponent("catalog.sh"), atomically: true, encoding: .utf8)
+    }
+
     private func makeRexPack(folderURL: URL = URL(fileURLWithPath: "/tmp/rex.doraxpack")) -> DoraxPackV2 {
         let meta = DoraxPackMetadata(
             formatVersion: 2,
@@ -416,8 +448,10 @@ struct RexDynamicActionsAndSmartMenusTests {
             keywords: ["split", "right"],
             visibility: .contextual,
             enabled: true,
+            shadowsMenuPaths: ["Pane > Split Pane Right"],
             runArgv: ["rex", "do", "pane.split.right"])
         store.setActions([splitRight], forPackID: pack.id)
+        #expect(store.shadowedMenuPaths(for: pack.metadata.bundleId ?? "", packs: [pack]) == ["pane > split pane right"])
 
         // Initially contextual: does NOT match bare "split" when Safari is frontmost
         #expect(store.matchingActions(
@@ -437,11 +471,112 @@ struct RexDynamicActionsAndSmartMenusTests {
 
         // Hide action -> suppressed from both Global Context and App Scope
         store.setActionHidden(true, for: splitRight.id, packID: pack.id)
+        #expect(store.shadowedMenuPaths(for: pack.metadata.bundleId ?? "", packs: [pack]).isEmpty)
         #expect(store.matchingActions(
             query: "split", frontmostBundleID: "com.superlogical.rex",
             isGlobalContext: false, packs: [pack]).isEmpty)
         #expect(store.matchingActions(
             query: "split", frontmostBundleID: "com.apple.Safari",
             isGlobalContext: true, packs: [pack]).isEmpty)
+        store.setActionHidden(false, for: splitRight.id, packID: pack.id)
+        #expect(store.shadowedMenuPaths(for: pack.metadata.bundleId ?? "", packs: [pack]) == ["pane > split pane right"])
+    }
+
+    @Test("Catalog refresh replaces successful empty results and preserves the last good catalog on failure")
+    @MainActor
+    func catalogRefreshLifecycle() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dorax-catalog-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let actionJSON = "[{\"id\":\"rex.test\",\"title\":\"Test Action\",\"visibility\":\"global\",\"enabled\":true}]"
+        try writeCatalog(actionJSON, to: root)
+        let metadata = DoraxPackMetadata(
+            formatVersion: 2, schemaVersion: 3, id: "rex", name: "Rex", version: "3.0.0",
+            icon: "terminal.fill", description: "Rex", bundleId: "com.superlogical.rex",
+            scope: DoraxPackScope(surfaces: ["global", "appPet"], apps: ["com.superlogical.rex"], domains: []),
+            actionCatalogs: [DoraxPackActionCatalog(id: "test", script: "commands/catalog.sh")])
+        let pack = DoraxPackV2(
+            metadata: metadata, agentInstructions: nil, modes: [], skills: [], scripts: [],
+            pageScripts: [], folderURL: root)
+        let expected = [DoraxDynamicAction(
+            id: "rex.test", title: "Test Action", visibility: .global, enabled: true)]
+        let store = DoraxDynamicActionStore(persistToDisk: false)
+
+        store.refreshIfNeeded(pack: pack, force: true)
+        await waitForCatalog(store, packID: pack.id, expected: expected)
+
+        try "#!/bin/sh\nprintf '%s' '[]'\n"
+            .write(to: root.appendingPathComponent("commands/catalog.sh"), atomically: true, encoding: .utf8)
+        store.refreshIfNeeded(pack: pack, force: true)
+        await waitForCatalog(store, packID: pack.id, expected: [])
+
+        try "#!/bin/sh\nexit 1\n"
+            .write(to: root.appendingPathComponent("commands/catalog.sh"), atomically: true, encoding: .utf8)
+        let failureStore = DoraxDynamicActionStore(persistToDisk: false)
+        failureStore.setActions(expected, forPackID: pack.id, fetchedAt: .distantPast)
+        failureStore.refreshIfNeeded(pack: pack)
+        try? await Task.sleep(for: .milliseconds(100))
+        failureStore.refreshIfNeeded(pack: pack)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(failureStore.actions(forPackID: pack.id) == expected)
+    }
+
+    @Test("Failed stale refreshes are throttled without changing the last-good catalog")
+    @MainActor
+    func failedRefreshDoesNotTightLoop() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dorax-failed-refresh-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let attempts = root.appendingPathComponent("attempts")
+        try "#!/bin/sh\nprintf x >> \"$DORAX_PACK_DIR/attempts\"\nexit 1\n"
+            .write(to: root.appendingPathComponent("catalog.sh"), atomically: true, encoding: .utf8)
+        let metadata = DoraxPackMetadata(
+            formatVersion: 2, schemaVersion: 3, id: "rex-failure", name: "Rex", version: "3.0.0",
+            icon: "terminal.fill", description: "Rex", bundleId: "com.superlogical.rex",
+            scope: DoraxPackScope(surfaces: ["global", "appPet"], apps: ["com.superlogical.rex"], domains: []),
+            actionCatalogs: [DoraxPackActionCatalog(id: "test", script: "catalog.sh")])
+        let pack = DoraxPackV2(
+            metadata: metadata, agentInstructions: nil, modes: [], skills: [], scripts: [],
+            pageScripts: [], folderURL: root)
+        let expected = [DoraxDynamicAction(id: "last-good", title: "Last Good")]
+        let store = DoraxDynamicActionStore(persistToDisk: false)
+        store.setActions(expected, forPackID: pack.id, fetchedAt: .distantPast)
+
+        store.refreshIfNeeded(pack: pack)
+        await waitForFile(attempts)
+        store.refreshIfNeeded(pack: pack)
+        try? await Task.sleep(for: .milliseconds(100))
+
+        #expect(String(decoding: try Data(contentsOf: attempts), as: UTF8.self) == "x")
+        #expect(store.actions(forPackID: pack.id) == expected)
+    }
+
+    @Test("Successful empty catalog is persisted and remains empty after reload")
+    @MainActor
+    func emptyCatalogPersistsAcrossReload() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dorax-empty-catalog-\(UUID().uuidString)", isDirectory: true)
+        let cache = root.appendingPathComponent("cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writeCatalog("[]", to: root)
+        let metadata = DoraxPackMetadata(
+            formatVersion: 2, schemaVersion: 3, id: "rex-empty", name: "Rex", version: "3.0.0",
+            icon: "terminal.fill", description: "Rex", bundleId: "com.superlogical.rex",
+            scope: DoraxPackScope(surfaces: ["global", "appPet"], apps: ["com.superlogical.rex"], domains: []),
+            actionCatalogs: [DoraxPackActionCatalog(id: "test", script: "commands/catalog.sh")])
+        let pack = DoraxPackV2(
+            metadata: metadata, agentInstructions: nil, modes: [], skills: [], scripts: [],
+            pageScripts: [], folderURL: root)
+        let store = DoraxDynamicActionStore(cacheDirectory: cache, persistToDisk: true)
+        store.setActions([DoraxDynamicAction(id: "stale", title: "Stale")], forPackID: pack.id)
+        store.refreshIfNeeded(pack: pack, force: true)
+        await waitForCatalog(store, packID: pack.id, expected: [])
+        #expect(FileManager.default.fileExists(atPath: cache.appendingPathComponent("\(pack.id).json").path))
+        let reloaded = DoraxDynamicActionStore(cacheDirectory: cache, persistToDisk: true)
+        #expect(reloaded.actions(forPackID: pack.id).isEmpty)
     }
 }
