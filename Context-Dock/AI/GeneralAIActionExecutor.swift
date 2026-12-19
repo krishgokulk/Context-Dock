@@ -184,6 +184,16 @@ final class GeneralAIActionExecutor {
 
     private init() {}
 
+    /// Menu control already authorises a reversible click. Keep the approval card for
+    /// destructive/outbound paths and every other route.
+    static func approval(for candidate: DoraXActionCandidate) -> ExecutionApproval {
+        guard candidate.route == .verifiedMenu,
+            let path = candidate.menuPath,
+            !AppMenuConsentStore.shared.isDestructive(path: path)
+        else { return .ask }
+        return .granted(.accessPolicy)
+    }
+
     /// Whether `approval` still owes the user a card before anything runs.
     ///
     /// Pure and static so the gate can be tested without a window: it is the only thing

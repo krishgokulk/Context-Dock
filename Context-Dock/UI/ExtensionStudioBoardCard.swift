@@ -51,6 +51,11 @@ struct UserSelectionExtensionItem: Codable, Identifiable, Equatable {
         }
     }
 
+    struct ExecutionResult: Sendable {
+        let output: String
+        let succeeded: Bool
+    }
+
     var id: UUID = UUID()
     var name: String
     var icon: String
@@ -63,6 +68,26 @@ struct UserSelectionExtensionItem: Codable, Identifiable, Equatable {
 
     static let rowIDPrefix = "user-sel-ext:"
     var actionRowID: String { Self.rowIDPrefix + id.uuidString }
+}
+
+private final class UserSelectionProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+
+    func set(_ process: Process) {
+        lock.lock(); defer { lock.unlock() }
+        self.process = process
+    }
+
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        process = nil
+    }
+
+    func terminate() {
+        lock.lock(); defer { lock.unlock() }
+        if process?.isRunning == true { process?.terminate() }
+    }
 }
 
 @MainActor
@@ -140,7 +165,9 @@ final class UserSelectionExtensionStore: ObservableObject {
                 icon: item.icon.isEmpty ? "bolt.horizontal.circle" : item.icon,
                 badge: "User Extension",
                 accentColorName: "purple",
-                kind: .perform
+                kind: .perform,
+                approval: item.executionKind == .aiPrompt
+                    ? nil : "run \(item.executionKind.label.lowercased())"
             )
         }
     }
@@ -151,6 +178,15 @@ final class UserSelectionExtensionStore: ObservableObject {
         selectedText: String,
         query: String
     ) async -> String {
+        (await executeResult(item, fileURL: fileURL, selectedText: selectedText, query: query)).output
+    }
+
+    func executeResult(
+        _ item: UserSelectionExtensionItem,
+        fileURL: URL?,
+        selectedText: String,
+        query: String
+    ) async -> UserSelectionExtensionItem.ExecutionResult {
         let fileText = fileURL.map { LocalFileTextExtractor.extractText(from: $0) } ?? selectedText
         switch item.executionKind {
         case .aiPrompt:
@@ -163,7 +199,7 @@ final class UserSelectionExtensionStore: ObservableObject {
                 ? expanded
                 : "\(expanded)\n\n---\nContent:\n\(String(fileText.prefix(12_000)))"
             do {
-                return try await PanelAssistant.ask(
+                let output = try await PanelAssistant.ask(
                     promptText,
                     title: item.name,
                     subtitle: item.description,
@@ -171,12 +207,15 @@ final class UserSelectionExtensionStore: ObservableObject {
                     history: [],
                     provider: AppSettings.shared.selectedAIProvider
                 )
+                return UserSelectionExtensionItem.ExecutionResult(output: output, succeeded: !output.isEmpty)
             } catch {
-                return "AI error: \(error.localizedDescription)"
+                return UserSelectionExtensionItem.ExecutionResult(output: "AI error: \(error.localizedDescription)", succeeded: false)
             }
 
         case .bash, .python, .applescript:
-            return await Task.detached(priority: .userInitiated) {
+            let processBox = UserSelectionProcessBox()
+            return await withTaskCancellationHandler(operation: {
+                await Task.detached(priority: .userInitiated) {
                 let process = Process()
                 var env = ProcessInfo.processInfo.environment
                 env["CD_FILE"] = fileURL?.path ?? ""
@@ -205,18 +244,28 @@ final class UserSelectionExtensionStore: ObservableObject {
                 process.standardError = err
                 process.standardInput = FileHandle.nullDevice
                 do {
+                    processBox.set(process)
                     try process.run()
                     process.waitUntilExit()
+                    processBox.clear()
                     let outStr = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                     let errStr = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                     let combined = outStr.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !combined.isEmpty { return combined }
+                    if !combined.isEmpty {
+                        return UserSelectionExtensionItem.ExecutionResult(output: combined, succeeded: process.terminationStatus == 0)
+                    }
                     let errTrimmed = errStr.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return errTrimmed.isEmpty ? "(Completed with no output)" : errTrimmed
+                    return UserSelectionExtensionItem.ExecutionResult(
+                        output: errTrimmed.isEmpty ? "(Completed with no output)" : errTrimmed,
+                        succeeded: process.terminationStatus == 0)
                 } catch {
-                    return "Execution error: \(error.localizedDescription)"
+                    processBox.clear()
+                    return UserSelectionExtensionItem.ExecutionResult(output: "Execution error: \(error.localizedDescription)", succeeded: false)
                 }
-            }.value
+                }.value
+            }, onCancel: {
+                processBox.terminate()
+            })
         }
     }
 }

@@ -341,7 +341,7 @@ extension DockCore {
             return Snap(
                 query: q,
                 isNewQuery: isNew,
-                hasItems: !allApplications.isEmpty || !allShortcuts.isEmpty
+                hasItems: !allItems.isEmpty || !allShortcuts.isEmpty
                     || !indexedFileResults.isEmpty || !searchState.pinnedResults.isEmpty,
                 showContextInDock: showContextInDock,
                 showMediaLayer: showMediaLayer,

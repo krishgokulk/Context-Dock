@@ -673,9 +673,9 @@ extension DockCore {
         }
         guard let candidate else { return false }
 
-        // No card of its own: a compound step has no progress strip to sequence around
-        // the prompt, so it hands approval to the executor and lets the shared gate ask.
-        let result = await GeneralAIActionExecutor.shared.execute(candidate, approval: .ask)
+        // No card of its own: use the same menu-risk gate as a direct action.
+        let result = await GeneralAIActionExecutor.shared.execute(
+            candidate, approval: GeneralAIActionExecutor.approval(for: candidate))
         return result.success
     }
 
@@ -771,8 +771,11 @@ extension DockCore {
             aiMode.loadingStatus = "Selected best route: \(candidate.routeLabel)"
         }
         // Route-specific first-run approval. "Always Allow" is scoped to this exact
-        // permission key, never to the whole app.
-        if !GeneralAIActionApprovalStore.isAlwaysAllowed(candidate.permissionKey) {
+        // permission key, never to the whole app. Benign menu clicks are already covered
+        // by the app's menu-control grant, so they must not time out as cancelled (#43).
+        let approval = GeneralAIActionExecutor.approval(for: candidate)
+        if case .ask = approval,
+            !GeneralAIActionApprovalStore.isAlwaysAllowed(candidate.permissionKey) {
             await MainActor.run { aiMode.loadingStatus = "Approval required…" }
             let decision = await GeneralAIActionApprovalCenter.shared.request(candidate: candidate)
             if decision == .cancel {
@@ -789,7 +792,11 @@ extension DockCore {
             aiMode.actionProgress?.advance(to: "Executing")
             aiMode.loadingStatus = generalAIExecutionStatus(for: candidate)
         }
-        let result = await GeneralAIActionExecutor.shared.execute(candidate, approval: .granted(.approvalCard))
+        let result = await GeneralAIActionExecutor.shared.execute(
+            candidate,
+            approval: approval.grantSource == .accessPolicy
+                ? approval
+                : .granted(.approvalCard))
 
         if result.success {
             // Stage 7 — verify the write actually landed before claiming success.

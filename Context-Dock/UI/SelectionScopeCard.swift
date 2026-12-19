@@ -74,14 +74,17 @@ struct SelectionScopeCard: View {
     @State private var mouseGate = MouseGate()
     @Namespace private var selectionSpace
 
-    var body: some View {
-        Group {
-            if embeddedInPanel {
-                embeddedBody
-            } else {
-                standaloneBody
-            }
+    @ViewBuilder
+    private var surfaceBody: some View {
+        if embeddedInPanel {
+            embeddedBody
+        } else {
+            standaloneBody
         }
+    }
+
+    var body: some View {
+        surfaceBody
         .onHover { inside in model.pointerChanged(inside: inside) }
         .onAppear { fieldFocused = keyboardState.owner == .selection }
         .onChange(of: keyboardState.owner) { _, owner in fieldFocused = owner == .selection }
@@ -94,12 +97,17 @@ struct SelectionScopeCard: View {
         .onChange(of: model.isShowingAnswer) { _, _ in refocusField() }
         .onChange(of: model.isAnswering) { _, _ in refocusField() }
         .onChange(of: model.isSharing) { _, _ in refocusField() }
+        .onChange(of: model.isShowingLocalOutput) { _, _ in refocusField() }
     }
 
     private var standaloneBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if model.isShowingAnswer {
+            if model.isShowingLocalOutput {
+                compactPreview
+                localOutput
+                localOutputActions
+            } else if model.isShowingAnswer {
                 compactPreview
                 answer
                 resultActions
@@ -125,7 +133,11 @@ struct SelectionScopeCard: View {
     private var embeddedBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if model.isShowingAnswer {
+            if model.isShowingLocalOutput {
+                compactPreview
+                localOutput
+                localOutputActions
+            } else if model.isShowingAnswer {
                 compactPreview
                 CornerTranscript(
                     messages: model.answerMessages,
@@ -158,7 +170,7 @@ struct SelectionScopeCard: View {
 
     private var cardSize: CGSize {
         SelectionScopeMetrics.size(
-            rows: model.rows.count, answering: model.isShowingAnswer,
+            rows: model.rows.count, answering: model.isShowingAnswer || model.isShowingLocalOutput,
             consent: model.isAsking, outcome: model.showsOutcome,
             folderPreview: model.showsFolderPreview, sendConfirm: model.pendingSend != nil)
     }
@@ -281,6 +293,57 @@ struct SelectionScopeCard: View {
             appBundleID: model.appBundleID,
             appIcon: appIcon)
             .frame(height: SelectionScopeMetrics.answerHeight)
+    }
+
+    private var localOutput: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "doc.text.viewfinder")
+                    .foregroundStyle(Color.accentColor)
+                Text(model.isExtractingLocalOutput ? "Extracting locally…" : model.localOutputTitle)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            if model.isExtractingLocalOutput {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let text = model.localOutputText, !text.isEmpty {
+                ScrollView {
+                    Text(text)
+                        .font(.system(size: 12))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text("No readable text found")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: SelectionScopeMetrics.answerHeight)
+    }
+
+    private var localOutputActions: some View {
+        HStack(spacing: 6) {
+            Button {
+                if let text = model.localOutputText, !text.isEmpty { model.copyText(text); model.reportResult("Copied extracted text", true) }
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.localOutputText?.isEmpty != false)
+            Button {
+                model.clearLocalOutput()
+            } label: {
+                Label("Back", systemImage: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 16)
+        .frame(height: SelectionScopeMetrics.resultActionsHeight, alignment: .leading)
     }
 
     /// What can be done with the answer, at its end. Labelled when the row fits the card,

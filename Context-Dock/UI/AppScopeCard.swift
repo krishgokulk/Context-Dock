@@ -188,7 +188,11 @@ struct AppScopeCard: View {
     }
 
     private var appPack: DoraxPackV2? {
-        packRegistry.packs.first { pack in
+        let registered = packRegistry.packs.first { pack in
+            pack.metadata.effectiveScope.matchesBundleID(bundleID)
+        }
+        if let registered { return registered }
+        return FirstPartyPacks.allPacks().first { pack in
             pack.metadata.effectiveScope.matchesBundleID(bundleID)
         }
     }
@@ -201,7 +205,7 @@ struct AppScopeCard: View {
                 Image(systemName: pack.metadata.icon).frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pack.name).fontWeight(.medium)
-                    Text("MCP stdio · CLI fallback · Attention (snapshot.status.rawValue)")
+                    Text("MCP stdio · CLI fallback · Attention (\(snapshot.status.rawValue))")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -214,10 +218,10 @@ struct AppScopeCard: View {
                         attention.setEnabled(enabled, packID: pack.id)
                     }))
                 .labelsHidden()
-                .accessibilityLabel("Enable (pack.name)")
+                .accessibilityLabel("Enable \(pack.name)")
             }
             if let observedAt = snapshot.observedAt {
-                Text("Updated (observedAt.formatted(date: .omitted, time: .shortened))")
+                Text("Updated \(observedAt.formatted(date: .omitted, time: .shortened))")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }

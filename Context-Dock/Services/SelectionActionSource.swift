@@ -45,6 +45,10 @@ final class SelectionActionSource: SelectionActionProviding {
             ?? buildPills(for: snapshot, query: "", includeShare: false).first(where: { $0.id == id }),
             pill.isEnabled
         else { return false }
+        if let localAction = Self.selectionRow(from: pill).localAction {
+            effectiveHost.runLocalSelectionAction(localAction, snapshot: snapshot)
+            return true
+        }
         pill.execute()
         return true
     }
@@ -70,6 +74,12 @@ final class SelectionActionSource: SelectionActionProviding {
         } else {
             kind = .perform
         }
+        let localAction: SelectionActionRow.LocalAction?
+        switch pill.trackingIdentifier {
+        case "selection-file:extract-text": localAction = .extractText
+        case "selection-file:ocr-image": localAction = .ocrImage
+        default: localAction = nil
+        }
         return SelectionActionRow(
             id: pill.id,
             title: pill.name,
@@ -77,7 +87,8 @@ final class SelectionActionSource: SelectionActionProviding {
             badge: pill.badge,
             accentColorName: pill.accentColorName,
             kind: kind,
-            approval: pill.runApproval
+            approval: pill.runApproval,
+            localAction: localAction
         )
     }
 
@@ -345,11 +356,15 @@ final class SelectionActionSource: SelectionActionProviding {
         let documentExts: Set<String> = ["pdf", "txt", "md", "rtf", "doc", "docx", "pages", "csv", "json", "xml", "html"]
         guard urls.contains(where: { documentExts.contains($0.pathExtension.lowercased()) }) else { return [] }
         let actions: [(id: String, name: String, icon: String, prompt: String, terms: String)] = [
-            ("extract-text", "Extract Text", "doc.text.viewfinder", "Extract all readable text from this document. Preserve headings and important structure.", "ocr extract text document pdf"),
             ("make-summary", "Document Brief", "doc.richtext", "Create a concise document brief with summary, key points, and action items.", "brief summarize document"),
             ("find-actions", "Find Action Items", "checklist", "Extract action items, owners, dates, and follow-ups from this document.", "tasks action items todo"),
         ]
-        return actions.compactMap { selectionScopeAIPill($0, for: snapshot, query: q, badge: "Document") }
+        let local = selectionScopeLocalPill(
+            id: "extract-text", name: "Extract Text", icon: "doc.text.viewfinder",
+            terms: "ocr extract text document pdf", snapshot: snapshot, query: q)
+        return [local].compactMap { $0 } + actions.compactMap {
+            selectionScopeAIPill($0, for: snapshot, query: q, badge: "Document")
+        }
     }
 
     func selectionScopeMediaAIPills(for snapshot: SelectionSnapshot, urls: [URL], query q: String) -> [DockPill] {
@@ -363,7 +378,6 @@ final class SelectionActionSource: SelectionActionProviding {
         if hasImage {
             actions += [
                 ("describe-image", "Describe Image", "photo", "Describe this image precisely. Include visible text, objects, layout, and likely purpose.", "image photo describe"),
-                ("ocr-image", "OCR Image", "text.viewfinder", "Extract all readable text from this image. Return only the extracted text.", "ocr image text extract"),
                 ("alt-text", "Write Alt Text", "accessibility", "Write concise accessibility alt text for this image.", "alt accessibility image"),
             ]
         }
@@ -382,7 +396,33 @@ final class SelectionActionSource: SelectionActionProviding {
                 ("audio-brief", "Audio Brief", "waveform", "Analyze this selected audio file context and create a short brief with metadata and likely next actions.", "audio summarize media"),
             ]
         }
-        return actions.compactMap { selectionScopeAIPill($0, for: snapshot, query: q, badge: "Media") }
+        let localOCR = hasImage ? selectionScopeLocalPill(
+            id: "ocr-image", name: "OCR Image", icon: "text.viewfinder",
+            terms: "ocr image text extract", snapshot: snapshot, query: q) : nil
+        return [localOCR].compactMap { $0 } + actions.compactMap {
+            selectionScopeAIPill($0, for: snapshot, query: q, badge: "Media")
+        }
+    }
+
+    private func selectionScopeLocalPill(
+        id: String, name: String, icon: String, terms: String,
+        snapshot: SelectionSnapshot, query q: String
+    ) -> DockPill? {
+        let normalizedQuery = DockTextMatch.normalized(q)
+        let searchable = DockTextMatch.normalized("\(name) \(terms)")
+        guard normalizedQuery.isEmpty || searchable.contains(normalizedQuery) else { return nil }
+        var pill = DockPill(
+            id: "selection-file-\(id)", name: name, icon: icon,
+            accentColorName: "indigo", badge: id == "ocr-image" ? "Media" : "Document",
+            execute: { [weak self] in
+                let action: SelectionActionRow.LocalAction = id == "ocr-image" ? .ocrImage : .extractText
+                self?.effectiveHost.runLocalSelectionAction(action, snapshot: snapshot)
+            })
+        pill.rankingKind = "selectionWorkflow"
+        pill.rankingScore = 94_000
+        pill.trackingIdentifier = "selection-file:\(id)"
+        pill.searchTerms = [name, terms, "selection", "local"]
+        return pill
     }
 
     func selectionScopeImageTransformPills(for snapshot: SelectionSnapshot, urls: [URL], query q: String) -> [DockPill] {

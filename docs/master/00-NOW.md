@@ -17,19 +17,43 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Current: #72 Skydive P5 learned skills and acceptance matrix.** #70, #69, #71, #73 and #74 are
-implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only disposable local
-fixture to exercise the real ScreenCaptureKit/Vision path without owner data or network access;
-#74's shared Corner operating overlay, target pin, verification, takeover and Stop/Escape paths
-were checked against that fixture. The next task is the learned-skills/acceptance-matrix slice;
+**Task #54 follow-up merged in PR #552** at `a6bf3f1b` (tested SHA `013a2411`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
+rows, and routes user-created Selection Scope extensions through their declared output mode with
+approval and failure handling. The focused Selection Scope suite passes 53/53. The merged #54
+code remains complete at `35f9a2bb`; this follow-up closes the newly observed extraction UX defect.
+The existing connected App Pet chat state prevents
+the pre-model saved-trigger matcher from claiming chat text, without changing explicit Selection
+Scope entry points. The reported Finder request and paraphrases are covered by focused regression
+cases. `CornerSelectionActionsTests` passed 52/52, the Debug build/check gate passed, CI run
+`50131927491` passed, and the merged canonical app reached Finder App Pet chat for the reported
+request with no `Shortcut: Trigger Rule` trace and no conversion. The owner-provided live screenshots
+verify the real global Control-S event opens DoraX Selection Scope and displays the one-file Finder
+card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The CUA synthetic-key
+retry cannot reach the app's global event monitor and is not evidence against the product; the
+hotkey/card path is not skipped.
+
+The post-merge live check is recorded: physical Control-S opened Selection Scope for the disposable
+Finder fixture; Extract Text showed selectable local output with Copy/Back; Back restored the action
+list; and the Selection chip collapsed to DoraX Dock and reopened the same file-bound scope. No
+user-created extension was present in the live action list, so extension execution remains a
+tracked verification gap in #556. The native Finder context-menu entry is not claimed: the menu
+was inspected and contains no DoraX entry; Selection Scope's own card is the supported surface.
+
+#70, #69, #71, #73,
+#74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
+disposable local fixture to exercise the real ScreenCaptureKit/Vision path without owner data or
+network access; #74's shared Corner operating overlay, target pin, verification, takeover and
+Stop/Escape paths were checked against that fixture. #72's learned-skill capture is gated on
+verified completion, strips private/transient data, and has the P5 acceptance matrix coverage;
 do not reopen the completed P3/P4 work unless a new regression is found.
 
 **Other release verification:** B8 (#41) is implemented in the integration checkout at
 `55362bf6`, not an unstarted task. Confirm the live Settings flow is off by default, that the
 report preview excludes synthetic private data, and that nothing is sent without the user
-choosing to submit. Privacy hand-check and current PR status are unverified. #51 Global
-Extensions and Global Command verification completed 2026-12-17; no code change was needed.
-App Packs Stage 1 is now the next planned implementation lane.
+choosing to submit. Privacy hand-check completed 2026-12-17; no known B8 privacy blocker remains. #51 Global
+Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
+guard now keeps command/extension-only pools eligible for scoring.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43 is closed below; the next open high-priority task is #54.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -46,16 +70,32 @@ after intent is already known; they must not decide intent or authorize a write.
 See [Freeform App Pet: semantic intent and verified drawing](FREEFORM-SEMANTIC-APP-PET.md).
 
 **Release checkout correction:** #41 B8 crash reporting code is present at `55362bf6`;
-its privacy hand-check is still unverified. #51 Global Extensions search and App Packs
-Stage 1 remain queued. The previous #539 fix-lane note is historical; this update does
+its privacy hand-check is complete. #51 Global Extensions verification is complete; do not queue it
+again. The previous #539 fix-lane note is historical; this update does
 not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): execute in this order **#70 P0 route/verification audit** → **#69 P1 canonical bounded session** → **#71 P2 observe–act–verify** → **#73 P3 targeted live visual collaboration** → **#74 P4 operating overlay/takeover** → **#72 P5 learned skills and acceptance matrix**. Do not start live visual streaming before #70–#71 establish the canonical execution and verification contracts; keep the existing one-task-at-a-time rule and begin only after the current in-progress issue is finished or the owner explicitly switches.
+- **Finish #54 evidence reconciliation:** the local extraction and Selection chip paths are live
+  verified; remaining follow-ups are tracked separately in #554, #556, and #557. Then start **#65
+  Rex dynamic action refresh and hidden-menu edge cases** and reconcile its issue evidence before
+  editing.
+- **#554 Finder context-menu entry for DoraX Selection Scope:** add a supported macOS Finder
+  Services/context-menu action that opens the existing Selection Scope for supported selections;
+  preserve Control-S and current local/AI action behavior, and hand-check the native right-click
+  path before marking complete. [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
+- **#556 Verify user-created Selection Scope extensions end-to-end:** use the supported Create
+  Extension entry points to verify inert Show Output and Copy Result fixtures, receipts, failures,
+  and cleanup. This is a missing live-verification gate, not a confirmed editor defect.
+  [Issue #556](https://github.com/krishgokulk/Context-Dock/issues/556)
+- **#557 Prevent duplicate floating launcher under standalone Selection Scope:** reproduce the
+  reported launcher/pill beneath the standalone card across documented dock states, then fix only
+  if confirmed while preserving intentional embedded layouts.
+  [Issue #557](https://github.com/krishgokulk/Context-Dock/issues/557)
+- **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
 - **Agent harness hardening** (spec `docs/superpowers/specs/2026-12-01-agent-harness-hardening.md`, PR #511 merged 2026-12-02): ~~#508~~ (PR #512) → ~~#505~~ (PR #514) → ~~#504~~ (PR #523) → ~~#506~~ (PR #525) → ~~#507~~ (PR #526) → ~~#509~~ (PRs #527, #529). All 6 hardening items complete. Runs before the remaining 1.0 B-items (owner-delegated 2026-12-01).
-- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541) done; #36 B3 Developer ID deferred to next month; remaining B-item to verify: **#41 B8 Crash reporting** (code present; privacy hand-check pending).
+- **Next for 1.0 (after harness hardening):** see *Next, in order* below — ~~#34 B1~~ (PR #502), ~~#35 B2~~ (PRs #503/#510), ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517), ~~#40 B7 Accessibility~~ (PRs #537/#538), ~~#38 B5 Receipts & history~~ (PR #540), ~~#39 B6 Feedback~~ (PR #541), and ~~#41 B8 Crash reporting~~ (privacy verification complete); #36 B3 Developer ID is deferred to next month.
 - **App Packs extension plan (post-#40 B7 & #38 B5, spec `docs/superpowers/specs/2026-12-07-app-packs-extension-plan.md`):** Stage 1 Rex delta & core safeguards (`rex-mcp.py` typed `send_to_rex_pane`/`run_in_rex_pane` + argv-safe fallback + Swift `rex events` `OSC 7501` stream, pre-read gates, `OutboundGate.TurnTaint` barrier, `ApprovalBinding` 60s expiry + tightened `.restored` + non-idempotent reconciliation, optional `DoraXActionReceipt` evidence fields, `"No independent read-back"` chip copy, calm `App Pet` activation row + `AppScopeCard` Pack/`SolvedSkill` sections) → Stage 2 headless `GitHub.doraxpack` via `AppPetID.cli(command: "gh")` + `@App` Combined Chat promotion → Stage 3 `AgenticAIPackBuilder` v2→v3 + MCP/OAuth introspection.
 - Labs (E10–E16 model policy, parallel reads, hybrid retrieval, knowledge graph; **#398** App Intents / Siri AI: expose Dock actions `OpenAppPet`, `SwitchScope`, `SummariseContext` — post-1.0, macOS 27.3+)
 
@@ -70,10 +110,48 @@ not assert its current CI or PR status.
 - **PRs #537 & #538 (`#40 B7 · Accessibility`):** Turn on VoiceOver (`⌘F5`), run `./scripts/corner.sh general`, and Tab through the General Chat header icon buttons (panel, expand, clear, minimize, pin) so each announces its label; verify Dynamic Type / larger text across Corner, Global Context, and Settings without clipping. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
 - **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
+- **App Packs Stage 1 (#76, `a75a8507`):** Rex App Pet card, real JSON event stream (`stale` → `live`), pack disable (`disabled`), argv-safe fallback, approval expiry, and changed-target reconciliation were verified. No follow-up is waiting for this task; #65 remains the separate dynamic-action edge-case issue.
 
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Task #54 (2026-12-18 verification closeout, merged PRs #551 and #552):**
+- Confirmed the merged ordinary Finder App Pet path remains model-routed for `convert this to text
+  file`, with no `Shortcut: Trigger Rule`, conversion, or external provider action.
+- Owner-provided live evidence confirmed Control-S opens DoraX Selection Scope for the selected
+  Finder file and shows the expected one-file action card. The synthetic CUA key retry was excluded
+  because it cannot reach the global event monitor; this is a test-driver limitation, not a product
+  failure.
+- The native Finder context-menu entry remains unclaimed and is tracked in #554. The live Selection
+  chip and local Extract Text paths were verified post-merge against the disposable fixture.
+- Disposable fixtures were removed after attempts. No source changes were required; finish this
+  gate before starting #65.
+- PR #552 then fixed the reported Extract Text routing defect: deterministic extraction stays local
+  and selectable with Copy/Back, explicit AI rows remain chat actions, and user extensions honor
+  their declared output mode. CI run `50204754508` passed. Extension live verification remains
+  unclaimed because no user-created extension was available and the supported editor route was not
+  opened during the hand-check; see #556.
+
+**Task #43 (2026-12-17, integrated on `general-chat-agent`):**
+- Traced the user-visible cancellation to General Chat's unconditional approval card for cached
+  menu candidates; the existing turn log showed no menu execution record for the old reproduction,
+  while the issue's live evidence and executor path identified the `.ask` → cancel branch.
+- Reused `AppMenuConsentStore`'s destructive/outbound menu classifier for General Chat and compound
+  actions: benign verified-menu clicks use the existing app menu-control grant; destructive,
+  outbound, and non-menu routes still ask.
+- Focused #43 tests passed 12/12; `./scripts/check.sh` passed. The already-running Safari workflow
+  surfaced `New Tab`, executed it, returned to the Safari prompt with no cancellation, and Safari
+  read-back showed 6 open tabs. No neutral app was launched.
+
+**Task #72 (2026-12-17, integrated at `4b9cebde`):**
+- Learned-skill capture requires `VerificationStatus.verified`, redacts typed values and secure
+  fields, and excludes OCR/pixel targets, rows/cells and transient ids from reusable instructions.
+- P5 acceptance coverage passes approval/read-back, denied approval, takeover/target invalidation,
+  live-vision/snapshot fallback, and the multi-step safe fixture capture path.
+- Focused P5 coverage passed 26/26 on the current checkout; `./scripts/check.sh` passed; the
+  canonical DEBUG app was rebuilt and the disposable safe canvas fixture reached “live frame
+  verified”. No owner data or network access was used.
 
 **Task #71 post-merge hand-check (2026-12-16, PR #547):**
 - Launch-only verification was corrected with functional checks. The menu action and harmless
@@ -995,8 +1073,8 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 
 1. ~~**#160 E8c**~~ Replay judge: heuristic judge (#394) is enough for 1.0 (2026-11-29); model judge after 1.0.
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
-3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · #41 B8 Crash reporting + usage counts (opt-in) (`ready`).
-4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8 and #51 Global Extensions verification are complete; App Packs Stage 1 is next.
+3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · ~~#41 B8 Crash reporting + usage counts~~ (privacy verification complete).
+4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8, #51 Global Extensions verification, and #76 App Packs Stage 1 are complete.
 5. **Bugs and loose wiring:** #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).

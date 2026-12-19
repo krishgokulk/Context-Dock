@@ -162,6 +162,33 @@ struct CornerSelectionActionsTests {
         #expect(dock.ran.first?.snapshot == text)
     }
 
+    @Test("Extract Text stays local and never enters selection chat")
+    func extractTextIsLocal() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("selection-extract-\(UUID().uuidString).txt")
+        try "Local extraction fixture".write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let dock = FakeDock()
+        let model = SelectionScopeModel()
+        model.providerOverride = dock
+        model.reportResult = { _, _ in }
+        model.summon(from: AXContext(
+            appName: "Finder", bundleId: "com.apple.finder", pid: 1,
+            selectedFilePaths: [url.path]))
+        model.run(SelectionActionRow(
+            id: "selection-file-extract-text", title: "Extract Text", icon: "",
+            badge: "Document", accentColorName: nil, kind: .perform,
+            localAction: .extractText))
+
+        for _ in 0..<20 where model.localOutputText == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.localOutputText == "Local extraction fixture")
+        #expect(dock.ran.isEmpty)
+        #expect(!model.isShowingAnswer)
+    }
+
     @Test("A row runs on the selection the card captured, not the Dock's current one")
     func aRowRunsOnTheCapturedSelection() {
         let dock = FakeDock()
@@ -259,6 +286,12 @@ struct CornerSelectionActionsTests {
         #expect(DockCore.selectionRow(from: shared).kind == .share)
         #expect(DockCore.selectionRow(from: dest).kind == .share)
         #expect(DockCore.selectionRow(from: copy).kind == .perform)
+        var extract = DockPill(
+            id: "selection-file-extract-text", name: "Extract Text", icon: "",
+            accentColorName: nil, badge: "Document", execute: {})
+        extract.trackingIdentifier = "selection-file:extract-text"
+        #expect(SelectionActionSource.selectionRow(from: extract).localAction == .extractText)
+        #expect(SelectionActionSource.selectionRow(from: ai).localAction == nil)
     }
 
     // MARK: Keys and closing
@@ -792,6 +825,37 @@ struct CornerSelectionActionsTests {
             isSelectionQuestion: false, looksLikeQuestion: true, scopedHasLinkedCLI: false))
         #expect(!DockCore.mayAutoRunExtension(isSelectionQuestion: true))
         #expect(DockCore.mayAutoRunExtension(isSelectionQuestion: false))
+    }
+
+    @Test("App Pet chat never treats natural-language requests as saved trigger names")
+    func appPetChatSkipsLegacyTriggerRouting() {
+        let finderRequests = [
+            "convert this to text file",
+            "please turn this into a text document",
+            "make a text version of this",
+        ]
+
+        for request in finderRequests {
+            #expect(!DockCore.triesCommandRouting(
+                isSelectionQuestion: false,
+                looksLikeQuestion: false,
+                scopedHasLinkedCLI: false,
+                isAppPetChat: true), "App Pet request was intercepted: \(request)")
+        }
+    }
+
+    @Test("Explicit Selection Scope routing remains available")
+    func explicitSelectionTriggersStillRoute() {
+        #expect(DockCore.triesCommandRouting(
+            isSelectionQuestion: false,
+            looksLikeQuestion: false,
+            scopedHasLinkedCLI: false,
+            isAppPetChat: false))
+        #expect(!DockCore.triesCommandRouting(
+            isSelectionQuestion: true,
+            looksLikeQuestion: false,
+            scopedHasLinkedCLI: false,
+            isAppPetChat: false))
     }
 
     // MARK: Asking inside the card

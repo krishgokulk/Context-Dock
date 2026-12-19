@@ -2177,6 +2177,7 @@ final class CornerDockController: NSObject {
             let panel, event.window === panel,
             selection.phase.isVisible, selection.query.isEmpty,
             keyboardState.owner == .selection,
+            !selection.isShowingLocalOutput,
             // The card is the Selection Scope: leaving it closes it (B4).
             DockKeyRules.emptyBackspace(
                 browsingFolder: false, selectionScope: true, chatOpen: false,

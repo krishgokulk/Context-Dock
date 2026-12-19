@@ -2293,9 +2293,12 @@ extension DockCore {
     /// for the model ("Convert this into a clean Markdown table…"), not a command's name.
     /// (It is not auto-run as an installed extension either — see the extension step below.)
     static func triesCommandRouting(
-        isSelectionQuestion: Bool, looksLikeQuestion: Bool, scopedHasLinkedCLI: Bool
+        isSelectionQuestion: Bool,
+        looksLikeQuestion: Bool,
+        scopedHasLinkedCLI: Bool,
+        isAppPetChat: Bool = false
     ) -> Bool {
-        !isSelectionQuestion && !looksLikeQuestion && !scopedHasLinkedCLI
+        !isSelectionQuestion && !looksLikeQuestion && !scopedHasLinkedCLI && !isAppPetChat
     }
 
     /// Pure: whether a query may start an installed extension whose trigger words it matches.
@@ -2647,7 +2650,7 @@ extension DockCore {
 
         if Self.triesCommandRouting(
             isSelectionQuestion: isSelectionQuestion, looksLikeQuestion: looksLikeQuestion,
-            scopedHasLinkedCLI: scopedHasLinkedCLI),
+            scopedHasLinkedCLI: scopedHasLinkedCLI, isAppPetChat: shouldStayInScopedAIChat),
             tryExecuteTriggerRuleByName(query)
         {
             dockShortcutStep(.triggerRule)
