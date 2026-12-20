@@ -535,6 +535,7 @@ final class CornerDockController: NSObject {
                 }
                 guard self.chatPresentation.isCentred, self.chatPresentation.isVisible
                 else { return }
+                self.selection.coversChat = false
                 self.chatPresentation.dismiss()
             }
         }
@@ -1435,6 +1436,11 @@ final class CornerDockController: NSObject {
     /// Global hotkey / external Selection Scope trigger. Keeps the Dock from peeking underneath
     /// a standalone Selection card while preserving prior Dock state when it closes.
     func toggleStandaloneSelection(from context: AXContext) {
+        if prompt.isInFileSubmode { _ = prompt.leaveFileSubmode() }
+        if selection.isEmbeddedInSidePanel {
+            selection.isEmbeddedInSidePanel = false
+            selection.dismiss()
+        }
         let wasVisible = selection.phase.isVisible
         let wasStandalone = selection.isStandaloneVisible
         if !wasVisible {
@@ -1450,7 +1456,9 @@ final class CornerDockController: NSObject {
         } else if wasStandalone, !selection.phase.isVisible, selection.coversChat {
             selection.coversChat = false
             refresh()
-            requestComposerFocus()
+            if chatPresentation.isVisible {
+                requestComposerFocus()
+            }
         }
     }
 
@@ -1527,7 +1535,9 @@ final class CornerDockController: NSObject {
         if !visible, selection.coversChat {
             selection.coversChat = false
             refresh()
-            requestComposerFocus()
+            if chatPresentation.isVisible {
+                requestComposerFocus()
+            }
             return
         }
         guard !visible, dockStoodAsideForSelection else { return }
@@ -2123,7 +2133,8 @@ final class CornerDockController: NSObject {
 
         // ⌘/ or ⇧⌘/ (⌘?) — and bare ? when the dock is at rest or the overlay is open —
         // toggles the on-demand Keys reference overlay (#332) without changing dock state.
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             DockKeyRules.isKeysOverlayKey(
                 keyCode: event.keyCode,
                 command: event.modifierFlags.contains(.command),
@@ -2139,7 +2150,8 @@ final class CornerDockController: NSObject {
 
         // Esc while the Keys overlay is open dismisses only the overlay and returns to the
         // exact prior state (#332).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             chatPresentation.isShowingKeysOverlay,
             event.keyCode == 53,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
@@ -2149,7 +2161,8 @@ final class CornerDockController: NSObject {
         }
 
         // ⌥H opens the Conversations board (#334).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             event.keyCode == 4,
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option
         {
@@ -2158,7 +2171,8 @@ final class CornerDockController: NSObject {
         }
 
         // ⌥K opens the Capabilities & Skills browser (#335).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             event.keyCode == 40,
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option
         {
@@ -2169,7 +2183,8 @@ final class CornerDockController: NSObject {
         // The app row's card keys (owner 2026-10-11): ⌘⌫ quits a running app, ⇧↩ hands a
         // closed one the Finder selection. Plain ⌫ stays the field's (rule C6).
         // ⌘1, ⌘2, ⌘3 run the corresponding numbered pinned row in Global Context.
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             prompt.phase.showsInput
         {
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -2264,7 +2279,7 @@ final class CornerDockController: NSObject {
         }
 
         // A file's card covers the field (or is active in the right side panel): its own field has every other key.
-        if selection.coversChat || (selection.isEmbeddedInSidePanel && selection.phase.isVisible && keyboardState.owner == .selection) {
+        if hidesChatForSelection || (selection.isEmbeddedInSidePanel && selection.phase.isVisible && keyboardState.owner == .selection) {
             return event
         }
 
