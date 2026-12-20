@@ -82,9 +82,16 @@ struct CornerSelectionActionsTests {
         text: "", filePaths: ["/tmp/report.pdf"], appName: "Finder",
         bundleID: "com.apple.finder")
 
+    private func isolatedExtensionStore() -> (store: UserSelectionExtensionStore, url: URL) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("selection-ext-test-\(UUID().uuidString).json")
+        return (UserSelectionExtensionStore(storageURL: url), url)
+    }
+
     private func card(_ snapshot: SelectionSnapshot, dock: FakeDock) -> SelectionScopeModel {
         let model = SelectionScopeModel()
         model.providerOverride = dock
+        model.userExtensionStore = isolatedExtensionStore().store
         model.reportResult = { _, _ in }
         model.scheduleRowBuild = { $0() }
         model.computerUseAllowed = { _ in false }
@@ -130,6 +137,7 @@ struct CornerSelectionActionsTests {
             let docks = dock.selectionRows(for: snapshot, query: "")
             #expect(docks.first?.id == "selection-ask-ai")
             let model = SelectionScopeModel()
+            model.userExtensionStore = isolatedExtensionStore().store
             model.reportResult = { _, _ in }
             model.scheduleRowBuild = { $0() }
             var context = AXContext(appName: snapshot.appName, bundleId: snapshot.bundleID, pid: 1)
@@ -187,6 +195,137 @@ struct CornerSelectionActionsTests {
         #expect(model.localOutputText == "Local extraction fixture")
         #expect(dock.ran.isEmpty)
         #expect(!model.isShowingAnswer)
+    }
+
+    @Test("User Selection Extension Show Output runs locally after approval and reports receipt")
+    func userExtensionShowOutputRunsLocally() async throws {
+        let (store, storeURL) = isolatedExtensionStore()
+        let item = UserSelectionExtensionItem(
+            name: "Inert Sheet Fixture", icon: "sparkles", description: "Fixture",
+            fileExtensions: [], executionKind: .bash,
+            body: "printf 'hello-sheet:%s' \"$CD_TEXT\"",
+            outputPresentation: .showInSheet
+        )
+        store.add(item)
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+
+        let dock = FakeDock()
+        let model = SelectionScopeModel()
+        model.providerOverride = dock
+        model.userExtensionStore = store
+        var reported: [(String, Bool)] = []
+        model.reportResult = { reported.append(($0, $1)) }
+        model.summon(from: AXContext(
+            appName: "Finder", bundleId: "com.apple.finder", pid: 1,
+            selectedText: "fixture-input"))
+        let row = SelectionActionRow(
+            id: item.actionRowID, title: item.name, icon: item.icon,
+            badge: "User Extension", accentColorName: nil, kind: .perform,
+            approval: "run shell (zsh/bash)")
+        model.run(row)
+        #expect(model.pendingApproval?.id == row.id)
+        model.approveRun()
+
+        for _ in 0..<50 where model.localOutputText == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(model.localOutputText == "hello-sheet:fixture-input")
+        #expect(reported.last?.0 == "Ran Inert Sheet Fixture")
+        #expect(reported.last?.1 == true)
+        #expect(dock.ran.isEmpty)
+        #expect(!model.isShowingAnswer)
+    }
+
+    @Test("User Selection Extension Copy Result copies only on success and shows failure output")
+    func userExtensionCopyResultSuccessAndFailure() async throws {
+        let (store, storeURL) = isolatedExtensionStore()
+        let okItem = UserSelectionExtensionItem(
+            name: "Inert Copy OK", icon: "doc.on.clipboard", description: "Fixture",
+            fileExtensions: [], executionKind: .bash,
+            body: "printf 'copied-ok'",
+            outputPresentation: .copyToClipboard
+        )
+        let failItem = UserSelectionExtensionItem(
+            name: "Inert Copy Fail", icon: "doc.on.clipboard", description: "Fixture",
+            fileExtensions: [], executionKind: .bash,
+            body: "printf 'boom-detail' >&2; exit 3",
+            outputPresentation: .copyToClipboard
+        )
+        store.add(okItem)
+        store.add(failItem)
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+
+        let model = SelectionScopeModel()
+        model.providerOverride = FakeDock()
+        model.userExtensionStore = store
+        var copied: [String] = []
+        var reported: [(String, Bool)] = []
+        model.copyText = { copied.append($0) }
+        model.reportResult = { reported.append(($0, $1)) }
+        model.summon(from: AXContext(
+            appName: "Finder", bundleId: "com.apple.finder", pid: 1,
+            selectedText: "sample"))
+
+        model.run(SelectionActionRow(
+            id: okItem.actionRowID, title: okItem.name, icon: okItem.icon,
+            badge: "User Extension", accentColorName: nil, kind: .perform,
+            approval: "run shell (zsh/bash)"))
+        model.approveRun()
+        for _ in 0..<50 where copied.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(copied == ["copied-ok"])
+        #expect(model.localOutputText == nil)
+        #expect(reported.last?.0 == "Copied Inert Copy OK")
+        #expect(reported.last?.1 == true)
+
+        model.run(SelectionActionRow(
+            id: failItem.actionRowID, title: failItem.name, icon: failItem.icon,
+            badge: "User Extension", accentColorName: nil, kind: .perform,
+            approval: "run shell (zsh/bash)"))
+        model.approveRun()
+        for _ in 0..<50 where model.localOutputText == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(copied == ["copied-ok"])
+        #expect(model.localOutputText?.contains("boom-detail") == true)
+        #expect(reported.last?.0 == "Inert Copy Fail failed")
+        #expect(reported.last?.1 == false)
+    }
+
+    @Test("User Selection Extension refuses multiple files and keeps approval cancel clean")
+    func userExtensionMultiFileGuardAndCancel() {
+        let (store, storeURL) = isolatedExtensionStore()
+        let item = UserSelectionExtensionItem(
+            name: "Inert Guard Fixture", icon: "sparkles", description: "Fixture",
+            fileExtensions: [], executionKind: .bash,
+            body: "printf 'never'",
+            outputPresentation: .showInSheet
+        )
+        store.add(item)
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+
+        let model = SelectionScopeModel()
+        model.providerOverride = FakeDock()
+        model.userExtensionStore = store
+        var reported: [(String, Bool)] = []
+        model.reportResult = { reported.append(($0, $1)) }
+        model.summon(from: AXContext(
+            appName: "Finder", bundleId: "com.apple.finder", pid: 1,
+            selectedFilePaths: ["/tmp/a.txt", "/tmp/b.txt"]))
+        let row = SelectionActionRow(
+            id: item.actionRowID, title: item.name, icon: item.icon,
+            badge: "User Extension", accentColorName: nil, kind: .perform,
+            approval: "run shell (zsh/bash)")
+        model.run(row)
+        model.cancelApproval()
+        #expect(model.pendingApproval == nil)
+        #expect(model.localOutputText == nil)
+
+        model.run(row)
+        model.approveRun()
+        #expect(model.outcome == "Run this extension on one file at a time")
+        #expect(reported.last?.1 == false)
     }
 
     @Test("A row runs on the selection the card captured, not the Dock's current one")

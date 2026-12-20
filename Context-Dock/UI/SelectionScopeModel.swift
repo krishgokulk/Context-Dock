@@ -230,6 +230,8 @@ final class SelectionScopeModel: ObservableObject {
     var performShare: (_ rowID: String, _ items: [Any]) -> Bool = { rowID, items in
         SelectionShare.perform(rowID: rowID, items: items)
     }
+    /// Store for user-created Selection Scope extensions. Tests swap in an isolated store.
+    var userExtensionStore: UserSelectionExtensionStore = .shared
 
     // MARK: Typed "send to …"
 
@@ -606,7 +608,7 @@ final class SelectionScopeModel: ObservableObject {
                 SelectionActions.screenGate(
                     $0, snapshot: captured, computerUseAllowed: self.computerUseAllowed) != .hidden
             }
-            let customExtRows = UserSelectionExtensionStore.shared.matchingRows(
+            let customExtRows = userExtensionStore.matchingRows(
                 for: captured, query: typed
             )
             // When the user types a destination name (e.g. "airdrop", "message", "journal"),
@@ -800,7 +802,7 @@ final class SelectionScopeModel: ObservableObject {
         isExtractingLocalOutput = true
         let fileURL = snapshot.filePaths.first.map(URL.init(fileURLWithPath:))
         localExtractionTask = Task { @MainActor [weak self] in
-            let result = await UserSelectionExtensionStore.shared.executeResult(
+            let result = await userExtensionStore.executeResult(
                 item, fileURL: fileURL, selectedText: snapshot.text, query: query)
             guard let self, !Task.isCancelled, self.localExtractionGeneration == generation else { return }
             self.isExtractingLocalOutput = false
@@ -936,7 +938,7 @@ final class SelectionScopeModel: ObservableObject {
             let wasApproved = SelectionActions.runApprovedInCard
             SelectionActions.runApprovedInCard = approved
             defer { SelectionActions.runApprovedInCard = wasApproved }
-            if let extensionItem = UserSelectionExtensionStore.shared.item(forRowID: row.id) {
+            if let extensionItem = userExtensionStore.item(forRowID: row.id) {
                 self.runUserExtension(extensionItem, snapshot: captured, query: query)
                 return
             }

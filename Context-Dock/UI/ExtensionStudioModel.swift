@@ -21,6 +21,7 @@ final class ExtensionStudioModel: ObservableObject {
     @Published var fileFilterText: String = ""   // e.g. "pdf, txt" for Selection Action
     @Published var globalCommandMode: String = "bash" // "bash" | "aiPrompt" | "url" | "list"
     @Published var selectionExecKind: UserSelectionExtensionItem.ExecutionKind = .aiPrompt
+    @Published var selectionOutputPresentation: UserSelectionExtensionItem.OutputPresentation = .showInSheet
     @Published var scriptOrPrompt: String = ""
     @Published var targetBundleID: String = ""
     @Published var pinToNotchOnSave: Bool = false
@@ -62,7 +63,7 @@ final class ExtensionStudioModel: ObservableObject {
 
     private var fingerprint: String {
         [target.rawValue, packStudioMode.rawValue, name, icon, keywordsText, fileFilterText,
-         globalCommandMode, selectionExecKind.rawValue, scriptOrPrompt, targetBundleID,
+         globalCommandMode, selectionExecKind.rawValue, selectionOutputPresentation.rawValue, scriptOrPrompt, targetBundleID,
          String(pinToNotchOnSave), pluginCreator.text, pluginCreator.request, windowQuery,
          selectedUpgradePackID, upgradeInstruction, raycastSourceText, raycastMergeTargetPackID,
          raycastTargetBundleID, raycastTargetDomain, raycastScopeMode.rawValue,
@@ -145,7 +146,7 @@ final class ExtensionStudioModel: ObservableObject {
         target = .globalCommand
         packStudioMode = .createNew
         name = ""; icon = "sparkles"; keywordsText = ""; fileFilterText = ""
-        globalCommandMode = "bash"; selectionExecKind = .aiPrompt; scriptOrPrompt = ""
+        globalCommandMode = "bash"; selectionExecKind = .aiPrompt; selectionOutputPresentation = .showInSheet; scriptOrPrompt = ""
         targetBundleID = ""; pinToNotchOnSave = false; windowQuery = ""
         raycastScopeMode = .globalOnly; selectedV3Template = .appCompanion
         selectedUpgradePackID = ""; upgradeInstruction = ""; raycastSourceText = ""
@@ -174,7 +175,9 @@ final class ExtensionStudioModel: ObservableObject {
         target = .selectionExtension
         originalSelection = selection; selectionID = selection.id
         name = selection.name; icon = selection.icon; fileFilterText = selection.fileExtensions.joined(separator: ", ")
-        selectionExecKind = selection.executionKind; scriptOrPrompt = selection.body
+        selectionExecKind = selection.executionKind
+        selectionOutputPresentation = selection.outputPresentation
+        scriptOrPrompt = selection.body
         markSaved()
     }
 
@@ -411,10 +414,9 @@ final class ExtensionStudioModel: ObservableObject {
                 fileExtensions: exts,
                 executionKind: selectionExecKind,
                 body: scriptOrPrompt,
-                outputPresentation: .showInSheet
+                outputPresentation: selectionOutputPresentation
             )
             item.isEnabled = originalSelection?.isEnabled ?? true
-            item.outputPresentation = originalSelection?.outputPresentation ?? .showInSheet
             do {
                 if let selectionPersistence { try selectionPersistence(item) }
                 else { try UserSelectionExtensionStore.shared.install(item) }

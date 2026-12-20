@@ -418,17 +418,37 @@ extension AppChatPromptModel {
             return true
         }
 
-        // 2. User-authored Selection Extension -> execute & show output right in Result Sheet
+        // 2. User-authored Selection Extension -> execute & route by declared output mode
         if let userExt = UserSelectionExtensionStore.shared.item(forRowID: row.id) {
             let targetURL = sub.url
             let currentQuery = sub.query
             let selText = selection.text
+            fileSubmodeExtensionTask?.cancel()
+            let generation = UUID()
+            fileSubmodeExtensionGeneration = generation
             if userExt.outputPresentation == .copyToClipboard {
-                Task { @MainActor in
-                    let out = await UserSelectionExtensionStore.shared.execute(
+                fileSubmodeExtensionTask = Task { @MainActor [weak self] in
+                    let result = await UserSelectionExtensionStore.shared.executeResult(
                         userExt, fileURL: targetURL, selectedText: selText, query: currentQuery)
+                    guard let self, !Task.isCancelled, self.fileSubmodeExtensionGeneration == generation else { return }
+                    guard result.succeeded else {
+                        var failed = self.fileSubmode ?? sub
+                        failed.kind = .extractedText
+                        failed.outputTitle = userExt.name
+                        failed.customOutputText = result.output
+                        failed.isRunningExtension = false
+                        failed.returnToSelectionOnBack = true
+                        failed.query = ""
+                        withAnimation(FluidMotion.selectionGlide) {
+                            self.fileSubmode = failed
+                        }
+                        DockActionFeedback.showResult(
+                            "\(userExt.name) failed", icon: "exclamationmark.circle.fill", success: false)
+                        self.touch()
+                        return
+                    }
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(out, forType: .string)
+                    NSPasteboard.general.setString(result.output, forType: .string)
                     DockActionFeedback.showResult("Copied \(userExt.name)", icon: "doc.on.clipboard", success: true)
                 }
                 return true
@@ -444,13 +464,18 @@ extension AppChatPromptModel {
             withAnimation(FluidMotion.selectionGlide) {
                 fileSubmode = next
             }
-            Task { @MainActor [weak self] in
-                let out = await UserSelectionExtensionStore.shared.execute(
+            fileSubmodeExtensionTask = Task { @MainActor [weak self] in
+                let result = await UserSelectionExtensionStore.shared.executeResult(
                     userExt, fileURL: targetURL, selectedText: selText, query: currentQuery)
-                guard var current = self?.fileSubmode, current.url == targetURL else { return }
-                current.customOutputText = out
+                guard let self, !Task.isCancelled, self.fileSubmodeExtensionGeneration == generation else { return }
+                guard var current = self.fileSubmode, current.url == targetURL else { return }
+                current.customOutputText = result.output
                 current.isRunningExtension = false
-                self?.fileSubmode = current
+                self.fileSubmode = current
+                DockActionFeedback.showResult(
+                    result.succeeded ? "Ran \(userExt.name)" : "\(userExt.name) failed",
+                    icon: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
+                    success: result.succeeded)
             }
             CornerDockController.shared.requestComposerFocus()
             touch()
@@ -485,6 +510,9 @@ extension AppChatPromptModel {
     @discardableResult
     func leaveFileSubmode() -> Bool {
         guard let sub = fileSubmode else { return false }
+        fileSubmodeExtensionTask?.cancel()
+        fileSubmodeExtensionTask = nil
+        fileSubmodeExtensionGeneration = UUID()
         let controller = CornerDockController.shared
         let selection = controller.selection
         selection.isSheetSubmode = false

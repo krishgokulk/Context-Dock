@@ -31,6 +31,32 @@ struct ExtensionStudioSessionTests {
         #expect(records.values.first?.body == "Translate {text}")
     }
 
+    @Test func selectionOutputPresentationRoundTripsThroughStudio() {
+        var records: [UUID: UserSelectionExtensionItem] = [:]
+        let model = ExtensionStudioModel(persistCommand: { _ in }, persistSelection: { records[$0.id] = $0 })
+        model.target = .selectionExtension
+        model.name = "Copy Fixture"
+        model.selectionExecKind = .bash
+        model.selectionOutputPresentation = .copyToClipboard
+        model.scriptOrPrompt = "printf 'ok'"
+        #expect(model.saveCurrent())
+        let saved = records.values.first
+        #expect(saved?.outputPresentation == .copyToClipboard)
+
+        #expect(model.discardDraft())
+        #expect(model.selectionOutputPresentation == .showInSheet)
+
+        if let saved {
+            model.open(selection: saved)
+            #expect(model.selectionOutputPresentation == .copyToClipboard)
+            #expect(!model.hasUnsavedChanges)
+            model.selectionOutputPresentation = .showInSheet
+            #expect(model.hasUnsavedChanges)
+            #expect(model.saveCurrent())
+            #expect(records[saved.id]?.outputPresentation == .showInSheet)
+        }
+    }
+
     @Test func failedSaveKeepsDraftAndReportsError() {
         let model = ExtensionStudioModel(persistCommand: { _ in throw CocoaError(.fileWriteNoPermission) }, persistSelection: { _ in })
         model.name = "Keep this draft"
