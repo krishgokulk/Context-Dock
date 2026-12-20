@@ -1690,7 +1690,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // and it pulled the whole launcher up behind it.
         //
         // Nothing selected leaves the corner alone rather than raising an empty card.
-        CornerDockController.shared.selection.toggle(from: AXContextReader.shared.current)
+        CornerDockController.shared.toggleStandaloneSelection(from: AXContextReader.shared.current)
     }
 
     /// True while a compact scope (Clipboard / Notifications) is showing, so the

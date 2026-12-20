@@ -535,6 +535,7 @@ final class CornerDockController: NSObject {
                 }
                 guard self.chatPresentation.isCentred, self.chatPresentation.isVisible
                 else { return }
+                self.selection.coversChat = false
                 self.chatPresentation.dismiss()
             }
         }
@@ -712,8 +713,20 @@ final class CornerDockController: NSObject {
         shownPanelOrigin = origin
     }
 
+    /// True when a selection card stands in for the launcher/dock (either explicitly covering
+    /// an open chat or displayed standalone in the corner).
+    static func hidesChatForSelection(coversChat: Bool, isStandaloneVisible: Bool) -> Bool {
+        coversChat || isStandaloneVisible
+    }
+
+    private var hidesChatForSelection: Bool {
+        Self.hidesChatForSelection(
+            coversChat: selection.coversChat,
+            isStandaloneVisible: selection.isStandaloneVisible)
+    }
+
     var hasActiveBoard: Bool {
-        !selection.coversChat && (
+        !hidesChatForSelection && (
             showsClipboardBoard
             || showsScopeBoard
             || showsExtensionPanel
@@ -1267,7 +1280,7 @@ final class CornerDockController: NSObject {
         let hiddenFromAX = isAutoHidden || !shouldShow
         hostView.setAccessibilityHidden(hiddenFromAX)
         let title = CornerAccessibility.panelTitle(
-            isSelectionVisible: selection.phase.isVisible && !selection.isEmbeddedInSidePanel && !selection.isSheetSubmode,
+            isSelectionVisible: selection.isStandaloneVisible,
             isClipboardOpen: showsClipboardBoard || clipboardModel.phase == .expanded,
             isShelfOpen: shelf.phase.isCardShown,
             isKeysOverlayOpen: chatPresentation.isShowingKeysOverlay,
@@ -1370,19 +1383,20 @@ final class CornerDockController: NSObject {
             list: CGRect?, prompt: CGRect?
         )
     {
-        CornerDockLayout.slots(
+        let hidesChat = hidesChatForSelection
+        return CornerDockLayout.slots(
             shelf: DropShelfMetrics.cardSize(for: shelf.phase),
             preview: showsClipPreview ? ClipboardPreviewMetrics.size : nil,
             clipboard: clipboardModel.phase.isVisible
                 ? ClipboardPillMetrics.cardSize(for: clipboardModel.phase) : nil,
-            selection: (selection.phase.isVisible && !selection.isEmbeddedInSidePanel && !selection.isSheetSubmode)
+            selection: selection.isStandaloneVisible
                 ? SelectionScopeMetrics.size(
                     rows: selection.rows.count, answering: selection.isShowingAnswer,
                     consent: selection.isAsking,
                     outcome: selection.showsOutcome,
                     folderPreview: selection.showsFolderPreview,
                     sendConfirm: selection.pendingSend != nil) : nil,
-            list: selection.coversChat
+            list: hidesChat
                 ? nil
                 : showsClipboardBoard
                 ? ClipboardBoardMetrics.size
@@ -1407,7 +1421,7 @@ final class CornerDockController: NSObject {
                                 : (showsPluginCard
                                     ? pluginCardPin.map { CornerPluginCardMetrics.size(for: $0.manifest) }
                                     : nil))))),
-            prompt: (chatPresentation.isVisible || anchor == .notch) && !selection.coversChat ? promptSize : nil,
+            prompt: (chatPresentation.isVisible || anchor == .notch) && !hidesChat ? promptSize : nil,
             listAnchorOffset: hoverCardAnchorOffset,
             anchor: anchor, panelWidth: panel?.frame.width)
     }
@@ -1419,6 +1433,35 @@ final class CornerDockController: NSObject {
     /// app's Context Dock, not always Global (owner 2026-09-26).
     private var modeBeforeSelection: CornerChatMode?
 
+    /// Global hotkey / external Selection Scope trigger. Keeps the Dock from peeking underneath
+    /// a standalone Selection card while preserving prior Dock state when it closes.
+    func toggleStandaloneSelection(from context: AXContext) {
+        if prompt.isInFileSubmode { _ = prompt.leaveFileSubmode() }
+        if selection.isEmbeddedInSidePanel {
+            selection.isEmbeddedInSidePanel = false
+            selection.dismiss()
+        }
+        let wasVisible = selection.phase.isVisible
+        let wasStandalone = selection.isStandaloneVisible
+        if !wasVisible {
+            selection.isSheetSubmode = false
+            selection.isEmbeddedInSidePanel = false
+        }
+        selection.toggle(from: context)
+        if selection.isStandaloneVisible, !dockStoodAsideForSelection {
+            if chatPresentation.isVisible {
+                selection.coversChat = true
+            }
+            refresh()
+        } else if wasStandalone, !selection.phase.isVisible, selection.coversChat {
+            selection.coversChat = false
+            refresh()
+            if chatPresentation.isVisible {
+                requestComposerFocus()
+            }
+        }
+    }
+
     /// The dock's selection icon: the dock becomes the selection card. One shell, one place
     /// — the card takes the dock's slot rather than stacking over it, and Backspace on its
     /// empty field (or Esc) brings the dock back.
@@ -1429,9 +1472,11 @@ final class CornerDockController: NSObject {
         let opener: CornerChatMode? = chatPresentation.isVisible ? chatPresentation.mode : nil
         AppDelegate.shared?.activateSelectionScope(sourceBundleID: nil)
         guard selection.phase.isVisible else { return }
+        selection.coversChat = false
         dockStoodAsideForSelection = true
         modeBeforeSelection = opener
         chatPresentation.dismiss()
+        refresh()
     }
 
     /// Services "Open with…": the files or text, as their Selection card in the centred
@@ -1490,7 +1535,9 @@ final class CornerDockController: NSObject {
         if !visible, selection.coversChat {
             selection.coversChat = false
             refresh()
-            requestComposerFocus()
+            if chatPresentation.isVisible {
+                requestComposerFocus()
+            }
             return
         }
         guard !visible, dockStoodAsideForSelection else { return }
@@ -2086,7 +2133,8 @@ final class CornerDockController: NSObject {
 
         // ⌘/ or ⇧⌘/ (⌘?) — and bare ? when the dock is at rest or the overlay is open —
         // toggles the on-demand Keys reference overlay (#332) without changing dock state.
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             DockKeyRules.isKeysOverlayKey(
                 keyCode: event.keyCode,
                 command: event.modifierFlags.contains(.command),
@@ -2102,7 +2150,8 @@ final class CornerDockController: NSObject {
 
         // Esc while the Keys overlay is open dismisses only the overlay and returns to the
         // exact prior state (#332).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             chatPresentation.isShowingKeysOverlay,
             event.keyCode == 53,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
@@ -2112,7 +2161,8 @@ final class CornerDockController: NSObject {
         }
 
         // ⌥H opens the Conversations board (#334).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             event.keyCode == 4,
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option
         {
@@ -2121,7 +2171,8 @@ final class CornerDockController: NSObject {
         }
 
         // ⌥K opens the Capabilities & Skills browser (#335).
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             event.keyCode == 40,
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option
         {
@@ -2132,7 +2183,8 @@ final class CornerDockController: NSObject {
         // The app row's card keys (owner 2026-10-11): ⌘⌫ quits a running app, ⇧↩ hands a
         // closed one the Finder selection. Plain ⌫ stays the field's (rule C6).
         // ⌘1, ⌘2, ⌘3 run the corresponding numbered pinned row in Global Context.
-        if let panel, event.window === panel, chatPresentation.isVisible,
+        if !hidesChatForSelection,
+            let panel, event.window === panel, chatPresentation.isVisible,
             prompt.phase.showsInput
         {
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -2227,7 +2279,7 @@ final class CornerDockController: NSObject {
         }
 
         // A file's card covers the field (or is active in the right side panel): its own field has every other key.
-        if selection.coversChat || (selection.isEmbeddedInSidePanel && selection.phase.isVisible && keyboardState.owner == .selection) {
+        if hidesChatForSelection || (selection.isEmbeddedInSidePanel && selection.phase.isVisible && keyboardState.owner == .selection) {
             return event
         }
 
@@ -2950,14 +3002,14 @@ struct CornerDockSurface: View {
     /// What answers the field: the selection, the app's commands, or its window.
     @ViewBuilder
     private var chatBoards: some View {
-        if selectionModel.phase.isVisible,
-            !selectionModel.isEmbeddedInSidePanel,
-            !selectionModel.isSheetSubmode
-        {
+        let hidesChat = CornerDockController.hidesChatForSelection(
+            coversChat: selectionModel.coversChat,
+            isStandaloneVisible: selectionModel.isStandaloneVisible)
+        if selectionModel.isStandaloneVisible {
             SelectionScopeCard(model: selectionModel)
                 .transition(boardTransition)
         }
-        if chatPresentation.isVisible, !selectionModel.coversChat,
+        if chatPresentation.isVisible, !hidesChat,
             chatPresentation.mode != .general
         {
             if CornerDockController.shared.showsClipboardBoard {
@@ -3045,7 +3097,11 @@ struct CornerDockSurface: View {
     /// built one put up. That teardown is what used to flicker.
     @ViewBuilder
     private var chatSurface: some View {
-        if chatPresentation.isVisible, !selectionModel.coversChat {
+        if chatPresentation.isVisible,
+            !CornerDockController.hidesChatForSelection(
+                coversChat: selectionModel.coversChat,
+                isStandaloneVisible: selectionModel.isStandaloneVisible)
+        {
             if chatPresentation.mode == .general {
                 if chatPresentation.generalPhase == .mini {
                     CornerGeneralChatMini().transition(.opacity)

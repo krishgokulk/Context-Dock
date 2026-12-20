@@ -37,6 +37,11 @@ final class SelectionScopeModel: ObservableObject {
     @Published var isEmbeddedInSidePanel = false
     /// Active as a full-sheet file submode driven by `AppChatPromptPill`'s main input bar.
     @Published var isSheetSubmode = false
+    /// True when the selection card stands alone in the corner (not embedded in a side panel
+    /// and not driving a full-sheet file submode).
+    var isStandaloneVisible: Bool {
+        phase.isVisible && !isEmbeddedInSidePanel && !isSheetSubmode
+    }
     @Published var query = ""
     /// What was selected, captured at summon time.
     @Published private(set) var text = ""

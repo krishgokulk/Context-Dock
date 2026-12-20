@@ -102,9 +102,11 @@ not assert its current CI or PR status.
   Extension entry points to verify inert Show Output and Copy Result fixtures, receipts, failures,
   and cleanup. This is a missing live-verification gate, not a confirmed editor defect.
   [Issue #556](https://github.com/krishgokulk/Context-Dock/issues/556)
-- **#557 Prevent duplicate floating launcher under standalone Selection Scope:** reproduce the
-  reported launcher/pill beneath the standalone card across documented dock states, then fix only
-  if confirmed while preserving intentional embedded layouts.
+- ~~**#557 Prevent duplicate floating launcher under standalone Selection Scope**~~ — fixed in
+  PR #560: added `SelectionScopeModel.isStandaloneVisible`, `CornerDockController.hidesChatForSelection`,
+  and `toggleStandaloneSelection(from:)`; gated `hasActiveBoard`, `bottomSlots()` (`list`/`prompt`
+  including `.notch`), `chatBoards`, `chatSurface`, and hidden-chat key handlers; preserved
+  embedded/sheet modes and prior Dock state on close.
   [Issue #557](https://github.com/krishgokulk/Context-Dock/issues/557)
 - **Accepted Skydive-style Computer Use plan** ([full repo plan](SKYDIVE-COMPUTER-USE-PLAN.md); canonical llmbrain doc: `skydive-computer-use-implementation-plan`): **#70 P0**, **#69 P1**, **#71 P2**, **#73 P3**, **#74 P4** and **#72 P5** are complete. Do not reopen the completed phases unless a new regression is found.
 - **Agent harness model** (spec `docs/superpowers/specs/2026-11-09-agent-harness-model.md`): ~~#408~~ → ~~#409~~ → ~~#410~~ → ~~#411~~ → ~~#413~~ H6 tool core trim complete (all 9/n merged) → ~~#412~~ H5 merged. Owner agreed 2026-11-29 the tool core is small enough.
