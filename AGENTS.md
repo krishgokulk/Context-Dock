@@ -189,6 +189,11 @@ worktrees whose branch is merged, whose status is clean, whose commits are reach
 unmerged, active, or another agent's worktree; report it and leave it in place. Do not delete
 `.build`, shared DerivedData, app state, receipts, or owner conversations to save space.
 
+**Standing owner rule (2026-12-20):** On every task, once the hand-check is verified and checks are
+green, commit, merge the PR into `general-chat-agent`, remove the clean merged worktree immediately
+to save disk space, and **always** end the final message with a ready-to-paste prompt block for the
+next task from `docs/master/00-NOW.md`.
+
 ## Finish the started task before taking the next one
 
 Work is sequenced deliberately, and the sequence is the owner's.

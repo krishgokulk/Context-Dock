@@ -98,9 +98,12 @@ not assert its current CI or PR status.
   Services/context-menu action that opens the existing Selection Scope for supported selections;
   preserve Control-S and current local/AI action behavior, and hand-check the native right-click
   path before marking complete. [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
-- **#556 Verify user-created Selection Scope extensions end-to-end:** use the supported Create
-  Extension entry points to verify inert Show Output and Copy Result fixtures, receipts, failures,
-  and cleanup. This is a missing live-verification gate, not a confirmed editor defect.
+- **#556 Verify user-created Selection Scope extensions end-to-end:** added the missing
+  `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio
+  (`ExtensionStudioBoardCard`, `ExtensionStudioModel`), updated `FileSheetSubmodeView` to run
+  user extensions via `executeResult` with failure fallback (never copies failed output),
+  status receipts, and cancellation on `leaveFileSubmode()`, isolated `SelectionScopeModel.userExtensionStore`
+  for parallel tests, and added focused `runUserExtension` + Studio round-trip tests (76/76 passing).
   [Issue #556](https://github.com/krishgokulk/Context-Dock/issues/556)
 - ~~**#557 Prevent duplicate floating launcher under standalone Selection Scope**~~ — fixed in
   PR #560: added `SelectionScopeModel.isStandaloneVisible`, `CornerDockController.hidesChatForSelection`,

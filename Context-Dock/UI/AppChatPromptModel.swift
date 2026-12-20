@@ -134,6 +134,8 @@ final class AppChatPromptModel: ObservableObject {
     /// Active full-sheet file submode (`Preview`, `Selection Scope`, `Search in File`,
     /// or `User Actions`) rendered inside the result sheet with Raycast-style input chrome.
     @Published var fileSubmode: FileSheetSubmodeState?
+    var fileSubmodeExtensionTask: Task<Void, Never>?
+    var fileSubmodeExtensionGeneration = UUID()
     var isInFileSubmode: Bool { fileSubmode != nil }
     private var windowRowTask: Task<Void, Never>?
     private var pointerInWindowRow = false

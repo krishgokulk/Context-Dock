@@ -790,6 +790,12 @@ struct ExtensionStudioBoardCard: View {
                                 .frame(height: 26)
                                 .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 6))
                         }
+                        Picker("Output", selection: $studio.selectionOutputPresentation) {
+                            ForEach(UserSelectionExtensionItem.OutputPresentation.allCases) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .controlSize(.small)
                     } else {
                         HStack(spacing: 8) {
                             Picker("Type", selection: $studio.globalCommandMode) {
@@ -843,9 +849,12 @@ struct ExtensionStudioBoardCard: View {
 
     private var editorLabel: String {
         if studio.target == .selectionExtension {
+            let outputHint = studio.selectionOutputPresentation == .copyToClipboard
+                ? "Successful output copies to clipboard"
+                : "Output opens in Result Sheet"
             return studio.selectionExecKind == .aiPrompt
-                ? "AI Prompt (uses {selection}, {file}, {query}) — Output opens in Result Sheet"
-                : "Script (uses $CD_FILE, $CD_TEXT, $CD_QUERY) — Output opens in Result Sheet"
+                ? "AI Prompt (uses {selection}, {file}, {query}) — \(outputHint)"
+                : "Script (uses $CD_FILE, $CD_TEXT, $CD_QUERY) — \(outputHint)"
         }
         switch studio.globalCommandMode {
         case "url": return "Quicklink URL (use {query} for search terms)"
