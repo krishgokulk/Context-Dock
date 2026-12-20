@@ -93,4 +93,85 @@ struct SelectionScopeModelTests {
         #expect(model.isPinned == false)
         #expect(model.phase == .showing)
     }
+
+    @Test("Standalone selection visibility excludes embedded side panel and sheet submode (#557)")
+    func standaloneVisibilityExcludesEmbeddedModes() {
+        let model = SelectionScopeModel()
+        #expect(!model.isStandaloneVisible)
+
+        #expect(model.summon(from: context(app: "Finder", bundleID: "com.apple.finder", files: ["/tmp/a.txt"])))
+        #expect(model.isStandaloneVisible)
+
+        model.isEmbeddedInSidePanel = true
+        #expect(!model.isStandaloneVisible)
+
+        model.isEmbeddedInSidePanel = false
+        model.isSheetSubmode = true
+        #expect(!model.isStandaloneVisible)
+
+        model.isSheetSubmode = false
+        #expect(model.isStandaloneVisible)
+    }
+
+    @Test("Chat/launcher hides whenever standalone selection is visible or covers chat (#557)")
+    func hidesChatForSelectionRule() {
+        #expect(!CornerDockController.hidesChatForSelection(coversChat: false, isStandaloneVisible: false))
+        #expect(CornerDockController.hidesChatForSelection(coversChat: false, isStandaloneVisible: true))
+        #expect(CornerDockController.hidesChatForSelection(coversChat: true, isStandaloneVisible: false))
+        #expect(CornerDockController.hidesChatForSelection(coversChat: true, isStandaloneVisible: true))
+    }
+
+    @Test("Global standalone selection toggle hides open Dock and restores it on close (#557)")
+    func toggleStandaloneSelectionPreservesOpenDock() {
+        let controller = CornerDockController.shared
+        let priorVisible = controller.chatPresentation.isVisible
+        let priorMode = controller.chatPresentation.mode
+        let priorCovers = controller.selection.coversChat
+        let priorEmbedded = controller.selection.isEmbeddedInSidePanel
+        let priorSheet = controller.selection.isSheetSubmode
+        defer {
+            controller.selection.dismiss()
+            controller.selection.coversChat = priorCovers
+            controller.selection.isEmbeddedInSidePanel = priorEmbedded
+            controller.selection.isSheetSubmode = priorSheet
+            if priorVisible {
+                controller.chatPresentation.show(priorMode)
+            } else {
+                controller.chatPresentation.dismiss()
+            }
+        }
+
+        controller.selection.dismiss()
+        controller.chatPresentation.showGlobalContext()
+        #expect(controller.chatPresentation.isVisible)
+
+        let ctx = context(app: "Finder", bundleID: "com.apple.finder", files: ["/tmp/report.pdf"])
+        controller.toggleStandaloneSelection(from: ctx)
+        #expect(controller.selection.isStandaloneVisible)
+        #expect(controller.selection.coversChat)
+        #expect(!controller.hasActiveBoard)
+
+        controller.toggleStandaloneSelection(from: ctx)
+        #expect(!controller.selection.phase.isVisible)
+        #expect(!controller.selection.coversChat)
+        #expect(controller.chatPresentation.isVisible)
+        #expect(controller.chatPresentation.mode == .globalContext)
+    }
+
+    @Test("Layout leaves no prompt slot under standalone selection across anchors (#557)")
+    func layoutNoPromptSlotUnderStandaloneSelection() {
+        let selectionSize = SelectionScopeMetrics.size(
+            rows: 3, answering: false, consent: false, outcome: false,
+            folderPreview: false, sendConfirm: false)
+        for anchor in [CornerDockAnchor.right, .left, .center, .notch] {
+            let slots = CornerDockLayout.slots(
+                selection: selectionSize,
+                list: nil,
+                prompt: nil,
+                anchor: anchor)
+            #expect(slots.selection != nil)
+            #expect(slots.list == nil)
+            #expect(slots.prompt == nil)
+        }
+    }
 }
