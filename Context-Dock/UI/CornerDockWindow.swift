@@ -1482,6 +1482,8 @@ final class CornerDockController: NSObject {
     /// Services "Open with…": the files or text, as their Selection card in the centred
     /// Corner — where the old launcher used to open (owner 2026-10-12).
     func showCentredSelection(files: [URL], text: String?) {
+        let hasText = !(text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        guard !files.isEmpty || hasText else { return }
         if prompt.isInFileSubmode { _ = prompt.leaveFileSubmode() }
         showCentred()
         let context = AXContext(

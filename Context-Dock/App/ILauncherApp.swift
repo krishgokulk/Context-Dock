@@ -429,6 +429,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Register the services provider with NSApp
         // This allows shortcuts to appear in the Services menu of all apps
         NSApp.servicesProvider = ServicesProvider.shared
+        NSUpdateDynamicServices()
         #if DEBUG
         print("✅ [Services] Registered ServicesProvider")
         #endif

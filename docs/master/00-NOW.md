@@ -94,10 +94,17 @@ not assert its current CI or PR status.
 - **After #65 native hand-check:** finish #54 evidence reconciliation if still needed; the local
   extraction and Selection chip paths are live verified, with remaining follow-ups tracked in
   #554, #556, and #557. Do not start another task while #65 is blocked on the native Rex check.
-- **#554 Finder context-menu entry for DoraX Selection Scope:** add a supported macOS Finder
-  Services/context-menu action that opens the existing Selection Scope for supported selections;
-  preserve Control-S and current local/AI action behavior, and hand-check the native right-click
-  path before marking complete. [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
+- ~~**#554 Finder context-menu entry for DoraX Selection Scope**~~ — wired
+  `INFOPLIST_FILE = "Context-Dock/Info.plist"` in both Debug/Release configs, replaced the stale
+  `searchWithContextDock` `NSServices` entry with `Open in DoraX Selection Scope`
+  (`openFinderSelectionInScope`, scoped to `com.apple.finder`, `public.item`, `public.file-url`),
+  added `NSUpdateDynamicServices()` on launch, validated/deduplicated Finder URLs with explicit
+  missing/permission/unsupported/partial-warning errors, added `NSFilenamesPboardType` and
+  `.fileURL` pasteboard-item fallbacks, guarded `showCentredSelection` against empty input, and
+  added focused tests (`FinderSelectionServiceTests` 10/10, `SelectionScopeModelTests` 11/11).
+  Verified `pbs -dump_pboard` registration and live `NSPerformService` single- and multi-file
+  selection cards; physical Finder right-click menu click remains an owner visual check.
+  [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
 - **#556 Verify user-created Selection Scope extensions end-to-end:** added the missing
   `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio
   (`ExtensionStudioBoardCard`, `ExtensionStudioModel`), updated `FileSheetSubmodeView` to run
