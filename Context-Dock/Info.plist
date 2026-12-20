@@ -94,15 +94,24 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Search with Context-Dock</string>
+				<string>Open in DoraX Selection Scope</string>
 			</dict>
 			<key>NSMessage</key>
-			<string>searchWithContextDock</string>
+			<string>openFinderSelectionInScope</string>
 			<key>NSPortName</key>
 			<string>Context-Dock</string>
+			<key>NSRequiredContext</key>
+			<dict>
+				<key>NSApplicationIdentifier</key>
+				<string>com.apple.finder</string>
+			</dict>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
 			<key>NSSendTypes</key>
 			<array>
-				<string>public.utf8-plain-text</string>
+				<string>public.file-url</string>
 			</array>
 		</dict>
 	</array>
