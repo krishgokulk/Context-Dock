@@ -434,7 +434,7 @@ extension AppChatPromptModel {
                     guard result.succeeded else {
                         var failed = self.fileSubmode ?? sub
                         failed.kind = .extractedText
-                        failed.outputTitle = userExt.name
+                        failed.outputTitle = "Extension failed: \(userExt.name)"
                         failed.customOutputText = result.output
                         failed.isRunningExtension = false
                         failed.returnToSelectionOnBack = true
@@ -470,6 +470,9 @@ extension AppChatPromptModel {
                 guard let self, !Task.isCancelled, self.fileSubmodeExtensionGeneration == generation else { return }
                 guard var current = self.fileSubmode, current.url == targetURL else { return }
                 current.customOutputText = result.output
+                if !result.succeeded {
+                    current.outputTitle = "Extension failed: \(userExt.name)"
+                }
                 current.isRunningExtension = false
                 self.fileSubmode = current
                 DockActionFeedback.showResult(

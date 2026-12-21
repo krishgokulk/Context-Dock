@@ -806,6 +806,9 @@ final class SelectionScopeModel: ObservableObject {
                 item, fileURL: fileURL, selectedText: snapshot.text, query: query)
             guard let self, !Task.isCancelled, self.localExtractionGeneration == generation else { return }
             self.isExtractingLocalOutput = false
+            if !result.succeeded {
+                self.localOutputTitle = "Extension failed: \(item.name)"
+            }
             if item.outputPresentation == .copyToClipboard {
                 guard result.succeeded else {
                     self.localOutputText = result.output
