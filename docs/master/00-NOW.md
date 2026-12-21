@@ -17,10 +17,11 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Queue synced at integration HEAD `f24c5ddd` (2026-12-21):** Tasks **#65** (PR #559, `6115be23`),
-**#557** (PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`), and **#554** (PR #562, `f24c5ddd`)
-are merged on `general-chat-agent` and recorded under *Done* below (with physical Finder right-click,
-Extension Studio live run, and inert Rex native menu read-back tracked in *Hand-check queue*).
+**Queue synced at integration HEAD `f24c5ddd` (2026-12-21):** Tasks **#65** (PR #559, `6115be23`,
+live running-Rex native AX menu hide/unhide verified in `#issuecomment-7876199881`), **#557**
+(PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`), and **#554** (PR #562, `f24c5ddd`) are
+merged on `general-chat-agent` and recorded under *Done* below (with optional owner visual checks
+for physical Finder right-click and Extension Studio script run in *Hand-check queue*).
 Next active queue items labeled `ready` for `/loop /builder`: **#50** (Plugins P1 leftovers) and
 **#49** (Corner folder hover card keyboard focus). No issue is currently `in-progress`.
 
@@ -135,7 +136,6 @@ not assert its current CI or PR status.
 
 - **PR #562 (`#554 · Finder Services entry`):** Select 1 file and then 2 disposable files in Finder ▸ right-click ▸ Services ▸ `Open in DoraX Selection Scope`; verify Selection Scope opens with matching filenames and count. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PR #561 (`#556 · Selection Scope user extensions`):** Create a disposable extension in Extension Studio and run it from Selection Scope in both `Show Output` and `Copy Result` modes, plus a failing script verifying existing clipboard contents are preserved; delete test extension afterwards. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
-- **PR #559 (`#65 · Rex dynamic action refresh & hidden menus`):** With an inert Rex fixture running, toggle `Hide from Launcher` on a dynamic action in Settings ▸ Apps & Integrations ▸ Rex ▸ Live App Actions and confirm native AX menu paths are not shadowed. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 
 - **After #73's core visual gate:** Freeform house-sketch follow-up (not a second active issue):
   test semantic paraphrases, correct board binding, preview/insert/verify, no duplicate and
@@ -144,9 +144,9 @@ not assert its current CI or PR status.
 - **PR #541 (`#39 B6 · Feedback`):** Open Settings and search `"feedback"` or `"report a problem"`; verify the live preview shows redacted paths, version info, optional turn-log toggle, and pinned bottom action bar. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PR #540 (`#38 B5 · Receipts & history`):** Run an action in Corner or General Chat, then open Settings and search `"receipts"` or `"history"` to verify today's actions appear with status, verification state, command, and timestamp. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
 - **PRs #537 & #538 (`#40 B7 · Accessibility`):** Turn on VoiceOver (`⌘F5`), run `./scripts/corner.sh general`, and Tab through the General Chat header icon buttons (panel, expand, clear, minimize, pin) so each announces its label; verify Dynamic Type / larger text across Corner, Global Context, and Settings without clipping. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
-- **Known follow-ups:** brain #65 tracks Rex empty-catalog refresh retaining stale actions and hidden actions suppressing native menus; brain #66 tracks the quota-stopped Antigravity empty-answer investigation.
+- **Known follow-ups:** brain #66 tracks the quota-stopped Antigravity empty-answer investigation (brain #65 closed in PR #559).
 - **Harness/Rex integration:** Advanced ▸ Context-Dock MCP Server retains enabled state and shows port `8213`; per-app Connections shows Installed Packs and Live App Actions; Rex dynamic actions and smart menu availability remain available. Antigravity read-only history validation previously returned an empty answer; the quota-stopped investigation is unresolved and is not claimed fixed.
-- **App Packs Stage 1 (#76, `a75a8507`):** Rex App Pet card, real JSON event stream (`stale` → `live`), pack disable (`disabled`), argv-safe fallback, approval expiry, and changed-target reconciliation were verified. No follow-up is waiting for this task; #65 remains the separate dynamic-action edge-case issue.
+- **App Packs Stage 1 (#76, `a75a8507`):** Rex App Pet card, real JSON event stream (`stale` → `live`), pack disable (`disabled`), argv-safe fallback, approval expiry, and changed-target reconciliation were verified. No follow-up is waiting for this task (#65 closed in PR #559).
 
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
@@ -157,9 +157,10 @@ not assert its current CI or PR status.
 - **#556 (PR #561):** Added `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio, wired `FileSheetSubmodeView` `executeResult` with copy-on-failure guard, receipts, and cancellation, and passed 76/76 focused tests (live Extension Studio run tracked in *Hand-check queue*).
 - **#557 (PR #560):** Added `SelectionScopeModel.isStandaloneVisible` and `CornerDockController.hidesChatForSelection` / `toggleStandaloneSelection(from:)` so standalone Selection Scope suppresses duplicate floating launcher elements while restoring prior Dock state on close.
 
-**Task #65 (2026-12-19, merged PR #559 `6115be23`, baseline `98c098df`):**
-- Distinguished successful empty Rex catalogs from runner/parse failures (success replaces/persists including empty; failure retains last known-good catalog and records an in-memory attempt timestamp to prevent retry tight-loops), and excluded hidden dynamic actions from shadowing native AX menu paths.
-- Focused Rex tests passed (11/11 in CI / 12/12 local + mocked `catalog.py` contract checks) and `./scripts/check.sh` passed; Settings ▸ Apps & Integrations ▸ Rex ▸ Live App Actions verified live (`Split Pane Right` filter + visibility menu); native running-Rex AX menu check tracked in *Hand-check queue*.
+**Task #65 (2026-12-19, merged PR #559 `6115be23`, tested commit `e4b54f72`, baseline `98c098df`):**
+- Distinguished successful empty Rex catalogs from runner/parse/collector failures (`Packs/Rex.doraxpack/commands/catalog.py` nonzero exit on child/parse/timeout failure + `DoraxDynamicActionStore.swift` post-launch `savePersistedCatalog` persistence + in-memory `lastRefreshAttemptAtByPack` failure throttle), and excluded hidden dynamic actions from shadowing native AX menu paths.
+- Focused `RexDynamicActionsAndSmartMenusTests` passed 12/12 + mocked `catalog.py` subprocess contract checks + `./scripts/check.sh`.
+- Live verification completed before merge (`#65 checked`, PR #559 `#issuecomment-7876199881`): Settings ▸ Apps & Integrations ▸ Rex ▸ Live App Actions (`Split Pane Right` filter + visibility menu), plus live `com.superlogical.rex` native-menu hide/unhide read-back (`corner.sh scope com.superlogical.rex Rex` → `type "New Window"` ranked dynamic `New Window` `#1` when unhidden, `#5` restoring native `File > New Window` when `rex::rex.client.client.window.new` was hidden in `_overrides.json`, and `#1` after cleanup; `bottom` & `centre` `onScreen: true`, `shellWidth: 520`).
 
 **Task #54 (2026-12-18 verification closeout, merged PRs #551 and #552):**
 - Confirmed the merged ordinary Finder App Pet path remains model-routed for `convert this to text
