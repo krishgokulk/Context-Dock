@@ -125,10 +125,7 @@ struct FinderServiceSelectionResult: Equatable {
 
         let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
         if let paths = pasteboard.propertyList(forType: filenamesType) as? [String], !paths.isEmpty {
-            return paths.compactMap { path in
-                let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-                return trimmed.isEmpty ? nil : URL(fileURLWithPath: trimmed)
-            }
+            return decodeLegacyFinderPaths(paths)
         }
 
         if let items = pasteboard.pasteboardItems, !items.isEmpty {
@@ -151,6 +148,14 @@ struct FinderServiceSelectionResult: Equatable {
         }
 
         return []
+    }
+
+    /// Ignore blank pasteboard entries without changing valid filename characters.
+    static func decodeLegacyFinderPaths(_ paths: [String]) -> [URL] {
+        paths.compactMap { path in
+            guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return URL(fileURLWithPath: path)
+        }
     }
 
     /// Finder Services/context-menu entry: opens selected Finder item(s) in DoraX Selection Scope.
