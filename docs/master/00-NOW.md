@@ -17,42 +17,12 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Task #65 is in progress** from tested baseline `98c098dff6ada3e57e9ca6dc0b0fd12dbd1d2d2f` on
-isolated branch `codex/issue-65`. The store fix distinguishes successful empty Rex catalogs from
-runner/parse failures: success replaces and persists the catalog, including empty; failure keeps
-the last known-good in-memory and disk catalog. Hidden dynamic actions no longer shadow native AX
-menu paths. A stale failed refresh now records an in-memory last-attempt time so repeated menu or
-search lookups do not tight-loop while preserving the last-good persisted timestamp. Focused Rex
-tests pass 12/12 and `./scripts/check.sh` passes. The production `catalog.py` contract was also
-checked with inert mocked Rex subprocesses: valid empty/no-app succeeds; nonzero, malformed,
-timeout, app-client failure, and missing-binary cases fail without emitting an empty envelope. The
-live Settings entry
-point was checked through Apps & Integrations → Rex → Live App Actions with a read-only filter for
-“Split Pane Right”; native Rex menu hide/unhide read-back remains blocked because Rex was not
-running and using the owner’s live catalog would violate the controlled-fixture hand-check scope.
-Leave this task unmerged until that native check is available.
-
-**Task #54 follow-up merged in PR #552** at `a6bf3f1b` (tested SHA `013a2411`). The fix keeps built-in Extract Text/OCR local and selectable, preserves explicit AI
-rows, and routes user-created Selection Scope extensions through their declared output mode with
-approval and failure handling. The focused Selection Scope suite passes 53/53. The merged #54
-code remains complete at `35f9a2bb`; this follow-up closes the newly observed extraction UX defect.
-The existing connected App Pet chat state prevents
-the pre-model saved-trigger matcher from claiming chat text, without changing explicit Selection
-Scope entry points. The reported Finder request and paraphrases are covered by focused regression
-cases. `CornerSelectionActionsTests` passed 52/52, the Debug build/check gate passed, CI run
-`50131927491` passed, and the merged canonical app reached Finder App Pet chat for the reported
-request with no `Shortcut: Trigger Rule` trace and no conversion. The owner-provided live screenshots
-verify the real global Control-S event opens DoraX Selection Scope and displays the one-file Finder
-card with Ask AI, Copy File, Open, Reveal in Finder, Copy Path and Compress. The CUA synthetic-key
-retry cannot reach the app's global event monitor and is not evidence against the product; the
-hotkey/card path is not skipped.
-
-The post-merge live check is recorded: physical Control-S opened Selection Scope for the disposable
-Finder fixture; Extract Text showed selectable local output with Copy/Back; Back restored the action
-list; and the Selection chip collapsed to DoraX Dock and reopened the same file-bound scope. No
-user-created extension was present in the live action list, so extension execution remains a
-tracked verification gap in #556. The native Finder context-menu entry is not claimed: the menu
-was inspected and contains no DoraX entry; Selection Scope's own card is the supported surface.
+**Queue synced at integration HEAD `f24c5ddd` (2026-12-21):** Tasks **#65** (PR #559, `6115be23`),
+**#557** (PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`), and **#554** (PR #562, `f24c5ddd`)
+are merged on `general-chat-agent` and recorded under *Done* below (with physical Finder right-click,
+Extension Studio live run, and inert Rex native menu read-back tracked in *Hand-check queue*).
+Next active queue items labeled `ready` for `/loop /builder`: **#50** (Plugins P1 leftovers) and
+**#49** (Corner folder hover card keyboard focus). No issue is currently `in-progress`.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
@@ -68,7 +38,7 @@ report preview excludes synthetic private data, and that nothing is sent without
 choosing to submit. Privacy hand-check completed 2026-12-17; no known B8 privacy blocker remains. #51 Global
 Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
 guard now keeps command/extension-only pools eligible for scoring.
-App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43 is closed below; the next open high-priority task is #54.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43, #54, #65, #554, #556, and #557 are closed below; the next queued tasks are #50 and #49.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -91,10 +61,10 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **After #65 native hand-check:** finish #54 evidence reconciliation if still needed; the local
-  extraction and Selection chip paths are live verified, with remaining follow-ups tracked in
-  #554, #556, and #557. Do not start another task while #65 is blocked on the native Rex check.
-- ~~**#554 Finder context-menu entry for DoraX Selection Scope**~~ — wired
+- **Ready in builder queue (`ready`):**
+  1. **#50 Plugins P1 leftovers:** fix unconditional `props["action"] = .string("set")` when `legacyAction` returns `nil` (`Context-Dock/Services/Plugins/PluginMigration.swift:250-253`), warm `PluginEssentials.seedIfNeeded()` / `PluginRegistry.shared` at app launch instead of first view read, and close remaining `PluginMigration` parity items (`PluginMigrationTests`).
+  2. **#49 Corner folder hover card keyboard focus:** ensure `CornerPinPreviewCard` (`Context-Dock/UI/CornerPinPreviewCard.swift:124`) / `PreviewFolderBrowser` (`Context-Dock/Preview/PreviewFolderBrowser.swift:100`) does not steal Dock resting-phase letter/arrow/Esc keys unless entered (`CornerPinPreviewCardTests`).
+- ~~**#554 Finder context-menu entry for DoraX Selection Scope**~~ — merged in PR #562 (`f24c5ddd`): wired
   `INFOPLIST_FILE = "Context-Dock/Info.plist"` in both Debug/Release configs, replaced the stale
   `searchWithContextDock` `NSServices` entry with `Open in DoraX Selection Scope`
   (`openFinderSelectionInScope`, scoped to `com.apple.finder`, `public.item`, `public.file-url`),
@@ -141,7 +111,7 @@ not assert its current CI or PR status.
   Both Copy Result runs exited 9. Clipboard change count stayed 1389. Removed both files
   and the Studio action and relaunched the same binary.
   [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
-- **#556 Verify user-created Selection Scope extensions end-to-end:** added the missing
+- ~~**#556 Verify user-created Selection Scope extensions end-to-end**~~ — merged in PR #561 (`fa7bd2ad`): added the missing
   `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio
   (`ExtensionStudioBoardCard`, `ExtensionStudioModel`), updated `FileSheetSubmodeView` to run
   user extensions via `executeResult` with failure fallback (never copies failed output),
@@ -163,6 +133,10 @@ not assert its current CI or PR status.
 
 ## Hand-check queue
 
+- **PR #562 (`#554 · Finder Services entry`):** Select 1 file and then 2 disposable files in Finder ▸ right-click ▸ Services ▸ `Open in DoraX Selection Scope`; verify Selection Scope opens with matching filenames and count. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
+- **PR #561 (`#556 · Selection Scope user extensions`):** Create a disposable extension in Extension Studio and run it from Selection Scope in both `Show Output` and `Copy Result` modes, plus a failing script verifying existing clipboard contents are preserved; delete test extension afterwards. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
+- **PR #559 (`#65 · Rex dynamic action refresh & hidden menus`):** With an inert Rex fixture running, toggle `Hide from Launcher` on a dynamic action in Settings ▸ Apps & Integrations ▸ Rex ▸ Live App Actions and confirm native AX menu paths are not shadowed. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
+
 - **After #73's core visual gate:** Freeform house-sketch follow-up (not a second active issue):
   test semantic paraphrases, correct board binding, preview/insert/verify, no duplicate and
   honest fallback. [Acceptance criteria](FREEFORM-SEMANTIC-APP-PET.md#delivery-sequence-and-acceptance).
@@ -177,6 +151,15 @@ not assert its current CI or PR status.
 - **PR #530:** Settings shortcut search and Show Launcher; create/edit a disposable Creator item across both hosts (expect one saved record and preserved scope); Advanced storage Clear names its target, Cancel preserves data. Update/launch: `cd ~/Developer/Context-Dock && git pull --ff-only && ./scripts/dev-run.sh`.
 
 ## Done (most recent first)
+
+**Tasks #554, #556, #557 (2026-12-20, merged PRs #562 `f24c5ddd`, #561 `fa7bd2ad`, #560 `a414274e`):**
+- **#554 (PR #562):** Wired `Context-Dock/Info.plist` `NSServices` (`Open in DoraX Selection Scope` / `openFinderSelectionInScope`), `NSUpdateDynamicServices()` on launch, pasteboard URL validation/dedup, and `FinderSelectionServiceTests` (10/10) + `SelectionScopeModelTests` (11/11); verified `pbs` registration and `NSPerformService` single/multi-file cards (physical Finder right-click tracked in *Hand-check queue*).
+- **#556 (PR #561):** Added `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio, wired `FileSheetSubmodeView` `executeResult` with copy-on-failure guard, receipts, and cancellation, and passed 76/76 focused tests (live Extension Studio run tracked in *Hand-check queue*).
+- **#557 (PR #560):** Added `SelectionScopeModel.isStandaloneVisible` and `CornerDockController.hidesChatForSelection` / `toggleStandaloneSelection(from:)` so standalone Selection Scope suppresses duplicate floating launcher elements while restoring prior Dock state on close.
+
+**Task #65 (2026-12-19, merged PR #559 `6115be23`, baseline `98c098df`):**
+- Distinguished successful empty Rex catalogs from runner/parse failures (success replaces/persists including empty; failure retains last known-good catalog and records an in-memory attempt timestamp to prevent retry tight-loops), and excluded hidden dynamic actions from shadowing native AX menu paths.
+- Focused Rex tests passed (11/11 in CI / 12/12 local + mocked `catalog.py` contract checks) and `./scripts/check.sh` passed; Settings ▸ Apps & Integrations ▸ Rex ▸ Live App Actions verified live (`Split Pane Right` filter + visibility menu); native running-Rex AX menu check tracked in *Hand-check queue*.
 
 **Task #54 (2026-12-18 verification closeout, merged PRs #551 and #552):**
 - Confirmed the merged ordinary Finder App Pet path remains model-routed for `convert this to text
@@ -1137,7 +1120,7 @@ Updated 2026-11-29: every engine and agent item above the release work is done �
 2. ~~**#134**~~ Settings-card follow-ups — done (follow-up 1 shipped earlier; follow-up 2 = shortcut keys in the card, PR #500).
 3. **1.0 release items** (order set 2026-11-29, see Decisions; **#36 B3 deferred to next month** while awaiting paid Developer ID certificate): ~~#34 B1 Onboarding~~ (PR #502) · ~~#35 B2 Settings~~ (PRs #503/#510) · #36 B3 Signed, notarized install + signed updates (held) · ~~#37 B4 Privacy~~ (PRs #513/#515/#516/#517) · ~~#40 B7 Accessibility~~ (PRs #537/#538) · ~~#38 B5 Receipts & history~~ (PR #540) · ~~#39 B6 Feedback~~ (PR #541) · ~~#41 B8 Crash reporting + usage counts~~ (privacy verification complete).
 4. **Agent harness hardening** complete: #508/#505/#504/#506/#507/#509 merged in #512/#514/#523/#525/#526/#527/#529; audit follow-up in #531. #41 B8, #51 Global Extensions verification, and #76 App Packs Stage 1 are complete.
-5. **Bugs and loose wiring:** #48 shipped plugins have no upgrade path · #50 Plugins P1 leftovers · #49 Corner folder hover card focus · #57 `GeneralChatScopeResolver` built but never called.
+5. **Bugs and loose wiring:** ~~#48 shipped plugins have no upgrade path~~ (`0c5024a8`, `PluginSeedUpgradeTests`) · **#50** Plugins P1 leftovers (`ready`) · **#49** Corner folder hover card focus (`ready`) · #57 `GeneralChatScopeResolver` Corner/legacy call-site audit (`GeneralChatWindowModel:1200` already wired in #339).
 
 Labs, after 1.0: ~~E9 / E9a~~ (#340 / PR #361), ~~E9b `/mods`~~ (#341 / PR #362), ~~E17 CLI learner~~ (#202 / PR #309), ~~E18 / E19 proactive watch mode~~ (#343 / PR #366); remaining: E10–E16 from the engine plan, plus the blueprint's "Later" items — undo log and dry-run preview for writes, latency targets (first token under ~1 s), a per-turn "what left the Mac" view, a model-upgrade gate (rerun E8 before any new default model). **#398** App Intents / Siri AI (macOS 27.3+, opens discoverability via "Hey Siri, open Context-Dock for Xcode" — post-1.0).
 
