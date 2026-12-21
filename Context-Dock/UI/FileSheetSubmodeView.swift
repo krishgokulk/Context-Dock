@@ -1341,7 +1341,7 @@ struct FileSheetSubmodeView: View {
                             .foregroundStyle(Color.accentColor)
                         Text(submode.isRunningExtension || isExtractingText
                             ? "Running \(submode.outputTitle)…"
-                            : "\(submode.outputTitle) · \(wordCount) words")
+                            : "\(submode.outputTitle) · \(wordCount) \(wordCount == 1 ? "word" : "words")")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
