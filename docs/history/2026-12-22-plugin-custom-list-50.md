@@ -15,3 +15,16 @@ The migration wrote singular `action`, which `PluginRowModel.make` ignored. A st
 - `scripts/corner.sh general` reported mode general, onScreen true. No message sent or conversation cleared. Global Search did not surface the fixture by name in this check. The native verification used Settings, and does not establish inline search or keyboard parity.
 - Removed the disposable pack, rows, receipt, export test and temporary build data. No existing plugin was edited.
 - Restored canonical integration Debug from `da93c374` at 14:12:12 GMT, PID 57131. First General request during startup timed out. Retry reported general on screen, then hide restored general off screen.
+
+## Global Search follow-up · tested code 1fa3a68ebff55588a4664f21ecfe00064317e688
+
+The fixture qualified for indexing. Startup seeds Essentials and warms the registry (`App/ILauncherApp.swift:276–279`). Both generated manifests were enabled in Installed. The first Open as Window command orders a new panel forward without making it key. Repeating that command brought the same panel into focus (`UI/Plugins/PluginWindow.swift:17–22,54`). Both panels rendered A50 and B50. This proves successful startup and panel access, but does not measure first-render latency.
+
+The absence is consistent with an existing Global Search conversion defect. The following paths are relative to `Context-Dock/` and unchanged from `da93c374`.
+
+1. `Services/GlobalSearchIndexBuilder.swift:407–414` enumerates all enabled, valid plugins. `Services/GlobalSearchService.swift:780–805` uses the manifest name and emits a plugin action. There is no pin, keyword, or scope prerequisite here. The live in-memory index was not instrumented.
+2. `Search/DockCore+GlobalContextActions.swift:191–199,1249–1261,2186–2200,2437–2452` converts indexed documents into the live result list. The plugin switch branch only assigns the icon. It never appends a result. The search for ZqfiftyPaths returned 35 rows, including unrelated menu commands. Native Down expanded the menu list. The fixture was absent, so Return was withheld.
+3. `UI/AppChatMenuBrowsing.swift:179–195` prefers nonempty live results over the direct document fallback. The later named-app supplement only admits cached menus (`UI/GlobalQuery.swift:258–266`). An actual plugin document could open inline via `UI/AppChatMenuBrowsing.swift:2571–2575`. The alternative strip route requires a saved Dock pin (`UI/Plugins/PluginStripTile.swift:218–228`). No user pin or global setting was changed.
+4. Inline B and keyboard activation remain unverified. The row renderer uses a tap gesture (`UI/Plugins/Components/PluginPanelViews.swift:137–139`). Enter runs a focused prompt row (`UI/AppChatMenuBrowsing.swift:2454–2468`), and entering a plugin scope clears prompt rows (1246–1256). Do not assume those keys select a plugin row.
+
+Separate follow-up outside #50: test the conversion with an enabled panel plugin and competing menu hits, preserve the plugin document identity through the result list, then verify inline click and keyboard routing with two inert rows. No search or keyboard code changed here.
