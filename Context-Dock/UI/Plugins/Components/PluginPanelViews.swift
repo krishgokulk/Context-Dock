@@ -33,9 +33,9 @@ struct PluginRowModel: Identifiable, Equatable {
                 let name = binding.text(object["action"])
                 guard !name.isEmpty else { return nil }
                 let resolved = object["value"].map { binding.resolve($0) }
-                return PluginRowAction(
-                    title: binding.text(object["title"]),
-                    request: PluginActionRequest(name: name, value: resolved))
+                var request = PluginActionRequest(name: name, value: resolved)
+                if object["value"] == .string("{{item}}") { request.rowIndex = index }
+                return PluginRowAction(title: binding.text(object["title"]), request: request)
             }
         let explicitID = binding.text(node.props["id"])
         let iconName = binding.text(node.props["icon"])

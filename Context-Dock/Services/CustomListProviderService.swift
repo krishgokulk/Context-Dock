@@ -50,6 +50,16 @@ struct CustomListRow: Identifiable {
         layout?.lowercased() == "compare" && (left != nil || right != nil)
     }
 
+    /// Both the legacy panel and migrated plugins resolve this only on activation.
+    static func openablePath(id: String?, icon: String?) -> String? {
+        for candidate in [id, icon].compactMap({ $0 }) {
+            guard candidate.hasPrefix("/") || candidate.hasPrefix("~") else { continue }
+            let path = (candidate as NSString).expandingTildeInPath
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        return nil
+    }
+
     init(id: String, title: String, subtitle: String?, badge: String?, icon: String?,
          layout: String? = nil, left: String? = nil, right: String? = nil,
          centerIcon: String? = nil, leftQuery: String? = nil, rightQuery: String? = nil,

@@ -24,7 +24,7 @@ enum PluginSchema {
     ]
 
     /// Built-in action types that are not one of `PluginScriptType`'s script interpreters.
-    static let builtInActionTypes: Set<String> = ["copy", "open", "reveal", "paste", "set"]
+    static let builtInActionTypes: Set<String> = ["copy", "open", "openRowPath", "reveal", "paste", "set"]
 
     /// Rebuilt once, not per `validate(_:)` call — a manifest can be validated many times
     /// (every reload, every Creator keystroke), and `try!` on a hardcoded pattern is only

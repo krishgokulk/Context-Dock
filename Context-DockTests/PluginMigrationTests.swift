@@ -73,25 +73,88 @@ struct PluginMigrationTests {
         #expect(row.props["leftQuery"] == .string("{{item.leftQuery}}"))
         #expect(row.props["rightQuery"] == .string("{{item.rightQuery}}"))
         #expect(row.props["centerAction"] == .string("{{item.centerAction}}"))
-        if !cmd.hasUndoAction {
-            #expect(row.props["action"] == .string("openRow"))
-            #expect(m.actions["openRow"]?.type == "open")
-            #expect(m.actions["openRow"]?.value == "{{item.id}}")
-        }
         #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
     }
 
-    @Test("A custom list with an aiPrompt undo script omits rowAction and openRow rather than mislabelling bash")
-    func customListAIPromptUndoDropsAction() throws {
+    private func listRequests(_ command: SystemCommand, rows: [[String: String]]) throws
+        -> (PluginManifest, [PluginActionRequest])
+    {
+        let manifest = PluginMigration.manifest(from: command)
+        let m = try JSONDecoder().decode(PluginManifest.self, from: JSONEncoder().encode(manifest))
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
+        let list = try #require(m.views.panel?.root)
+        let stdout = try rows.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+            .joined(separator: "\n")
+        let data = try PluginOutput.decode(stdout, format: .jsonl).get()
+        let binding = PluginBinding(data: try #require(data.objectValue))
+        let models = PluginListView.rowModels(for: list, binding: binding)
+        let sink = RecordingActionSink()
+        for model in models {
+            #expect(model.actions.count == 1)
+            PluginListView.perform(try #require(model.actions.first), sink: sink)
+        }
+        try #require(sink.requests.count == rows.count)
+        return (m, sink.requests)
+    }
+
+    @Test("A migrated list opens only the selected existing path, preferring id then icon")
+    func openSelectedRow() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("A.txt"), b = dir.appendingPathComponent("B #2.txt")
+        try Data().write(to: a)
+        try Data().write(to: b)
+        let command = SystemCommand(name: "Paths", icon: "folder", keywords: ["provider:custom"],
+                                    scriptType: "bash", script: "echo '{}'")
+        let (m, requests) = try listRequests(command, rows: [
+            ["title": "A", "id": a.path, "icon": b.path],
+            ["title": "B", "id": "opaque", "icon": b.path, "action": "run"],
+            ["title": "C", "id": "https://example.invalid", "icon": "folder"],
+        ])
+        let runtime = PluginRuntime()
+        var opened: [URL] = []
+        runtime.openFile = { opened.append($0); return true }
+        let result = await runtime.run(requests[1], manifest: m, inputs: PluginInputs(), origin: .user)
+        #expect(try result.get() == b.path)
+        #expect(opened.map(\.path) == [b.path])
+        for request in [requests[2], PluginActionRequest(name: "openRow", value: .string(a.path))] {
+            let rejected = await runtime.run(request, manifest: m, inputs: PluginInputs(), origin: .user)
+            #expect(throws: PluginRunFailure.self) { try rejected.get() }
+        }
+        let agent = await runtime.run(requests[0], manifest: m, inputs: PluginInputs(), origin: .agent)
+        #expect(throws: PluginRunFailure.self) { try agent.get() }
+        #expect(opened.count == 1)
+        _ = await runtime.run(requests[0], manifest: m, inputs: PluginInputs(), origin: .user)
+        #expect(opened.map(\.path) == [b.path, a.path])
+    }
+
+    @Test("An authored row script receives B's own id and title, never the open fallback")
+    func runSelectedRow() async throws {
+        let command = SystemCommand(name: "Rows", icon: "folder", keywords: ["provider:custom"],
+                                    scriptType: "bash", script: "echo '{}'", undoScriptType: "bash",
+                                    undoScript: #"printf '%s|%s' "$CD_ROW_ID" "$CD_ROW_TITLE""#)
+        let (m, requests) = try listRequests(command, rows: [
+            ["title": "A", "id": "one"], ["title": "B", "id": "two", "action": "openRow"], ["title": "C"],
+        ])
+        #expect(m.actions["openRow"] == nil)
+        let result = await PluginRuntime().run(requests[1], manifest: m, inputs: PluginInputs(), origin: .user)
+        #expect(try result.get() == "two|B")
+        let noID = await PluginRuntime().run(requests[2], manifest: m, inputs: PluginInputs(), origin: .user)
+        #expect(try noID.get() == "3|C")
+    }
+
+    @Test("Unsupported custom-list undo types never run or fall back", arguments: ["aiPrompt", "url", "file"])
+    func customListUnsupportedUndoDropsAction(_ type: String) throws {
         let cmd = SystemCommand(
             name: "AI List", icon: "list.bullet", keywords: ["provider:custom"],
             scriptType: "bash", script: "echo '{}'",
-            undoScriptType: "aiPrompt", undoScript: "Explain row")
+            undoScriptType: type, undoScript: "Explain row")
         let m = PluginMigration.manifest(from: cmd)
         let row = try #require(m.views.panel?.root.nodeProps["row"])
         #expect(m.actions["rowAction"] == nil)
         #expect(m.actions["openRow"] == nil)
-        #expect(row.props["action"] == nil)
+        #expect(row.props["actions"] == nil)
         #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
     }
 
