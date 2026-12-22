@@ -230,6 +230,7 @@ struct CornerSelectionActionsTests {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(model.localOutputText == "hello-sheet:fixture-input")
+        #expect(model.localOutputTitle == item.name)
         #expect(reported.last?.0 == "Ran Inert Sheet Fixture")
         #expect(reported.last?.1 == true)
         #expect(dock.ran.isEmpty)
@@ -289,6 +290,7 @@ struct CornerSelectionActionsTests {
         }
         #expect(copied == ["copied-ok"])
         #expect(model.localOutputText?.contains("boom-detail") == true)
+        #expect(model.localOutputTitle == "Extension failed: Inert Copy Fail")
         #expect(reported.last?.0 == "Inert Copy Fail failed")
         #expect(reported.last?.1 == false)
     }

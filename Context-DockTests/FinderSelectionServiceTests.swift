@@ -182,6 +182,15 @@ struct FinderSelectionServiceTests {
         #expect(urls.map(\.path) == ["/tmp/one.txt", "/tmp/two.pdf"])
     }
 
+    @Test("Legacy Finder paths preserve significant whitespace and reject blank entries")
+    func preservesLegacyFinderFilenameWhitespace() {
+        let paths = ["/tmp/report.txt ", "/tmp/report.txt", "/tmp/report.txt\n", "", " \t\n"]
+
+        let urls = ServicesProvider.decodeLegacyFinderPaths(paths)
+
+        #expect(urls.map(\.path) == Array(paths.prefix(3)))
+    }
+
     @Test("showCentredSelection ignores empty files and whitespace text")
     @MainActor
     func showCentredSelectionIgnoresEmptyInput() {

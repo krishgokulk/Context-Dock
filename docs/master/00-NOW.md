@@ -103,7 +103,43 @@ not assert its current CI or PR status.
   `.fileURL` pasteboard-item fallbacks, guarded `showCentredSelection` against empty input, and
   added focused tests (`FinderSelectionServiceTests` 10/10, `SelectionScopeModelTests` 11/11).
   Verified `pbs -dump_pboard` registration and live `NSPerformService` single- and multi-file
-  selection cards; physical Finder right-click menu click remains an owner visual check.
+  selection cards.
+  **2026-12-21 · [Draft PR #564](https://github.com/krishgokulk/Context-Dock/pull/564)**
+  at `6795633e874b0c487b41da3bf0950f95b5ced4dd` on `fix/554-legacy-filename`.
+  [CI attempt 2](https://github.com/krishgokulk/Context-Dock/actions/runs/50874990831/attempts/2)
+  passed 4,161 tests with zero failures or skips. Xcode 27 beta on the Mac required
+  profiles even with CI signing flags. A disposable test cache outside the checkout with
+  signing disabled passed build-for-testing and test-without-building, 78/78 (Finder
+  Service 11, Selection Scope 11, Corner Selection 56). The shared test database I/O
+  error remains unexplained. Local result: `/private/tmp/pr564.yGhoEI/focus.xcresult`.
+  Canonical Debug via `CODE_SIGNING_ALLOWED=NO ./scripts/dev-run.sh` at 19:34 GMT,
+  binary SHA-256 `159b6b7691ce010d144a49c2d40dad98ccf401059ff0c696b1973adf9d8bc79d`.
+  Finder right-click → Services → Open in DoraX Selection Scope showed `report.txt`
+  (11 bytes), its trailing-space sibling (23 bytes), and “2 files · Finder” with
+  `report.txt` and `second.txt`. Finder did not identify which pasteboard format it used.
+  The legacy decoder test covers significant whitespace separately. Studio Copy Result
+  action `Probe564` exited 9 after confirmation on one file. DoraX Selection displayed
+  “Extension failed: Probe564” and `PR564-EXIT9`. Clipboard change count stayed 1376.
+  Removed the action and files and relaunched the same binary. On the same binary (PID 68340),
+  Finder Services opened `DoraProbe564yx.txt` (16 bytes). Confirmed Studio actions in
+  standalone Selection Scope showed `PR564-SHOW-yx` under `Show564yx` and copied exactly
+  `PR564-COPY-yx` via `Copy564yx`. Global Search → `Fail564yx.txt` in the disposable
+  Downloads folder → Down → Right opened the separate file sheet with Back to results
+  and the Selection Scope mode picker. Clicking `Copy564yx` there ran its exit-9 branch
+  and showed “Extension failed: Copy564yx · 1 words” with `PR564-DIAG-yx`. The clipboard
+  still matched `PR564-COPY-yx` and change count stayed 1385. Removed both actions and
+  files and relaunched the same canonical binary at 19:43 GMT to clear cached actions.
+  **Word-count follow-up (2026-12-21)** on the same branch after `6795633e`.
+  The file-sheet heading now uses “word” only for one. A Swift check of the edited
+  expression passed for 0, 1 and 2. Focused Xcode tests passed 93/93 with no skips
+  (the three suites above plus FileRowStepInto and GlobalInlineAndStudio).
+  `scripts/check.sh` passed with the existing file-length warning. The canonical Debug
+  rebuild via `scripts/dev-run.sh` with signing disabled produced SHA-256
+  `b8120cfd22a55fd0ce40136579126d2cb53f0b0187ea45888beecf24d5ff9d10`.
+  Global Search → file row → Right → Selection Scope showed “Extension failed: Words564qp · 1 word”
+  for `SINGLE564` and “Extension failed: Words564qp · 2 words” for `DOUBLE564 diagnostic`.
+  Both Copy Result runs exited 9. Clipboard change count stayed 1389. Removed both files
+  and the Studio action and relaunched the same binary.
   [Issue #554](https://github.com/krishgokulk/Context-Dock/issues/554)
 - **#556 Verify user-created Selection Scope extensions end-to-end:** added the missing
   `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio

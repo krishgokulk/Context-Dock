@@ -434,7 +434,7 @@ extension AppChatPromptModel {
                     guard result.succeeded else {
                         var failed = self.fileSubmode ?? sub
                         failed.kind = .extractedText
-                        failed.outputTitle = userExt.name
+                        failed.outputTitle = "Extension failed: \(userExt.name)"
                         failed.customOutputText = result.output
                         failed.isRunningExtension = false
                         failed.returnToSelectionOnBack = true
@@ -470,6 +470,9 @@ extension AppChatPromptModel {
                 guard let self, !Task.isCancelled, self.fileSubmodeExtensionGeneration == generation else { return }
                 guard var current = self.fileSubmode, current.url == targetURL else { return }
                 current.customOutputText = result.output
+                if !result.succeeded {
+                    current.outputTitle = "Extension failed: \(userExt.name)"
+                }
                 current.isRunningExtension = false
                 self.fileSubmode = current
                 DockActionFeedback.showResult(
@@ -1338,7 +1341,7 @@ struct FileSheetSubmodeView: View {
                             .foregroundStyle(Color.accentColor)
                         Text(submode.isRunningExtension || isExtractingText
                             ? "Running \(submode.outputTitle)…"
-                            : "\(submode.outputTitle) · \(wordCount) words")
+                            : "\(submode.outputTitle) · \(wordCount) \(wordCount == 1 ? "word" : "words")")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
