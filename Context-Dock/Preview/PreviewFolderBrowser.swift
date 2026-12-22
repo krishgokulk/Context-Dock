@@ -20,6 +20,10 @@ struct PreviewFolderBrowser: View {
     /// Changes when the assistant's tools touched this folder, so the listing re-reads
     /// instead of showing what was there before the command ran.
     var reloadToken = 0
+    /// Whether this browser may take keyboard focus and handle arrows/Return/Space.
+    /// Defaults to `true` for standalone preview windows and Selection Scope; hover cards
+    /// gate this on pointer entry (`DockKeyRules.folderPreviewAcceptsKeyboard`).
+    var keyboardEnabled = true
 
     @AppStorage("previewFolderGridView") private var gridView = false
     @AppStorage("previewFolderSort") private var sortRaw = SortOrder.name.rawValue
@@ -97,16 +101,19 @@ struct PreviewFolderBrowser: View {
         .onChange(of: url) { _, _ in stack = [] }
         // Focusable so the panel is navigable, but without the ring: a focus halo around
         // the whole window read as the window being broken.
-        .focusable()
+        .focusable(keyboardEnabled)
         .focusEffectDisabled()
-        .onMoveCommand { move($0) }
+        .onMoveCommand { direction in
+            guard keyboardEnabled else { return }
+            move(direction)
+        }
         .onKeyPress(.return) {
-            guard let entry = selectedEntry else { return .ignored }
+            guard keyboardEnabled, let entry = selectedEntry else { return .ignored }
             activate(entry)
             return .handled
         }
         .onKeyPress(.space) {
-            guard let entry = selectedEntry, !entry.isDirectory else { return .ignored }
+            guard keyboardEnabled, let entry = selectedEntry, !entry.isDirectory else { return .ignored }
             peek(entry)
             return .handled
         }

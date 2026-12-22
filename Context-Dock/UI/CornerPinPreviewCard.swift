@@ -12,6 +12,7 @@ struct CornerPinPreviewCard: View {
     let pin: DockPin
     @ObservedObject var model: AppChatPromptModel
     @ObservedObject private var service = DockPinPreviewService.shared
+    @State private var pointerEnteredCard = false
 
     private typealias M = DockPinPreviewMetrics
 
@@ -36,10 +37,18 @@ struct CornerPinPreviewCard: View {
             width: size(preview).width,
             height: size(preview).height)
         // The card is part of the target: crossing from the icon onto it must not count as
-        // leaving, or it would vanish under the pointer.
-        .onHover { inside in model.windowRowHovered(inside) }
+        // leaving, or it would vanish under the pointer. Only entering the card itself hands
+        // keyboard browsing to its folder list (#49).
+        .onHover { inside in
+            pointerEnteredCard = inside
+            model.windowRowHovered(inside)
+        }
         .onAppear { refresh() }
-        .onChange(of: pin.id) { _, _ in refresh() }
+        .onDisappear { pointerEnteredCard = false }
+        .onChange(of: pin.id) { _, _ in
+            pointerEnteredCard = false
+            refresh()
+        }
     }
 
     private func size(_ preview: DockPinPreview?) -> CGSize {
@@ -121,7 +130,10 @@ struct CornerPinPreviewCard: View {
                 .help(isPinned ? "Unpin preview" : "Pin preview — keep it open")
             }
             .frame(height: M.headerHeight)
-            PreviewFolderBrowser(url: URL(fileURLWithPath: detail.path))
+            PreviewFolderBrowser(
+                url: URL(fileURLWithPath: detail.path),
+                keyboardEnabled: DockKeyRules.folderPreviewAcceptsKeyboard(
+                    pointerEnteredCard: pointerEnteredCard))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
