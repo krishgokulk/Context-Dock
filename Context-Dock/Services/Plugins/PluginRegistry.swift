@@ -23,11 +23,10 @@ struct InstalledPlugin: Identifiable, Equatable {
 final class PluginRegistry: ObservableObject {
     /// First access performs synchronous disk I/O on the main actor: directory
     /// enumeration, a JSON decode and a full schema validation per manifest, across every
-    /// pack root. That is tolerable only because nothing exercises this warm-up path yet —
-    /// a later phase must warm `shared` from `applicationDidFinishLaunching` rather than
-    /// let a view body touch it first. `CustomListProviderService`'s header explains why:
-    /// running work like this on the view-build path re-enters the view graph and aborts,
-    /// the same failure mode a subprocess launched mid-render hits there.
+    /// pack root. `configureProductionEnvironment()` warms `shared` at app launch (after
+    /// `PluginEssentials.seedIfNeeded()`) so view bodies never trigger this work during
+    /// rendering (`CustomListProviderService`'s header explains why mid-render work can
+    /// re-enter the view graph and abort).
     ///
     /// `Bundle.main.url(forResource: "Essentials", withExtension: nil, subdirectory:
     /// "Plugins")` returns nil unless the Essentials pack has been added to the target as

@@ -13,19 +13,17 @@
 // so they stay in `keywords` until a later phase gives them a home. Only `provider:`,
 // `refresh:` and `query:` are consumed.
 //
-// What this conversion drops (Phase 8 owns parity for these):
-//   - The custom-list row template here only carries title/subtitle/badge/icon (see
-//     `CustomListRow` in CustomListProviderService.swift), so a compare-layout row's
-//     `layout: "compare"`, `left`, `right`, `centerIcon`, `leftQuery`, `rightQuery` and
-//     `centerAction` are not migrated. Neither is the "no row-action script authored, but
-//     the row's id/icon is a real path → Enter opens it" fallback that
-//     `DockCore+ContextualActions.customListRowOpenablePath` provides at runtime for
-//     Global Commands.
-//   - The native-provider branch below returns immediately once it recognises the
-//     provider, so a native provider's own `interaction` (Wi-Fi and Bluetooth are declared
-//     as `"toggle"` in SystemCommands.swift, with a `valueScript` reflecting live state)
-//     and its `script` are never carried into the manifest — the manifest only records
-//     which native provider owns the panel, not how that provider's own toggle behaves.
+// What this conversion preserves vs. intentionally drops:
+//   - Custom-list row templates carry standard fields (`title`, `subtitle`, `badge`, `icon`)
+//     plus compare-row bindings (`layout`, `left`, `right`, `centerIcon`, `leftQuery`,
+//     `rightQuery`, `centerAction`) so JSONL rows produced at runtime do not lose metadata.
+//     When no row-action script is authored, `openRow` preserves the legacy "open the row's
+//     path" fallback via `{{item.id}}` (see `DockCore+ContextualActions.customListRowOpenablePath`).
+//   - Native providers (`wifi`, `bluetooth`, `windows`, `notepad`, `processes`) keep their
+//     `native` panel binding and also carry over their own `interaction`, `valueScript`
+//     (`data` with `.raw` format), and `script` (`actions["set"]` or `actions["run"]`).
+//   - An `aiPrompt` command has no `run` action shape, so its `successTitle`/`successMessage`
+//     are intentionally dropped.
 //
 // A caller converting a *list* of legacy items (not implemented in this phase — nothing
 // here has a batch API yet) is responsible for uniquifying the resulting ids before
@@ -214,7 +212,28 @@ enum PluginMigration {
             description: command.description, keywords: userKeywords(command.keywords))
 
         if let provider = nativeProvider(of: command) {
-            m.views.panel = PluginPanelView(root: PluginNode(component: "native", props: ["provider": .string(provider)]))
+            var props: [String: PluginValue] = ["provider": .string(provider)]
+            let trimmedValueScript = command.valueScript.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedScript = command.script.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch command.interactionType {
+            case .slider, .toggle:
+                props["interaction"] = .string(command.interactionType == .slider ? "slider" : "toggle")
+                if !trimmedValueScript.isEmpty {
+                    m.data = PluginDataSource(type: scriptType(command.scriptType), script: command.valueScript, format: .raw)
+                }
+                if !trimmedScript.isEmpty,
+                   let set = legacyAction(scriptType: command.scriptType, script: command.script, risk: .low) {
+                    m.actions["set"] = set
+                    props["action"] = .string("set")
+                }
+            case .none:
+                if !trimmedScript.isEmpty,
+                   let run = legacyAction(scriptType: command.scriptType, script: command.script, risk: .low) {
+                    m.actions["run"] = attachOutcomes(run, from: command, into: &m)
+                    m.primaryAction = "run"
+                }
+            }
+            m.views.panel = PluginPanelView(root: PluginNode(component: "native", props: props))
             return m
         }
 
@@ -228,10 +247,20 @@ enum PluginMigration {
             var row: [String: PluginValue] = [
                 "title": .string("{{item.title}}"), "subtitle": .string("{{item.subtitle}}"),
                 "badge": .string("{{item.badge}}"), "icon": .string("{{item.icon}}"),
+                "layout": .string("{{item.layout}}"),
+                "left": .string("{{item.left}}"), "right": .string("{{item.right}}"),
+                "centerIcon": .string("{{item.centerIcon}}"),
+                "leftQuery": .string("{{item.leftQuery}}"), "rightQuery": .string("{{item.rightQuery}}"),
+                "centerAction": .string("{{item.centerAction}}"),
             ]
-            if command.hasUndoAction, let rowAction = legacyAction(scriptType: command.undoScriptType, script: command.undoScript, risk: .low) {
-                m.actions["rowAction"] = rowAction
-                row["action"] = .string("rowAction")
+            if command.hasUndoAction {
+                if let rowAction = legacyAction(scriptType: command.undoScriptType, script: command.undoScript, risk: .low) {
+                    m.actions["rowAction"] = rowAction
+                    row["action"] = .string("rowAction")
+                }
+            } else {
+                m.actions["openRow"] = openAction(value: "{{item.id}}")
+                row["action"] = .string("openRow")
             }
             let filter = meta(command, prefix: "query:") == "live" ? "query" : "local"
             m.views.panel = PluginPanelView(root: PluginNode(component: "list", props: [
@@ -247,10 +276,11 @@ enum PluginMigration {
             if !command.valueScript.isEmpty {
                 m.data = PluginDataSource(type: scriptType(command.scriptType), script: command.valueScript, format: .raw)
             }
+            var props: [String: PluginValue] = ["value": .string("{{value}}")]
             if let set = legacyAction(scriptType: command.scriptType, script: command.script, risk: .low) {
                 m.actions["set"] = set
+                props["action"] = .string("set")
             }
-            var props: [String: PluginValue] = ["value": .string("{{value}}"), "action": .string("set")]
             if component == "slider" {
                 props["min"] = .number(command.sliderMin)
                 props["max"] = .number(command.sliderMax)
