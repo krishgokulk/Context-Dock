@@ -28,6 +28,83 @@ private func manifest(_ id: String, panel: Bool) throws -> PluginManifest {
 @Suite("Corner plugin board")
 @MainActor
 struct CornerPluginBoardTests {
+    @Test("Inline Return requires an explicit choice and never follows a changed row")
+    func keyboardSelection() throws {
+        let model = AppChatPromptModel(conversation: AppChatConversation())
+        let command = SystemCommand(name: "Fixture", icon: "folder", keywords: ["provider:custom"],
+                                    scriptType: "bash", script: "echo '{}'")
+        let panel = PluginMigration.manifest(from: command)
+        model.summonGlobalContext()
+        #expect(model.pluginListKeys == nil)
+        model.scopeIntoPlugin(panel)
+        let keys = try #require(model.pluginListKeys)
+        let list = try #require(panel.views.panel?.root)
+        let items: [PluginValue] = ["A", "B"].map { .object(["title": .string($0)]) }
+        let rows = PluginListView.rowModels(for: list, binding: PluginBinding(data: ["lines": .array(items)]))
+        try #require(rows.count == 2)
+        let sink = RecordingActionSink()
+        keys.sink = sink
+        keys.rows = rows
+        keys.runSelected()
+        keys.move(down: true)
+        keys.move(down: true)
+        #expect(keys.selected == 1)
+        keys.runSelected()
+        keys.runSelected()
+        #expect(sink.requests.map(\.value) == [items[1]])
+        keys.move(down: false)
+        model.queryChanged()
+        #expect(keys.selected == nil)
+        keys.move(down: false)
+        keys.rows = Array(rows.reversed())
+        keys.runSelected()
+        #expect(sink.requests.count == 1)
+        model.summonGlobalContext()
+        #expect(model.pluginListKeys == nil)
+    }
+
+    @Test("Live Global results keep a valid panel document and route it without running its action")
+    func indexedPluginRouting() throws {
+        let core = DockCore()
+        let panel = try manifest("fixture", panel: true)
+        let doc = GlobalSearchService.SearchDocument(plugin: panel, icon: nil)
+        var installed = InstalledPlugin(manifest: panel, packID: "fixture", folder: URL(fileURLWithPath: "/tmp"),
+                                        isEnabled: true, hasErrors: false)
+        func results(_ item: InstalledPlugin?) -> [SearchResult] {
+            core.searchResults(from: [doc, doc], query: "fixture", plugin: { _ in item })
+        }
+        #expect(results(nil).isEmpty)
+        installed.isEnabled = false
+        #expect(results(installed).isEmpty)
+        installed.isEnabled = true
+        installed.hasErrors = true
+        #expect(results(installed).isEmpty)
+        installed.hasErrors = false
+        var scoped = panel
+        scoped.targetApp = PluginTargetApp(bundleId: "example.app", name: "Example")
+        #expect(results(InstalledPlugin(manifest: scoped, packID: "fixture", folder: installed.folder,
+                                        isEnabled: true, hasErrors: false)).isEmpty)
+        let other = GlobalSearchService.SearchDocument(
+            id: "other", title: "Other", subtitle: "", bundleId: "", filePath: nil,
+            normalizedTitle: "other", titleWords: ["other"], acronym: "o", aliases: [],
+            aliasWords: [], sourceKind: .installed, rankingBoost: 0, icon: nil, usageTrackingKey: "other",
+            action: .launchPath("/nonexistent/Other.app"))
+        let mixed = core.searchResults(from: [other, doc], query: "fixture", plugin: { _ in installed })
+        #expect(mixed.map(\.id) == [other.id, doc.id])
+        let found = results(installed)
+        try #require(found.count == 1)
+        let pill = core.globalAppResultDockPill(found[0])
+        #expect(pill.searchDocumentID == doc.id)
+        let model = AppChatPromptModel(conversation: AppChatConversation())
+        model.pluginManifestLookup = { $0 == panel.id ? panel : nil }
+        model.searchDocumentLookup = { $0 == doc.id ? doc : nil }
+        model.summonGlobalContext()
+        model.rows = [.dock(pill)]
+        #expect(model.moveMenuFocus(by: 1))
+        #expect(model.runFocusedRow())
+        #expect(model.scopedPlugin?.id == panel.id)
+    }
+
 
     @Test("A panel plugin is stepped into; a one-shot is not")
     func whichPluginsStepIn() throws {
