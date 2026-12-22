@@ -145,6 +145,13 @@ struct CornerAppPinsTests {
         #expect(!model.canPinToApp(menuRow(["File", "Export as PDF…"])))
     }
 
+    @Test("App pin target display name returns the app name in an App Context Dock")
+    func pinTargetDisplayNameUsesAppNameInAppContextDock() {
+        let (store, _) = temporaryStore()
+        let model = scope(store, bundleID: "com.apple.Safari", name: "Safari")
+        #expect(model.pinTargetDisplayName(for: menuRow(["File", "Export as PDF…"])) == "Safari")
+    }
+
     @Test("A pinned tab leaves the live tabs and leads the bar as a pin")
     func aPinnedTabLeadsTheBar() throws {
         let (store, _) = temporaryStore()

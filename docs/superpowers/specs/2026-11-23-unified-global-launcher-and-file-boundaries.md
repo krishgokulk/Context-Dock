@@ -134,7 +134,7 @@ When the user summons the launcher (e.g. `⌥⌥` at center of display with 3 ap
 Adopting Context Dock pin menus directly into the unified surface replaces the separate dock with high-efficiency access points:
 1. **Frontmost App Satellite Micro-Pills (Prompt Bar, No Frontmost App Chip):**
    - In Global Context, the prompt bar stays clean (`🔍` + query field — **no** frontmost app icon/chip in the bar, per owner 2026-11-23).
-   - When the underlying frontmost app has pinned actions, up to 2–3 compact clickable micro-pills (`[ 📄 PDF ] [ 🔗 URL ]`) appear beside `🔍` in the resting bar and smoothly collapse when long queries are typed (`query.count >= 16`).
+   - When the underlying frontmost app has pinned actions, up to 2–3 compact clickable micro-pills (`[ 📄 PDF ] [ 🔗 URL ]`) appear at the **right (trailing) end** of the resting input field (owner 2026-12-22; moved from beside `🔍`), show a **hover `×` button** (plus right-click **Unpin**) to unpin directly, and smoothly collapse when typing begins (`!model.query.isEmpty`).
    - Clicking executes the command or adapter action with $0\text{ms}$ delay.
 2. **Results Board Elevation (`★ Pinned for <App>`):**
    - When the frontmost app has pinned items (`DockPinStore.shared.pins(forApp: bundleID)`), they appear at the top of the board with a distinct `📌` badge.

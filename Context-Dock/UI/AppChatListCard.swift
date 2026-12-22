@@ -1232,7 +1232,8 @@ struct AppChatListCard: View {
     private func pinMenu(for row: AppChatRow) -> some View {
         // In an app's Context Dock a row pins for that app: to its bar, not Global's.
         if model.canPinToApp(row) {
-            Button(model.isPinnedToApp(row) ? "Unpin from \(model.appName)" : "Pin to \(model.appName)") {
+            let targetName = model.pinTargetDisplayName(for: row)
+            Button(model.isPinnedToApp(row) ? "Unpin from \(targetName)" : "Pin to \(targetName)") {
                 model.toggleAppPin(row)
             }
         } else if let kind = DockPinKind(row: row) {

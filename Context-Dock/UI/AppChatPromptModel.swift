@@ -584,12 +584,15 @@ final class AppChatPromptModel: ObservableObject {
         // Same staleness, one copy away: the clipboard pill leads this row precisely
         // because copying is the thing that just happened, but nothing here noticed a
         // copy until the next keystroke recomputed the row anyway.
-        pinPillObservation = DockPinStore.shared.$pins
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.updateGlobalTyping(for: self.query)
-            }
+        pinPillObservation = Publishers.Merge(
+            DockPinStore.shared.$pins.map { _ in () },
+            DockPinStore.shared.$appPins.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            self.updateGlobalTyping(for: self.query)
+        }
         clipboardPillObservation = ClipboardPanelController.shared.model.$entries
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
