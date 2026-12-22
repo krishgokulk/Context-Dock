@@ -18,7 +18,7 @@
 //     plus compare-row bindings (`layout`, `left`, `right`, `centerIcon`, `leftQuery`,
 //     `rightQuery`, `centerAction`) so JSONL rows produced at runtime do not lose metadata.
 //     When no row-action script is authored, `openRow` preserves the legacy "open the row's
-//     path" fallback via `{{item.id}}` (see `DockCore+ContextualActions.customListRowOpenablePath`).
+//     path" fallback from the selected item (see `DockCore+ContextualActions.customListRowOpenablePath`).
 //   - Native providers (`wifi`, `bluetooth`, `windows`, `notepad`, `processes`) keep their
 //     `native` panel binding and also carry over their own `interaction`, `valueScript`
 //     (`data` with `.raw` format), and `script` (`actions["set"]` or `actions["run"]`).
@@ -253,14 +253,20 @@ enum PluginMigration {
                 "leftQuery": .string("{{item.leftQuery}}"), "rightQuery": .string("{{item.rightQuery}}"),
                 "centerAction": .string("{{item.centerAction}}"),
             ]
-            if command.hasUndoAction {
-                if let rowAction = legacyAction(scriptType: command.undoScriptType, script: command.undoScript, risk: .low) {
-                    m.actions["rowAction"] = rowAction
-                    row["action"] = .string("rowAction")
-                }
-            } else {
-                m.actions["openRow"] = openAction(value: "{{item.id}}")
-                row["action"] = .string("openRow")
+            // As in CustomListProviderService, only script interpreters run per row.
+            // An unsupported undo still suppresses the path fallback.
+            if command.undoScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                m.actions["openRow"] = PluginAction(type: "openRowPath", risk: .read)
+                row["actions"] = .array([.object([
+                    "title": .string("Open"), "action": .string("openRow"), "value": .string("{{item}}"),
+                ])])
+            } else if let action = legacyAction(scriptType: command.undoScriptType, script: command.undoScript, risk: .low),
+                      action.script != nil {
+                m.actions["rowAction"] = action
+                row["actions"] = .array([.object([
+                    "title": .string(command.undoTitle.isEmpty ? "Run" : command.undoTitle),
+                    "action": .string("rowAction"), "value": .string("{{item}}"),
+                ])])
             }
             let filter = meta(command, prefix: "query:") == "live" ? "query" : "local"
             m.views.panel = PluginPanelView(root: PluginNode(component: "list", props: [

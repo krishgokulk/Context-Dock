@@ -9,6 +9,9 @@ import Foundation
 struct PluginActionRequest: Equatable {
     let name: String
     let value: PluginValue?
+    /// The original zero-based position before filtering. Legacy lists without an id
+    /// expose the one-based position to their action scripts.
+    var rowIndex: Int?
 
     init(name: String, value: PluginValue? = nil) {
         self.name = name

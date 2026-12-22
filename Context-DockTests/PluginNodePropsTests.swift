@@ -97,6 +97,6 @@ struct PluginNodePropsTests {
         let manifest = PluginMigration.manifest(from: command)
         let list = try #require(manifest.views.panel?.root)
         let row = try #require(list.nodeProps["row"])
-        #expect(row.props["action"] == .string("rowAction"))
+        #expect(row.props["actions"]?.arrayValue?.first?.objectValue?["action"] == .string("rowAction"))
     }
 }

@@ -2183,7 +2183,8 @@ extension DockCore {
     }
 
     // Convert GlobalSearchService docs → SearchResult on @MainActor (needs closures + icons).
-    func searchResults(from docs: [GlobalSearchService.SearchDocument], query: String)
+    func searchResults(from docs: [GlobalSearchService.SearchDocument], query: String,
+                       plugin: @MainActor (String) -> InstalledPlugin? = { PluginRegistry.shared.plugin(id: $0) })
         -> [SearchResult]
     {
         var seen = Set<String>()
@@ -2195,8 +2196,18 @@ extension DockCore {
             // Resolve icon: prefer live running icon, fall back to doc's pre-cached icon
             let icon: NSImage?
             switch doc.action {
-            case .userExtension, .plugin:
-                icon = doc.icon
+            case .userExtension:
+                continue
+            case .plugin(let id):
+                guard plugin(id)?.globalSearchManifest != nil else { continue }
+                // The Corner resolves the original document to step into its board.
+                // Other hosts and one-shots use the existing explicit launch path.
+                results.append(SearchResult(
+                    title: doc.title, subtitle: doc.subtitle, icon: doc.icon,
+                    action: { GlobalContextRow.run(doc) }, score: doc.sourceKind.rawValue,
+                    type: .extensionCommand, filePath: nil, contactData: nil,
+                    showsTypeLabel: false, stableID: doc.id))
+                continue
             case .activatePID(let pid, let bundleId, let path):
                 let app =
                     runningRegularApps.first { $0.processIdentifier == pid }

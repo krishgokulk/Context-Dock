@@ -17,6 +17,14 @@ struct InstalledPlugin: Identifiable, Equatable {
     var hasErrors: Bool
 
     var id: String { manifest.id }
+
+    /// Check again when taking a result, since a plugin may have changed since indexing.
+    var globalSearchManifest: PluginManifest? {
+        let target = manifest.targetApp?.bundleId.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard isEnabled, !hasErrors, target.isEmpty || target.lowercased() == "global",
+              PluginLaunch.behaviour(for: manifest) != .nothing else { return nil }
+        return manifest
+    }
 }
 
 @MainActor
