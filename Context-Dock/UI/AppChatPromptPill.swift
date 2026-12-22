@@ -1385,10 +1385,6 @@ struct AppChatPromptPill: View {
                     .layoutPriority(1)
             }
 
-            if model.isGlobalScope, !model.isClipboardScope, !model.isInFileSubmode {
-                UnifiedFrontmostBar(model: model)
-            }
-
             ZStack(alignment: .leading) {
                 if model.isClipboardScope {
                     if clipboard.query.isEmpty {
@@ -1949,6 +1945,12 @@ struct AppChatPromptPill: View {
             // conversation's header keeps its own expand.
             // A field with "+" draws the pin beside it (above); only a search field — no
             // "+" — keeps it here at the end, under the pointer.
+            // Pinned items for the underlying frontmost app sit at the right end of the
+            // Global Context resting input field, with a hover × button to unpin.
+            if model.isGlobalScope, !model.isClipboardScope, !model.isInFileSubmode {
+                UnifiedFrontmostBar(model: model)
+            }
+
             if model.isSearchField, pointerInside, model.phase != .chat, model.fitsField {
                 surfaceControls
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
