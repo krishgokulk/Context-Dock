@@ -273,6 +273,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         PluginCapability.installApprovalProvider()
         // Safe one-time .zip backup & cleanup of pre-v3 legacy extension clutter.
         LegacyPluginCleanup.runOnceIfNeeded()
+        // Seed built-in Essentials plugins (e.g. Sleep) and warm PluginRegistry before any
+        // view body reads it, so first render never runs synchronous disk I/O or validation.
+        PluginEssentials.seedIfNeeded()
+        _ = PluginRegistry.shared
         // First-party .doraxpack v3/v2 packs: Finder, Safari, Mail, IINA, Antigravity + flagship packs.
         FirstPartyPacks.loadIfNeeded()
         // One-time migration of legacy user-installed packs to .doraxpack v2 folder format.

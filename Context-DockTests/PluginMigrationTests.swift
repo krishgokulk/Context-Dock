@@ -57,7 +57,7 @@ struct PluginMigrationTests {
         #expect(appearanceManifest.keywords.contains { $0.hasPrefix("presets:") })
     }
 
-    @Test("A provider:custom command becomes a jsonl list with its refresh")
+    @Test("A provider:custom command becomes a jsonl list with its refresh, compare bindings, and open fallback")
     func customListBecomesList() throws {
         let cmd = try #require(SystemCommandsRegistry.defaults.first { $0.name == "Top Memory" })
         let m = PluginMigration.manifest(from: cmd)
@@ -65,6 +65,34 @@ struct PluginMigrationTests {
         #expect(m.data?.refresh[.panel] == 3)
         #expect(m.views.panel?.root.component == "list")
         #expect(m.views.panel?.root.props["filter"] == .string("local"))
+        let row = try #require(m.views.panel?.root.nodeProps["row"])
+        #expect(row.props["layout"] == .string("{{item.layout}}"))
+        #expect(row.props["left"] == .string("{{item.left}}"))
+        #expect(row.props["right"] == .string("{{item.right}}"))
+        #expect(row.props["centerIcon"] == .string("{{item.centerIcon}}"))
+        #expect(row.props["leftQuery"] == .string("{{item.leftQuery}}"))
+        #expect(row.props["rightQuery"] == .string("{{item.rightQuery}}"))
+        #expect(row.props["centerAction"] == .string("{{item.centerAction}}"))
+        if !cmd.hasUndoAction {
+            #expect(row.props["action"] == .string("openRow"))
+            #expect(m.actions["openRow"]?.type == "open")
+            #expect(m.actions["openRow"]?.value == "{{item.id}}")
+        }
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
+    }
+
+    @Test("A custom list with an aiPrompt undo script omits rowAction and openRow rather than mislabelling bash")
+    func customListAIPromptUndoDropsAction() throws {
+        let cmd = SystemCommand(
+            name: "AI List", icon: "list.bullet", keywords: ["provider:custom"],
+            scriptType: "bash", script: "echo '{}'",
+            undoScriptType: "aiPrompt", undoScript: "Explain row")
+        let m = PluginMigration.manifest(from: cmd)
+        let row = try #require(m.views.panel?.root.nodeProps["row"])
+        #expect(m.actions["rowAction"] == nil)
+        #expect(m.actions["openRow"] == nil)
+        #expect(row.props["action"] == nil)
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
     }
 
     @Test("query:live makes the list filter by query")
@@ -74,14 +102,46 @@ struct PluginMigrationTests {
         #expect(m.views.panel?.root.props["filter"] == .string("query"))
     }
 
-    @Test("A native provider keeps its Swift panel through the native component")
+    @Test("A native provider keeps its Swift panel and preserves interaction, valueScript, and script")
     func nativeProvider() throws {
         let cmd = try #require(SystemCommandsRegistry.defaults.first { $0.name == "Wi-Fi" })
         #expect(PluginMigration.nativeProvider(of: cmd) == "wifi")
         let m = PluginMigration.manifest(from: cmd)
         #expect(m.views.panel?.root.component == "native")
         #expect(m.views.panel?.root.props["provider"] == .string("wifi"))
+        #expect(m.views.panel?.root.props["interaction"] == .string("toggle"))
+        #expect(m.views.panel?.root.props["action"] == .string("set"))
+        #expect(m.actions["set"] != nil)
+        #expect(m.data?.format == .raw)
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
+    }
+
+    @Test("A native provider without interaction or script stays minimal")
+    func nativeProviderMinimal() {
+        let cmd = SystemCommand(
+            name: "Windows", icon: "macwindow", keywords: ["provider:windows"],
+            scriptType: "bash", script: "")
+        let m = PluginMigration.manifest(from: cmd)
+        #expect(m.views.panel?.root.component == "native")
+        #expect(m.views.panel?.root.props["provider"] == .string("windows"))
+        #expect(m.views.panel?.root.props["interaction"] == nil)
+        #expect(m.views.panel?.root.props["action"] == nil)
         #expect(m.data == nil)
+        #expect(m.actions.isEmpty)
+        #expect(m.primaryAction == nil)
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
+    }
+
+    @Test("A native provider with a one-shot script preserves it as primaryAction")
+    func nativeProviderOneShotScript() {
+        let cmd = SystemCommand(
+            name: "Processes", icon: "cpu", keywords: ["provider:processes"],
+            scriptType: "bash", script: "open -a 'Activity Monitor'")
+        let m = PluginMigration.manifest(from: cmd)
+        #expect(m.views.panel?.root.props["provider"] == .string("processes"))
+        #expect(m.primaryAction == "run")
+        #expect(m.actions["run"]?.script == "open -a 'Activity Monitor'")
+        #expect(PluginSchema.validate(m).filter { $0.severity == .error }.isEmpty)
     }
 
     @Test("A slider command becomes a slider panel and a small widget over a raw value script")
@@ -94,6 +154,22 @@ struct PluginMigrationTests {
         #expect(m.views.panel?.root.props["action"] == .string("set"))
         #expect(m.actions["set"] != nil)
         if !cmd.valueScript.isEmpty { #expect(m.data?.format == .raw) }
+    }
+
+    @Test("A slider or toggle with an aiPrompt script omits props.action instead of emitting a dangling ref")
+    func sliderAndToggleAIPromptDropDanglingAction() {
+        for interaction in ["slider", "toggle"] {
+            let cmd = SystemCommand(
+                name: "AI \(interaction)", icon: "sparkles", keywords: [],
+                scriptType: "aiPrompt", script: "Adjust via AI",
+                interaction: interaction, valueScript: "echo 1")
+            let m = PluginMigration.manifest(from: cmd)
+            #expect(m.actions["set"] == nil)
+            #expect(m.views.panel?.root.props["action"] == nil)
+            #expect(m.views.widget?.root?.props["action"] == nil)
+            let errors = PluginSchema.validate(m).filter { $0.severity == .error }
+            #expect(errors.isEmpty, "\(interaction): \(errors.map(\.message))")
+        }
     }
 
     @Test("A one-shot command becomes a primaryAction; destructive ones carry medium risk")
