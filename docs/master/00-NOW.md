@@ -17,11 +17,12 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Queue synced at integration HEAD `f24c5ddd` (2026-12-21):** Tasks **#65** (PR #559, `6115be23`,
+**Queue synced at integration HEAD `8efda5c2` (2026-12-22):** Tasks **#65** (PR #559, `6115be23`,
 live running-Rex native AX menu hide/unhide verified in `#issuecomment-7876199881`), **#557**
-(PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`), and **#554** (PR #562, `f24c5ddd`) are
-merged on `general-chat-agent` and recorded under *Done* below (with optional owner visual checks
-for physical Finder right-click and Extension Studio script run in *Hand-check queue*).
+(PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`), **#554** (PR #562, `f24c5ddd`), and
+their follow-up verification fix **PR #564** (`8efda5c2`) are merged on `general-chat-agent` and
+recorded under *Done* below (live Finder right-click, `Show Output`, `Copy Result`, and exit-9
+failure heading checks verified on the rebuilt binary).
 Next active queue items labeled `ready` for `/loop /builder`: **#50** (Plugins P1 leftovers) and
 **#49** (Corner folder hover card keyboard focus). No issue is currently `in-progress`.
 
@@ -75,8 +76,8 @@ not assert its current CI or PR status.
   added focused tests (`FinderSelectionServiceTests` 10/10, `SelectionScopeModelTests` 11/11).
   Verified `pbs -dump_pboard` registration and live `NSPerformService` single- and multi-file
   selection cards.
-  **2026-12-21 · [Draft PR #564](https://github.com/krishgokulk/Context-Dock/pull/564)**
-  at `6795633e874b0c487b41da3bf0950f95b5ced4dd` on `fix/554-legacy-filename`.
+  **2026-12-21 · [PR #564](https://github.com/krishgokulk/Context-Dock/pull/564)**
+  (merged `8efda5c2`, 2026-12-22) at `6795633e874b0c487b41da3bf0950f95b5ced4dd` on `fix/554-legacy-filename`.
   [CI attempt 2](https://github.com/krishgokulk/Context-Dock/actions/runs/50874990831/attempts/2)
   passed 4,161 tests with zero failures or skips. Xcode 27 beta on the Mac required
   profiles even with CI signing flags. A disposable test cache outside the checkout with
@@ -134,9 +135,6 @@ not assert its current CI or PR status.
 
 ## Hand-check queue
 
-- **PR #562 (`#554 · Finder Services entry`):** Select 1 file and then 2 disposable files in Finder ▸ right-click ▸ Services ▸ `Open in DoraX Selection Scope`; verify Selection Scope opens with matching filenames and count. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
-- **PR #561 (`#556 · Selection Scope user extensions`):** Create a disposable extension in Extension Studio and run it from Selection Scope in both `Show Output` and `Copy Result` modes, plus a failing script verifying existing clipboard contents are preserved; delete test extension afterwards. Update/launch: `cd ~/Developer/Context-Dock && ./scripts/main.sh`.
-
 - **After #73's core visual gate:** Freeform house-sketch follow-up (not a second active issue):
   test semantic paraphrases, correct board binding, preview/insert/verify, no duplicate and
   honest fallback. [Acceptance criteria](FREEFORM-SEMANTIC-APP-PET.md#delivery-sequence-and-acceptance).
@@ -152,9 +150,10 @@ not assert its current CI or PR status.
 
 ## Done (most recent first)
 
-**Tasks #554, #556, #557 (2026-12-20, merged PRs #562 `f24c5ddd`, #561 `fa7bd2ad`, #560 `a414274e`):**
-- **#554 (PR #562):** Wired `Context-Dock/Info.plist` `NSServices` (`Open in DoraX Selection Scope` / `openFinderSelectionInScope`), `NSUpdateDynamicServices()` on launch, pasteboard URL validation/dedup, and `FinderSelectionServiceTests` (10/10) + `SelectionScopeModelTests` (11/11); verified `pbs` registration and `NSPerformService` single/multi-file cards (physical Finder right-click tracked in *Hand-check queue*).
-- **#556 (PR #561):** Added `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio, wired `FileSheetSubmodeView` `executeResult` with copy-on-failure guard, receipts, and cancellation, and passed 76/76 focused tests (live Extension Studio run tracked in *Hand-check queue*).
+**Tasks #554, #556, #557 (2026-12-20–22, merged PRs #564 `8efda5c2`, #562 `f24c5ddd`, #561 `fa7bd2ad`, #560 `a414274e`):**
+- **#554/#556 follow-up (PR #564, `8efda5c2`):** Preserved significant whitespace in legacy Finder Services paths, added explicit failure titles for Selection Extension runs without copying failed output, fixed singular word count in file-sheet output, passed CI (`4,161` tests) + focused `93/93`, and live-verified Finder right-click, `Show Output`, `Copy Result`, and exit-9 failure handling on the rebuilt binary.
+- **#554 (PR #562):** Wired `Context-Dock/Info.plist` `NSServices` (`Open in DoraX Selection Scope` / `openFinderSelectionInScope`), `NSUpdateDynamicServices()` on launch, pasteboard URL validation/dedup, and `FinderSelectionServiceTests` (10/10) + `SelectionScopeModelTests` (11/11); verified `pbs` registration and `NSPerformService` single/multi-file cards (physical Finder right-click verified in PR #564).
+- **#556 (PR #561):** Added `OutputPresentation` (`Show Output` / `Copy Result`) picker in Extension Studio, wired `FileSheetSubmodeView` `executeResult` with copy-on-failure guard, receipts, and cancellation, and passed 76/76 focused tests (live Extension Studio run verified in PR #564).
 - **#557 (PR #560):** Added `SelectionScopeModel.isStandaloneVisible` and `CornerDockController.hidesChatForSelection` / `toggleStandaloneSelection(from:)` so standalone Selection Scope suppresses duplicate floating launcher elements while restoring prior Dock state on close.
 
 **Task #65 (2026-12-19, merged PR #559 `6115be23`, tested commit `e4b54f72`, baseline `98c098df`):**
