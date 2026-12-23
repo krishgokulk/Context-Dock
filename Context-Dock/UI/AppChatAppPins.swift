@@ -40,6 +40,28 @@ extension AppChatPromptModel {
         return DockPinKind(appRow: row) != nil
     }
 
+    /// Display name of the app that `toggleAppPin(row)` will pin into — never "Global Context"
+    /// when Global Context delegates to a source app or `previousFrontmostApp`.
+    func pinTargetDisplayName(for row: AppChatRow) -> String {
+        if isAppContextDock { return appName }
+        guard let target = pinTargetBundleID(for: row), !target.isEmpty else { return appName }
+        if let front = AppDelegate.shared?.previousFrontmostApp,
+            front.bundleIdentifier == target,
+            let name = front.localizedName, !name.isEmpty
+        {
+            return name
+        }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: target).first,
+            let name = running.localizedName, !name.isEmpty
+        {
+            return name
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target) {
+            return url.deletingPathExtension().lastPathComponent
+        }
+        return appName
+    }
+
     /// Pins a Global row to the Dock, or unpins it when it already is — the list's right-click
     /// "Pin to Dock", shared with ⌘P.
     func toggleDockPin(_ row: AppChatRow) {

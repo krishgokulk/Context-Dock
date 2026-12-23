@@ -63,6 +63,7 @@ final class PluginRuntime: ObservableObject {
 
     @Published private(set) var states: [PluginDataKey: PluginDataState] = [:]
 
+    var openFile: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     private let runner = PluginScriptRunner()
     private var tickers: [String: Task<Void, Never>] = [:]
     /// What each plugin remembers. Folded into the inputs on every call, so a data script
@@ -188,6 +189,10 @@ final class PluginRuntime: ObservableObject {
 
         var scoped = withState(inputs, for: manifest)
         scoped.value = request.value
+        if let index = request.rowIndex, let item = request.value?.objectValue {
+            scoped.rowID = item["id"]?.stringValue ?? String(index + 1)
+            scoped.rowTitle = item["title"]?.stringValue ?? scoped.rowID
+        }
         let env = PluginEnvironment.build(inputs: scoped, host: .panel, widthClass: .regular)
 
         // A push that names a key remembers what was tapped on the way — the host does the
@@ -226,6 +231,15 @@ final class PluginRuntime: ObservableObject {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             return .success(text)
+        case "openRowPath":
+            guard origin == .user, request.rowIndex != nil, let item = request.value?.objectValue,
+                  let path = CustomListRow.openablePath(
+                    id: item["id"]?.stringValue, icon: item["icon"]?.stringValue)
+            else { return .failure(PluginRunFailure(message: "No local row path", kind: .blocked)) }
+            guard openFile(URL(fileURLWithPath: path)) else {
+                return .failure(PluginRunFailure(message: "Could not open row path", kind: .launch))
+            }
+            return .success(path)
         case "open":
             if let app = action.app {
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)

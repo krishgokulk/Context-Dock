@@ -514,6 +514,11 @@ struct AppChatPromptPill: View {
     /// unreachable by key (inventory F2). Where there is no layer that way (below the app,
     /// until the Media Dock moves in) the list opens as before.
     private func arrow(up: Bool) -> KeyPress.Result {
+        if let keys = model.pluginListKeys, model.query.isEmpty {
+            keys.move(down: !up)
+            model.touch()
+            return .handled
+        }
         // When conversation is actively visible on screen, ↓ on an empty field hides it.
         if !up, model.phase == .chat, model.query.isEmpty {
             if model.hideConversation() { return .handled }
@@ -1380,10 +1385,6 @@ struct AppChatPromptPill: View {
                     .layoutPriority(1)
             }
 
-            if model.isGlobalScope, !model.isClipboardScope, !model.isInFileSubmode {
-                UnifiedFrontmostBar(model: model)
-            }
-
             ZStack(alignment: .leading) {
                 if model.isClipboardScope {
                     if clipboard.query.isEmpty {
@@ -1478,6 +1479,10 @@ struct AppChatPromptPill: View {
                         // A chosen row runs — a command or an adapter action. On an app
                         // stepped into from Global with nothing typed, Return brings that app
                         // forward. Anything else is a question.
+                        if let keys = model.pluginListKeys, model.query.isEmpty {
+                            keys.runSelected()
+                            return
+                        }
                         if model.runFocusedRow() { return }
                         if model.activateSnapshotApp() { return }
                         // A command's list runs its chosen row, as Return does in the
@@ -1940,6 +1945,12 @@ struct AppChatPromptPill: View {
             // conversation's header keeps its own expand.
             // A field with "+" draws the pin beside it (above); only a search field — no
             // "+" — keeps it here at the end, under the pointer.
+            // Pinned items for the underlying frontmost app sit at the right end of the
+            // Global Context resting input field, with a hover × button to unpin.
+            if model.isGlobalScope, !model.isClipboardScope, !model.isInFileSubmode {
+                UnifiedFrontmostBar(model: model)
+            }
+
             if model.isSearchField, pointerInside, model.phase != .chat, model.fitsField {
                 surfaceControls
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))

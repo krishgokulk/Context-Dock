@@ -1261,7 +1261,7 @@ extension AppChatPromptModel {
     nonisolated static func panelPlugin(
         for doc: GlobalSearchService.SearchDocument,
         manifest: (String) -> PluginManifest? = { id in
-            MainActor.assumeIsolated { PluginRegistry.shared.plugin(id: id)?.manifest }
+            MainActor.assumeIsolated { PluginRegistry.shared.plugin(id: id)?.globalSearchManifest }
         }
     ) -> PluginManifest? {
         guard case .plugin(let id) = doc.action, let found = manifest(id),
@@ -2375,7 +2375,7 @@ extension AppChatPromptModel {
             GlobalSearchService.shared.document(withID: $0)
         },
         manifest: (String) -> PluginManifest? = { id in
-            MainActor.assumeIsolated { PluginRegistry.shared.plugin(id: id)?.manifest }
+            MainActor.assumeIsolated { PluginRegistry.shared.plugin(id: id)?.globalSearchManifest }
         }
     ) -> GlobalSearchService.SearchDocument? {
         guard let id = pill.searchDocumentID, let doc = lookup(id),

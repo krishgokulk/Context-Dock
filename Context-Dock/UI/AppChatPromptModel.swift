@@ -328,7 +328,7 @@ final class AppChatPromptModel: ObservableObject {
     }
     /// Where a plugin's manifest is found. A test swaps it.
     var pluginManifestLookup: (String) -> PluginManifest? = {
-        PluginRegistry.shared.plugin(id: $0)?.manifest
+        PluginRegistry.shared.plugin(id: $0)?.globalSearchManifest
     }
     /// The folders → has stepped into in the Finder scope, outermost first. Empty while the
     /// scope is a search. Backspace on an empty field climbs back out one at a time (C11, B3).
@@ -343,7 +343,12 @@ final class AppChatPromptModel: ObservableObject {
     @Published var scopedCommand: SystemCommand?
     /// The plugin this scope is showing, its panel drawn in the board above the field — from
     /// Global search, as a strip pin's card already was (owner 2026-09-28, inventory D6).
-    @Published var scopedPlugin: PluginManifest?
+    @Published var scopedPlugin: PluginManifest? {
+        didSet {
+            pluginListKeys = scopedPlugin?.views.panel?.root.component == "list" ? PluginListKeys() : nil
+        }
+    }
+    private(set) var pluginListKeys: PluginListKeys?
     /// Active `.doraxpack` v3 command running inside the unified 680 × 440 Result Sheet.
     @Published var scopedV3Command: DoraxBoundCommand?
     /// What the panel's assistant has been asked and has answered, while this scope is up.
@@ -579,12 +584,15 @@ final class AppChatPromptModel: ObservableObject {
         // Same staleness, one copy away: the clipboard pill leads this row precisely
         // because copying is the thing that just happened, but nothing here noticed a
         // copy until the next keystroke recomputed the row anyway.
-        pinPillObservation = DockPinStore.shared.$pins
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.updateGlobalTyping(for: self.query)
-            }
+        pinPillObservation = Publishers.Merge(
+            DockPinStore.shared.$pins.map { _ in () },
+            DockPinStore.shared.$appPins.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            self.updateGlobalTyping(for: self.query)
+        }
         clipboardPillObservation = ClipboardPanelController.shared.model.$entries
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -997,6 +1005,7 @@ final class AppChatPromptModel: ObservableObject {
     /// It also puts the suggestion list away — a typed question is not a browse — and
     /// brings it back if the field is cleared again.
     func queryChanged() {
+        pluginListKeys?.clear()
         lastTypedAt = Date()
         arrowedIntoListSinceLastEdit = false
         // Text → empty: the user cleared what they were looking for, so the sheet goes with

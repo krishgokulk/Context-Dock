@@ -162,6 +162,7 @@ struct CornerPluginCard: View {
             // the field itself, so two fingers here reach this view.
             ScrollView(.vertical, showsIndicators: false) {
                 PluginHostView(model: host)
+                    .environment(pin == nil ? model.pluginListKeys : nil)
             }
             .scrollBounceBehavior(.basedOnSize)
         }

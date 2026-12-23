@@ -33,9 +33,9 @@ struct PluginRowModel: Identifiable, Equatable {
                 let name = binding.text(object["action"])
                 guard !name.isEmpty else { return nil }
                 let resolved = object["value"].map { binding.resolve($0) }
-                return PluginRowAction(
-                    title: binding.text(object["title"]),
-                    request: PluginActionRequest(name: name, value: resolved))
+                var request = PluginActionRequest(name: name, value: resolved)
+                if object["value"] == .string("{{item}}") { request.rowIndex = index }
+                return PluginRowAction(title: binding.text(object["title"]), request: request)
             }
         let explicitID = binding.text(node.props["id"])
         let iconName = binding.text(node.props["icon"])
@@ -57,7 +57,30 @@ struct PluginRowModel: Identifiable, Equatable {
     }
 }
 
+/// Owned by one inline scope. A refresh must never redirect Return to a replacement row.
+@MainActor @Observable
+final class PluginListKeys {
+    var rows: [PluginRowModel] = [] {
+        didSet { selected = nil }
+    }
+    private(set) var selected: Int?
+    weak var sink: (any PluginActionSink)?
+
+    func move(down: Bool) {
+        selected = DockKeyRules.listArrow(down: down, focused: selected, count: rows.count)
+    }
+
+    func clear() { selected = nil }
+
+    func runSelected() {
+        guard let index = selected, let action = rows[index].actions.first else { return }
+        selected = nil
+        PluginListView.perform(action, sink: sink)
+    }
+}
+
 struct PluginListView: View {
+    @Environment(PluginListKeys.self) private var keys: PluginListKeys?
     let node: PluginNode
     let traits: HostTraits
     let binding: PluginBinding
@@ -98,6 +121,28 @@ struct PluginListView: View {
         let models = Self.rowModels(for: node, binding: binding, query: query)
         if models.isEmpty {
             PluginEmptyStateView(title: "No results", message: "", traits: traits)
+        } else if let keys {
+            ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
+                        let chosen = keys.selected == index
+                        PluginRowView(model: model, traits: traits, sink: sink)
+                            .background(chosen ? Color.accentColor.opacity(0.2) : Color.clear)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(([model.title, model.subtitle] + model.accessories)
+                                .filter { !$0.isEmpty }.joined(separator: ", "))
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
+                            .id(index)
+                    }
+                }
+                .onChange(of: keys.selected) { _, index in
+                    if let index { proxy.scrollTo(index) }
+                }
+                .onChange(of: models, initial: true) { _, rows in keys.rows = rows }
+                .onChange(of: sink.map(ObjectIdentifier.init), initial: true) { _, _ in keys.sink = sink }
+                .simultaneousGesture(TapGesture().onEnded { keys.clear() })
+                .onDisappear { keys.rows = [] }
+            }
         } else {
             VStack(spacing: 0) {
                 ForEach(models) { model in

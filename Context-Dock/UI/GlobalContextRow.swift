@@ -259,7 +259,7 @@ enum GlobalContextRow {
             break
 
         case .plugin(let id):
-            guard let manifest = PluginRegistry.shared.plugin(id: id)?.manifest else { break }
+            guard let manifest = PluginRegistry.shared.plugin(id: id)?.globalSearchManifest else { break }
             switch PluginLaunch.behaviour(for: manifest) {
             case .openPanel:
                 // A plugin with a panel IS that panel, so choosing it shows the panel rather
