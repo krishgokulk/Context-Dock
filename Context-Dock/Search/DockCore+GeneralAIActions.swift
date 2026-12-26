@@ -60,12 +60,10 @@ extension DockCore {
     }
 
     /// Whether `bundleId` has an explicit App Adapter or a bundle-scoped capability.
-    /// Checks `cap.appBundleID == bundleId` directly because `CapabilityRegistry.capabilities(for:)`
-    /// also returns global capabilities where `appBundleID == nil`.
     static func hasAppAdapterOrCapability(for bundleId: String) -> Bool {
         guard !bundleId.isEmpty else { return false }
         if AppAdapterManager.shared.adapter(for: bundleId) != nil { return true }
-        return CapabilityRegistry.shared.all.contains { $0.appBundleID == bundleId }
+        return CapabilityRegistry.shared.hasAppScopedCapabilities(for: bundleId)
     }
 
     /// Per-turn bundle IDs passed to `GeneralAIActionResolver`.
