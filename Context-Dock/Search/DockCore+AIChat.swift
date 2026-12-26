@@ -5127,6 +5127,20 @@ extension DockCore {
             }
             return clarification
         }
+        if scopedChatApp() == nil,
+            chatFocusApps.isEmpty,
+            case .ambiguous(let candidates) = resolvedTurnScope(for: actionQuery),
+            let clarification = CrossAppGeneralChatClarifier.ambiguousScopeQuestion(
+                candidates: candidates)
+        {
+            await MainActor.run {
+                aiMode.loadingStatus = nil
+                aiMode.pendingToolChips = ["No tools ran"]
+                aiMode.routerTrace.append(
+                    "Clarification required: ambiguous app (\(candidates.joined(separator: ", ")))")
+            }
+            return clarification
+        }
         if actionQuery == retryQuery,
             exactNamedApp == nil,
             HistorySourceClarificationStore.shared.hasPending(surface: historySurface),
