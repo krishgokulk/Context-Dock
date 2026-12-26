@@ -266,6 +266,14 @@ enum DockKeyRules {
         !appBundleID.isEmpty && !isGlobalScope && !isCLIScope && !isFinder
     }
 
+    // MARK: - Folder hover preview card keyboard gating (#49)
+
+    /// A folder hover card shown while resting over the Dock must not steal the Dock's
+    /// letter/arrow/Esc keys unless the pointer has actually entered the card.
+    static func folderPreviewAcceptsKeyboard(pointerEnteredCard: Bool) -> Bool {
+        pointerEnteredCard
+    }
+
     /// The nearest pill that is not a separator, walking from `start` by `step`; nil past
     /// either end.
     private static func firstPill(from start: Int, step: Int, _ separators: [Bool]) -> Int? {

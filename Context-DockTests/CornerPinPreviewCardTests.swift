@@ -30,4 +30,15 @@ struct CornerPinPreviewCardTests {
         #expect(AppChatPromptModel.previewTarget(hovered: .app(bundleID: "a"), pinnedPin: nil)
             == .app(bundleID: "a"))
     }
+
+    @Test func folderCardOnlyAcceptsKeyboardAfterPointerEntersCard() {
+        #expect(!DockKeyRules.folderPreviewAcceptsKeyboard(pointerEnteredCard: false))
+        #expect(DockKeyRules.folderPreviewAcceptsKeyboard(pointerEnteredCard: true))
+    }
+
+    @Test func previewFolderBrowserDefaultsToKeyboardEnabledAndHonorsOptOut() {
+        let url = URL(fileURLWithPath: "/tmp")
+        #expect(PreviewFolderBrowser(url: url).keyboardEnabled)
+        #expect(!PreviewFolderBrowser(url: url, keyboardEnabled: false).keyboardEnabled)
+    }
 }
