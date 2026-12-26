@@ -17,14 +17,14 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Queue synced at integration HEAD `da93c374` (2026-12-22):** Task **#50** (PR #565, `da93c374`),
-along with **#65** (PR #559, `6115be23`, live running-Rex native AX menu hide/unhide verified in
-`#issuecomment-7876199881`), **#557** (PR #560, `a414274e`), **#556** (PR #561, `fa7bd2ad`),
-**#554** (PR #562, `f24c5ddd`), and their follow-up verification fix **PR #564** (`8efda5c2`), are
-merged on `general-chat-agent` and recorded under *Done* below.
-Next active queue items labeled `ready` for `/loop /builder`: **#49** (Corner folder hover card
-keyboard focus) and **#57** (`GeneralChatScopeResolver` Corner / `DockCore` General Chat call-site
-audit & wiring). No issue is currently `in-progress`.
+**Queue synced at integration HEAD `1aa966ea` (2026-12-26):** PRs **#571** (`2e4be893`, Issue **#57**),
+**#568** (`84cf3bc3`, Issue **#49**), and **#570** (`1aa966ea`, Issue **#56** Half 2), along with earlier
+merges **#569** (`f2478a42`), **#567** (`4e938c6e`), and **#565** (`da93c374`), are merged on
+`general-chat-agent` and recorded under *Done* below.
+Next active queue item for `/loop /builder`: **#572** (`CapabilityRegistry.capabilities(for:)`
+returns global `appBundleID == nil` capabilities, causing `AppAccessPolicy.level(for:)` to report
+`.adapter` for arbitrary bundle IDs — discovered during PR #571 review). No issue is currently
+`in-progress`.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
@@ -40,7 +40,7 @@ report preview excludes synthetic private data, and that nothing is sent without
 choosing to submit. Privacy hand-check completed 2026-12-17; no known B8 privacy blocker remains. #51 Global
 Extensions and Global Command search is fixed and hand-checked 2026-12-17; the final early-exit
 guard now keeps command/extension-only pools eligible for scoring.
-App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43, #50, #54, #65, #554, #556, and #557 are closed below; the next queued tasks are #49 and #57.
+App Packs Stage 1 (#76) is implemented on `general-chat-agent` at `a75a8507` (Rex JSON event lifecycle, approval reconciliation, argv-safe pack fallback, and AppScopeCard transport UI). The gate passed; focused Rex tests passed 32/32, the full suite passed 4135/4135, and the committed Rex App Pet card was hand-checked stale → live from a real `rex run` event → disabled. Expiry/changed-target rejection is covered. #72 P5 is now closed; #51 is already verified complete. #43, #49, #50, #54, #57, #65, #554, #556, and #557 are closed below; the next queued task is #572.
 
 **Session closeout:** Log task, tested SHA, code evidence, tests/hand-checks actually run,
 remaining gaps and one next action. Distinguish present in checkout from runtime-verified.
@@ -63,9 +63,12 @@ not assert its current CI or PR status.
 
 ## Queued (next)
 
-- **Ready in builder queue (`ready`):**
-  1. **#49 Corner folder hover card keyboard focus:** ensure `CornerPinPreviewCard` (`Context-Dock/UI/CornerPinPreviewCard.swift:124`) / `PreviewFolderBrowser` (`Context-Dock/Preview/PreviewFolderBrowser.swift:100`) does not steal Dock resting-phase letter/arrow/Esc keys unless entered (`CornerPinPreviewCardTests`).
-  2. **#57 Wire `GeneralChatScopeResolver` into Corner / `DockCore` General Chat paths:** audit and wire `GeneralChatScopeResolver` across `Context-Dock/Search/DockCore+GeneralAIActions.swift` (`chatGrantedBundleIds()`) and `Context-Dock/Search/DockCore+AIChat.swift:5118` (`CrossAppGeneralChatClarifier`) (`GeneralChatWindowModel.swift:1099-1122` is already wired from `#339`), keeping explicit user focus precedence without widening `AppAccessPolicy`.
+- **Ready in builder queue:**
+  1. **#572 `CapabilityRegistry.capabilities(for:)` / `AppAccessPolicy.level(for:)` scope leak:** `AICapabilityRegistry.swift:224-230` includes global `appBundleID == nil` capabilities, so `AppAccessPolicy.level(for:)` (`AppAccessLevel.swift:47`) reports `.adapter` for arbitrary bundle IDs whenever any global capability is registered. Audit bundle-specific vs bundle+global callers and add a strict bundle-scoped check (`[Issue #572](https://github.com/krishgokulk/Context-Dock/issues/572)`).
+  2. **Follow-ups after #572:** **#48** (shipped plugins upgrade path), **#56** Half 1 (`menuSnapshotEvidence` snapshot age cutoff decision), and **#343** (`App Pets 6/6`, milestone `1.0`).
+- ~~**#49 Corner folder hover card keyboard focus**~~ — merged in PR #568 (`84cf3bc3`): gated `PreviewFolderBrowser` keyboard browsing on `DockKeyRules.folderPreviewAcceptsKeyboard(pointerEnteredCard:)` inside `CornerPinPreviewCard`.
+- ~~**#57 Wire `GeneralChatScopeResolver` into Corner / `DockCore` General Chat paths**~~ — merged in PR #571 (`2e4be893`): wired `GeneralChatScopeResolver` and `CrossAppGeneralChatClarifier.ambiguousScopeQuestion(candidates:)` into `DockCore+GeneralAIActions.swift` / `DockCore+AIChat.swift` with `hasAppAdapterOrCapability(for:)` avoiding the #572 quirk.
+- ~~**#56 (Half 2) Clarify turn prepared log for no-native-tools providers**~~ — merged in PR #570 (`1aa966ea`): updated `AgentToolRegistry.swift` log line + added offline `ToolLessTypedInvocationTests`. Half 1 (snapshot age label vs gate) remains open in #56.
 - ~~**#50 Plugins P1 leftovers**~~ — merged in PR #565 (`da93c374`): gated `props["action"] = .string("set")` on `legacyAction(...) != nil` (`PluginMigration.swift`), warmed `PluginEssentials.seedIfNeeded()` and `PluginRegistry.shared` at launch (`ILauncherApp.configureProductionEnvironment()`), closed `PluginMigration` parity for native providers and custom-list compare/fallback actions, and passed 58/58 focused plugin migration/schema/props tests + `check.sh`.
   [Issue #50](https://github.com/krishgokulk/Context-Dock/issues/50)
 - ~~**#554 Finder context-menu entry for DoraX Selection Scope**~~ — merged in PR #562 (`f24c5ddd`): wired
@@ -152,9 +155,11 @@ not assert its current CI or PR status.
 
 ## Done (most recent first)
 
+- **PR #570 (`1aa966ea`, 2026-12-26):** Issue #56 (Half 2) — clarified `turn prepared` log for no-native-tools providers in `AgentToolRegistry.swift` and added offline `ToolLessTypedInvocationTests`.
+- **PR #568 (`84cf3bc3`, 2026-12-26):** Issue #49 — gated `PreviewFolderBrowser` keyboard focus on pointer entry via `DockKeyRules.folderPreviewAcceptsKeyboard(pointerEnteredCard:)` (`CornerPinPreviewCardTests`). Post-merge live build launched cleanly (`./scripts/dev-run.sh`, `pid 75491`, `bottom`/`general` `onScreen: true`, `shellWidth: 520`); physical pointer hover over a folder pin still requires manual pointer interaction.
+- **PR #571 (`2e4be893`, 2026-12-26):** Issue #57 — wired `GeneralChatScopeResolver` into `DockCore+GeneralAIActions.swift` and `CrossAppGeneralChatClarifier.ambiguousScopeQuestion(candidates:)` into `DockCore+AIChat.swift` (`GeneralChatScopeResolverTests`, `CrossAppGeneralChatClarifierTests`). Worked around `CapabilityRegistry.capabilities(for:)` global-capability quirk directly; filed follow-up issue **#572**. Post-merge `corner.sh general` opened cleanly (`shellWidth: 520`, `mode: "general"`); live model ambiguity prompt was not sent because the owner's thread was open on ChatGPT Plan usage-limit error.
 - **PR #569 (`f2478a42`, 2026-12-22):** Moved pinned micro-pills to the right end of `UnifiedFrontmostBar` with hover unpin `×` (`CornerAppPinsTests`).
 - **PR #567 (`4e938c6e`, 2026-12-22):** Task #50 — dispatched the selected row in migrated custom lists and routed eligible plugin results into Global Search.
-- **PR #568 (ready, pending CI):** Issue #49 — gate folder hover card keyboard focus on pointer entry (`fix/49-folder-hover-card-keys`; GitHub macOS arm64 runner timed out twice after 15m2s on run `51430807265`, not merged yet).
 
 **Task #50 (2026-12-22, merged PR #565 `da93c374`):**
 - Fixed dangling `props["action"] = .string("set")` on slider/toggle migration in `PluginMigration.swift` when `legacyAction` returns `nil` (avoiding `PluginSchema` rule-4 errors on `aiPrompt`).
