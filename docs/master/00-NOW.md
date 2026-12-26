@@ -152,6 +152,10 @@ not assert its current CI or PR status.
 
 ## Done (most recent first)
 
+- **PR #569 (`f2478a42`, 2026-12-22):** Moved pinned micro-pills to the right end of `UnifiedFrontmostBar` with hover unpin `×` (`CornerAppPinsTests`).
+- **PR #567 (`4e938c6e`, 2026-12-22):** Task #50 — dispatched the selected row in migrated custom lists and routed eligible plugin results into Global Search.
+- **PR #568 (ready, pending CI):** Issue #49 — gate folder hover card keyboard focus on pointer entry (`fix/49-folder-hover-card-keys`; GitHub macOS arm64 runner timed out twice after 15m2s on run `51430807265`, not merged yet).
+
 **Task #50 (2026-12-22, merged PR #565 `da93c374`):**
 - Fixed dangling `props["action"] = .string("set")` on slider/toggle migration in `PluginMigration.swift` when `legacyAction` returns `nil` (avoiding `PluginSchema` rule-4 errors on `aiPrompt`).
 - Warmed `PluginEssentials.seedIfNeeded()` and `PluginRegistry.shared` at app launch in `ILauncherApp.configureProductionEnvironment()` so first view render avoids synchronous disk enumeration/validation.

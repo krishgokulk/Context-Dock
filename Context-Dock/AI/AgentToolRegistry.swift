@@ -505,11 +505,11 @@ final class AgentToolRegistry {
             isLiveCLI: isLiveCLI)
         if provider != nil || allowedToolNames != nil || surfaceReadsOnly {
             DoraXTurnLog.record(
-                "turn prepared — provider=\(provider?.rawValue ?? "default") "
-                + "nativeTools=\(provider?.supportsNativeTools ?? true) "
-                + "effect=\(resolvedEffect.rawValue) "
-                + "readsOnly=\(surfaceReadsOnly) "
-                + "allowed=\(allowedToolNames.map { $0.sorted().joined(separator: ",") } ?? "all")")
+                Self.turnPreparedLogLine(
+                    provider: provider,
+                    allowedToolNames: allowedToolNames,
+                    surfaceReadsOnly: surfaceReadsOnly,
+                    effect: resolvedEffect))
         }
         callsByTurn[token] = [:]
         settledByTurn[token] = []
@@ -531,6 +531,24 @@ final class AgentToolRegistry {
             TaskRunStore.current.unregisterTurn(evicted)
         }
         return token
+    }
+
+    /// Formats the `turn prepared` log line, noting when `allowedToolNames` is not sent because
+    /// the provider does not support native tools (#56).
+    static func turnPreparedLogLine(
+        provider: AIProvider?,
+        allowedToolNames: Set<String>?,
+        surfaceReadsOnly: Bool,
+        effect: TurnEffect
+    ) -> String {
+        let supportsNativeTools = provider?.supportsNativeTools ?? true
+        let allowed = allowedToolNames.map { $0.sorted().joined(separator: ",") } ?? "all"
+        let suffix = supportsNativeTools ? "" : " (not sent: provider has no native tools)"
+        return "turn prepared — provider=\(provider?.rawValue ?? "default") "
+            + "nativeTools=\(supportsNativeTools) "
+            + "effect=\(effect.rawValue) "
+            + "readsOnly=\(surfaceReadsOnly) "
+            + "allowed=\(allowed)\(suffix)"
     }
 
     /// Marks whether an already-open turn is actively running a CLI process so eviction skips it.
