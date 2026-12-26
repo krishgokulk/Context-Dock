@@ -30,4 +30,21 @@ struct CrossAppGeneralChatClarifierTests {
             query: "I visited a useful page for our project",
             namedApp: nil) == nil)
     }
+
+    @Test func ambiguousScopeQuestionNamesTwoCompetingApps() {
+        let answer = CrossAppGeneralChatClarifier.ambiguousScopeQuestion(
+            candidates: ["Mail", "Notes"])
+        #expect(answer == "Which app should I use for this — **Mail** or **Notes**? Pick one and I’ll run it there.")
+    }
+
+    @Test func ambiguousScopeQuestionNamesThreeOrMoreApps() {
+        let answer = CrossAppGeneralChatClarifier.ambiguousScopeQuestion(
+            candidates: ["Files", "Mail", "Notes"])
+        #expect(answer == "Which app should I use for this — **Files**, **Mail**, or **Notes**? Pick one and I’ll run it there.")
+    }
+
+    @Test func ambiguousScopeQuestionReturnsNilForEmptyCandidates() {
+        #expect(CrossAppGeneralChatClarifier.ambiguousScopeQuestion(candidates: []) == nil)
+        #expect(CrossAppGeneralChatClarifier.ambiguousScopeQuestion(candidates: ["  "]) == nil)
+    }
 }

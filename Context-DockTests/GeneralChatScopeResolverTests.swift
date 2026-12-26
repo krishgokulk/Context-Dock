@@ -239,3 +239,93 @@ struct GeneralChatScopeInventoryTests {
         #expect(inventory[0].vocabulary.contains("email"))
     }
 }
+
+@MainActor
+struct GeneralChatScopeWiringTests {
+    private let installed = [
+        InstalledApplicationEntry(
+            bundleId: "com.apple.mail",
+            name: "Mail",
+            url: URL(fileURLWithPath: "/System/Applications/Mail.app"),
+            icon: nil),
+        InstalledApplicationEntry(
+            bundleId: "com.apple.Notes",
+            name: "Notes",
+            url: URL(fileURLWithPath: "/System/Applications/Notes.app"),
+            icon: nil),
+    ]
+
+    private let contestedInventory = [
+        GeneralChatScopeResolver.Candidate(
+            bundleId: "com.apple.mail",
+            name: "Mail",
+            vocabulary: ["mail", "invoice"]),
+        GeneralChatScopeResolver.Candidate(
+            bundleId: "com.apple.Notes",
+            name: "Notes",
+            vocabulary: ["notes", "invoice"]),
+    ]
+
+    @Test func installedAppBundleIdMatchesCaseInsensitivelyAndDropsMisses() {
+        #expect(
+            DockCore.installedAppBundleId(for: "  mail ", installedApps: installed)
+                == "com.apple.mail")
+        #expect(
+            DockCore.installedAppBundleId(for: "NOTES", installedApps: installed)
+                == "com.apple.Notes")
+        #expect(
+            DockCore.installedAppBundleId(for: "Uninstalled App", installedApps: installed)
+                == nil)
+        #expect(
+            DockCore.installedAppBundleId(for: "   ", installedApps: installed)
+                == nil)
+    }
+
+    @Test func explicitFocusListWinsOverAmbiguousInventory() {
+        let core = DockCore()
+        core.chatFocusApps = [
+            GeneralChatFocusApp(name: "Notes", bundleId: "com.apple.Notes")
+        ]
+
+        #expect(
+            core.resolvedTurnScope(for: "find my invoice", inventory: contestedInventory)
+                == .resolved(["com.apple.Notes"]))
+        #expect(
+            core.turnGrantedBundleIds(
+                for: "find my invoice",
+                resolution: .ambiguous(candidates: ["Mail", "Notes"]))
+                == ["com.apple.Notes"])
+    }
+
+    @Test func emptyFocusListSurfacesAmbiguityAndGrantsNothing() {
+        let core = DockCore()
+        core.chatFocusApps = []
+
+        #expect(
+            core.resolvedTurnScope(for: "find my invoice", inventory: contestedInventory)
+                == .ambiguous(candidates: ["Mail", "Notes"]))
+        #expect(
+            core.turnGrantedBundleIds(
+                for: "find my invoice",
+                resolution: .ambiguous(candidates: ["Mail", "Notes"]))
+                .isEmpty)
+        #expect(
+            core.turnGrantedBundleIds(
+                for: "do something unknown",
+                resolution: .unresolved)
+                .isEmpty)
+    }
+
+    @Test func resolverNeverWidensAppAccessPolicyForNonAdapterBundle() {
+        let core = DockCore()
+        core.chatFocusApps = []
+        let fakeBundleId = "com.example.no-adapter-test-app"
+
+        #expect(!DockCore.hasAppAdapterOrCapability(for: fakeBundleId))
+        #expect(
+            core.turnGrantedBundleIds(
+                for: "open something",
+                resolution: .resolved([fakeBundleId]))
+                .isEmpty)
+    }
+}

@@ -24,6 +24,65 @@ extension DockCore {
         Set(chatFocusApps.map(\.bundleId))
     }
 
+    /// Case-insensitive display-name lookup against the installed applications catalog.
+    /// Drops misses (`nil`) rather than guessing a bundle id.
+    static func installedAppBundleId(
+        for name: String,
+        installedApps: [InstalledApplicationEntry]? = nil
+    ) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let apps = installedApps ?? InstalledApplicationsCatalog.cachedInstalledApps()
+        return apps.first { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }?.bundleId
+    }
+
+    /// Live General Chat capability inventory mapped to installed bundle IDs.
+    func generalChatScopeInventory() -> [GeneralChatScopeResolver.Candidate] {
+        let installed = InstalledApplicationsCatalog.cachedInstalledApps()
+        return GeneralChatScopeResolver.inventory(
+            from: CapabilityCatalog.allRecords(),
+            bundleId: { Self.installedAppBundleId(for: $0, installedApps: installed) })
+    }
+
+    /// Resolves the scope for a turn using `GeneralChatScopeResolver.scope`.
+    /// Explicit surface scope (`scopedChatApp()`) and explicit focus (`chatFocusApps`) win outright.
+    func resolvedTurnScope(
+        for query: String,
+        inventory: [GeneralChatScopeResolver.Candidate]? = nil
+    ) -> GeneralChatScopeResolver.Resolution {
+        if let scoped = scopedChatApp() {
+            return .resolved([scoped.bundleId])
+        }
+        return GeneralChatScopeResolver.scope(
+            request: query,
+            focused: chatFocusApps.map(\.bundleId),
+            inventory: inventory ?? generalChatScopeInventory())
+    }
+
+    /// Whether `bundleId` has an explicit App Adapter or a bundle-scoped capability.
+    /// Checks `cap.appBundleID == bundleId` directly because `CapabilityRegistry.capabilities(for:)`
+    /// also returns global capabilities where `appBundleID == nil`.
+    static func hasAppAdapterOrCapability(for bundleId: String) -> Bool {
+        guard !bundleId.isEmpty else { return false }
+        if AppAdapterManager.shared.adapter(for: bundleId) != nil { return true }
+        return CapabilityRegistry.shared.all.contains { $0.appBundleID == bundleId }
+    }
+
+    /// Per-turn bundle IDs passed to `GeneralAIActionResolver`.
+    /// Preserves explicit user grants verbatim and only adds resolver-proposed IDs that
+    /// already have an explicit adapter or bundle-scoped capability so nothing widens
+    /// `AppAccessPolicy`.
+    func turnGrantedBundleIds(
+        for query: String,
+        resolution: GeneralChatScopeResolver.Resolution? = nil
+    ) -> Set<String> {
+        let explicit = chatGrantedBundleIds()
+        guard explicit.isEmpty else { return explicit }
+        let resolved = resolution ?? resolvedTurnScope(for: query)
+        guard case .resolved(let ids) = resolved else { return [] }
+        return Set(ids.filter(Self.hasAppAdapterOrCapability(for:)))
+    }
+
     /// The app this chat surface is scoped to, when it is a real app scope. Context Dock's
     /// frontmost-app chat ("Chat with Safari") names the app in the surface, so the resolver
     /// can target it without the user repeating the name in every sentence.
@@ -437,7 +496,8 @@ extension DockCore {
     /// answer when the query was handled as a DoraX action, or nil to fall through
     /// to the normal provider pipeline.
     func generalAIExecutableActionAnswer(query: String) async -> String? {
-        let scoped = await MainActor.run { () -> (name: String, bundleId: String)? in
+        let (scoped, scopeResolution, turnGranted) = await MainActor.run {
+            () -> ((name: String, bundleId: String)?, GeneralChatScopeResolver.Resolution, Set<String>) in
             // Start this turn's trace clean; a stale one would be attached to the answer.
             aiMode.routerTrace = []
             // General Chat's app picker is an explicit scope too. With exactly one app
@@ -446,14 +506,29 @@ extension DockCore {
             let selectedScope = chatFocusApps.count == 1
                 ? (chatFocusApps[0].name, chatFocusApps[0].bundleId) : nil
             let scoped = scopedChatApp() ?? selectedScope
+            let resolution = resolvedTurnScope(for: query)
+            let granted = turnGrantedBundleIds(for: query, resolution: resolution)
             actionTraceStep(
                 scoped.map { "Reading \($0.name) capabilities…" }
                     ?? "Reading available capabilities…")
-            return scoped
+            return (scoped, resolution, granted)
+        }
+        if case .ambiguous(let candidates) = scopeResolution,
+            let question = CrossAppGeneralChatClarifier.ambiguousScopeQuestion(
+                candidates: candidates)
+        {
+            await MainActor.run {
+                aiMode.loadingStatus = nil
+                aiMode.actionProgress = nil
+                aiMode.pendingToolChips = ["No tools ran"]
+                aiMode.routerTrace.append(
+                    "Clarification required: ambiguous app (\(candidates.joined(separator: ", ")))")
+            }
+            return question
         }
         let resolution = await GeneralAIActionResolver.shared.resolve(
             query: query,
-            chatAllowedBundleIds: chatGrantedBundleIds(),
+            chatAllowedBundleIds: turnGranted,
             scopedApp: scoped,
             onStep: { [self] text in
                 MainActor.assumeIsolated { actionTraceStep(text) }
@@ -887,9 +962,10 @@ extension DockCore {
                 {
                     await MainActor.run { aiMode.loadingStatus = "Reading \(appLabel) menus…" }
                     await MenuWarmCacheService.shared.warm(app: app, force: true)
+                    let followUpGranted = await MainActor.run { turnGrantedBundleIds(for: query) }
                     let refreshed = await GeneralAIActionResolver.shared.resolve(
                         query: query,
-                        chatAllowedBundleIds: chatGrantedBundleIds(),
+                        chatAllowedBundleIds: followUpGranted,
                         scopedApp: scopedChatApp(),
                         onStep: { [self] text in
                             MainActor.assumeIsolated { actionTraceStep(text) }
