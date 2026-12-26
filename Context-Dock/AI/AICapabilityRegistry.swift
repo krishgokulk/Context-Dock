@@ -229,6 +229,13 @@ final class CapabilityRegistry {
         }
     }
 
+    /// Whether at least one capability is explicitly scoped to `bundleID`
+    /// (`cap.appBundleID == bundleID`), excluding global (`appBundleID == nil`) entries.
+    func hasAppScopedCapabilities(for bundleID: String) -> Bool {
+        guard !bundleID.isEmpty else { return false }
+        return capabilitiesByID.values.contains { $0.appBundleID == bundleID }
+    }
+
     func register(_ capability: AICapability) {
         capabilitiesByID[capability.id] = capability
     }

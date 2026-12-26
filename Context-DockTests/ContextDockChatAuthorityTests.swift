@@ -145,4 +145,36 @@ struct ContextDockChatAuthorityTests {
             !GeneralAIActionExecutor.suppressesAdapterPrompt(
                 ChatRouteResolver.executionApproval(for: write)))
     }
+
+    @Test func arbitraryBundleDoesNotGetAdapterLevelFromGlobalCapabilities() {
+        let arbitraryBundle = "com.example.issue572.nonexistent"
+        // Confirm the test exercises the real hazard: global capabilities are present.
+        #expect(!CapabilityRegistry.shared.capabilities(for: arbitraryBundle).isEmpty)
+        #expect(!CapabilityRegistry.shared.hasAppScopedCapabilities(for: arbitraryBundle))
+        #expect(!CapabilityRegistry.shared.hasAppScopedCapabilities(for: ""))
+        #expect(!DockCore.hasAppAdapterOrCapability(for: arbitraryBundle))
+        #expect(AppAccessPolicy.level(for: arbitraryBundle) == .awareness)
+        #expect(AppAccessPolicy.level(for: arbitraryBundle, chatGranted: [arbitraryBundle]) == .menuOnly)
+    }
+
+    @Test func bundleScopedCapabilityGrantsAdapterLevel() {
+        let bundleID = "com.example.issue572.scoped"
+        let capabilityID = "test.issue572.scopedAction"
+        let registry = CapabilityRegistry.shared
+        registry.register(
+            AICapability(
+                id: capabilityID,
+                title: "Issue 572 Test Action",
+                appBundleID: bundleID,
+                inputSchema: AICapabilityInputSchema(fields: []),
+                riskLevel: .low,
+                executor: { _ in AICapabilityExecutionResult(success: true, output: "") }
+            )
+        )
+        defer { registry.removeCapability(id: capabilityID) }
+
+        #expect(registry.hasAppScopedCapabilities(for: bundleID))
+        #expect(DockCore.hasAppAdapterOrCapability(for: bundleID))
+        #expect(AppAccessPolicy.level(for: bundleID) == .adapter)
+    }
 }

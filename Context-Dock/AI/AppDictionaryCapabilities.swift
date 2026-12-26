@@ -59,8 +59,7 @@ enum AppDictionaryCapabilities {
             guard activeGrants.contains(manifest.bundleID) else { continue }
             // The adapter rung already serves this app — Mail, Messages, Music, Safari,
             // Finder all do — so the dictionary stays out of its way (plan §2c).
-            let adapterServesApp = registry.capabilities(for: manifest.bundleID)
-                .contains { $0.appBundleID == manifest.bundleID }
+            let adapterServesApp = registry.hasAppScopedCapabilities(for: manifest.bundleID)
             guard !adapterServesApp else { continue }
             if !manifest.classes.isEmpty {
                 if registerQuery(manifest, in: registry) {
