@@ -12,10 +12,11 @@ import SwiftUI
 final class InspectorDetailPanelController {
     private let panel: NSPanel
     private let model = InspectorDetailModel()
+    private var onCaptureBug: ((_ note: String, _ expectedBounds: String) -> Void)?
 
     init() {
         panel = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 400, height: 210),
+            contentRect: CGRect(x: 0, y: 0, width: 420, height: 295),
             styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -26,10 +27,22 @@ final class InspectorDetailPanelController {
         panel.isReleasedWhenClosed = false
         panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: InspectorDetailView(model: model))
+        panel.contentView = NSHostingView(
+            rootView: InspectorDetailView(
+                model: model,
+                onCaptureBug: { [weak self] note, expected in
+                    self?.onCaptureBug?(note, expected)
+                }
+            )
+        )
     }
 
-    func present(registration: InspectRegistration, ordinal: Int?, isExactRegion: Bool) {
+    func present(
+        registration: InspectRegistration,
+        ordinal: Int?,
+        isExactRegion: Bool,
+        onCaptureBug: @escaping (_ note: String, _ expectedBounds: String) -> Void
+    ) {
         model.id = registration.key.id.rawValue
         model.ordinal = ordinal
         model.source = "\(registration.source.file):\(registration.source.line)"
@@ -37,6 +50,9 @@ final class InspectorDetailPanelController {
         model.frame = registration.frameInWindowRoot
         model.windowID = registration.key.windowID.rawValue
         model.precision = isExactRegion ? "Exact instrumented region" : "Nearest instrumented ancestor"
+        model.note = ""
+        model.expectedBounds = ""
+        self.onCaptureBug = onCaptureBug
 
         if !panel.isVisible {
             panel.center()
@@ -45,6 +61,7 @@ final class InspectorDetailPanelController {
     }
 
     func close() {
+        onCaptureBug = nil
         panel.orderOut(nil)
     }
 }
@@ -58,10 +75,13 @@ final class InspectorDetailModel: ObservableObject {
     @Published var frame = CGRect.zero
     @Published var windowID = 0
     @Published var precision = ""
+    @Published var note = ""
+    @Published var expectedBounds = ""
 }
 
 private struct InspectorDetailView: View {
     @ObservedObject var model: InspectorDetailModel
+    let onCaptureBug: (_ note: String, _ expectedBounds: String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -80,6 +100,26 @@ private struct InspectorDetailView: View {
             )
             row("Window", "\(model.windowID)")
             row("Precision", model.precision)
+
+            Divider()
+
+            TextField("One-line note (optional)", text: $model.note)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+
+            TextField("Expected bounds / layout (optional)", text: $model.expectedBounds)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+
+            HStack {
+                Spacer()
+                Button("Capture Bug") {
+                    onCaptureBug(model.note, model.expectedBounds)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityIdentifier("inspector.captureBug")
+            }
 
             Spacer(minLength: 0)
         }

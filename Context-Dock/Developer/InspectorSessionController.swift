@@ -55,6 +55,16 @@ final class InspectorSessionController {
         detailPanel = nil
     }
 
+    /// Locks a specific registration for DEBUG hand checks without synthetic Option-clicks.
+    func lockForHandCheck(_ registration: InspectRegistration) {
+        if !state.isEnabled { enable() }
+        if state.lock(registration.key), registry.registration(for: registration.key) != nil {
+            redraw()
+        } else {
+            presentDetailPanel(for: registration)
+        }
+    }
+
     /// Screen point → the window under it → that window's root space → the registry.
     ///
     /// This is the only place a hit is decided, and it uses the P0 converter verbatim. There is
@@ -223,11 +233,43 @@ final class InspectorSessionController {
     private func presentDetailPanel(for registration: InspectRegistration) {
         let panel = detailPanel ?? InspectorDetailPanelController()
         detailPanel = panel
+        let ordinal = registry.ordinal(for: registration.key)
+        let exact = isExactRegion(registration)
         panel.present(
             registration: registration,
-            ordinal: registry.ordinal(for: registration.key),
-            isExactRegion: isExactRegion(registration)
+            ordinal: ordinal,
+            isExactRegion: exact,
+            onCaptureBug: { [weak self] note, expectedBounds in
+                self?.captureBugPacket(
+                    for: registration,
+                    ordinal: ordinal,
+                    isExactRegion: exact,
+                    note: note,
+                    expectedBounds: expectedBounds
+                )
+            }
         )
+    }
+
+    private func captureBugPacket(
+        for registration: InspectRegistration,
+        ordinal: Int?,
+        isExactRegion: Bool,
+        note: String,
+        expectedBounds: String
+    ) {
+        let binding = bindings.binding(for: registration.key.windowID)
+        let packet = UIBugPacketBuilder.capture(
+            registration: registration,
+            ordinal: ordinal,
+            isExactRegion: isExactRegion,
+            note: note,
+            expectedBounds: expectedBounds,
+            window: binding?.window,
+            rootView: binding?.rootView
+        )
+        DoraXDiagnosticCapture.shared.recordBugPacket(packet)
+        disable()
     }
 
     /// P0 records no descendant coverage, so this is a statement about registry precision —
