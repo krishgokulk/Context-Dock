@@ -19,6 +19,7 @@ final class DoraXDiagnosticCapture: ObservableObject {
     static let shared = DoraXDiagnosticCapture()
 
     @Published private(set) var recent: [DoraXDiagnosticReport] = []
+    @Published private(set) var recentBugPackets: [UIBugPacket] = []
 
     private let maxKept = 10
 
@@ -30,7 +31,19 @@ final class DoraXDiagnosticCapture: ObservableObject {
         if recent.count > maxKept { recent.removeFirst(recent.count - maxKept) }
     }
 
-    var latest: DoraXDiagnosticReport? { recent.last }
+    func recordBugPacket(_ packet: UIBugPacket) {
+        recentBugPackets.append(packet)
+        if recentBugPackets.count > maxKept {
+            recentBugPackets.removeFirst(recentBugPackets.count - maxKept)
+        }
+    }
 
-    func clear() { recent = [] }
+    var latest: DoraXDiagnosticReport? { recent.last }
+    var latestBugPacket: UIBugPacket? { recentBugPackets.last }
+    var hasCaptures: Bool { !recent.isEmpty || !recentBugPackets.isEmpty }
+
+    func clear() {
+        recent = []
+        recentBugPackets = []
+    }
 }

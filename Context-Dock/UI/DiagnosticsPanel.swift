@@ -15,7 +15,8 @@ import SwiftUI
 struct DiagnosticsPanel: View {
     @ObservedObject private var capture = DoraXDiagnosticCapture.shared
 
-    @State private var copied = false
+    @State private var copiedReport = false
+    @State private var copiedBugPacket = false
     @State private var handoff: String?
 
     var body: some View {
@@ -24,22 +25,33 @@ struct DiagnosticsPanel: View {
                 Label("Diagnostics", systemImage: "stethoscope")
                     .font(.headline)
                 Spacer()
-                if !capture.recent.isEmpty {
-                    Button("Clear") { capture.clear() }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
+                if capture.hasCaptures {
+                    Button("Clear") {
+                        capture.clear()
+                        copiedReport = false
+                        copiedBugPacket = false
+                        handoff = nil
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 }
             }
 
-            if let latest = capture.latest {
-                report(latest)
-            } else {
-                Text("No failures recorded this session. When a request fails, its full "
-                    + "state is captured here — provider, model, scope, what actually ran "
+            if !capture.hasCaptures {
+                Text("No failures or UI bug packets recorded this session. When a request fails, "
+                    + "its full state is captured here — provider, model, scope, what actually ran "
                     + "— so it can be diagnosed without reproducing it first.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let latest = capture.latest {
+                report(latest)
+            }
+
+            if let packet = capture.latestBugPacket {
+                bugPacketView(packet)
             }
 
             if let handoff {
@@ -77,14 +89,65 @@ struct DiagnosticsPanel: View {
             HStack(spacing: 8) {
                 Button {
                     latest.copyToPasteboard()
-                    copied = true
+                    copiedReport = true
                 } label: {
-                    Label(copied ? "Copied" : "Copy report", systemImage: "doc.on.doc")
+                    Label(copiedReport ? "Copied" : "Copy report", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
 
                 Button {
-                    handToClaudeCode(latest)
+                    handToClaudeCode(latest.repairPrompt())
+                } label: {
+                    Label("Hand to Claude Code", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!ClaudeCodeCLIService.isInstalled)
+                .help(
+                    ClaudeCodeCLIService.isInstalled
+                        ? "Copies a repair prompt and opens the repository"
+                        : "Needs Claude Code installed")
+            }
+        }
+    }
+
+    private func bugPacketView(_ packet: UIBugPacket) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "ladybug.fill")
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(packet.displayIdentifier)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(packet.sourceFile):\(packet.sourceLine)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    if !packet.note.isEmpty {
+                        Text(packet.note)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if capture.recentBugPackets.count > 1 {
+                        Text("\(capture.recentBugPackets.count) UI bug packets captured this session")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+
+            HStack(spacing: 8) {
+                Button {
+                    packet.copyToPasteboard()
+                    copiedBugPacket = true
+                } label: {
+                    Label(copiedBugPacket ? "Copied" : "Copy bug packet", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    handToClaudeCode(packet.repairPrompt())
                 } label: {
                     Label("Hand to Claude Code", systemImage: "arrow.up.forward.app")
                 }
@@ -102,9 +165,9 @@ struct DiagnosticsPanel: View {
     /// the user starts the session and reads the diff. An app that rebuilds itself
     /// unattended can break itself with nobody watching and no diff to review — the speed
     /// gained is not worth the failure it invites.
-    private func handToClaudeCode(_ report: DoraXDiagnosticReport) {
+    private func handToClaudeCode(_ prompt: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report.repairPrompt(), forType: .string)
+        NSPasteboard.general.setString(prompt, forType: .string)
         handoff = "Repair prompt copied. Open the DoraX repo in a terminal, run `claude`, "
             + "and paste it — that session has the tools to read the source and fix it."
     }
