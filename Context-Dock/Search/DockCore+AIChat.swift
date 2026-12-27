@@ -2459,6 +2459,11 @@ extension DockCore {
             if dockScope.isGlobalScope { return "General" }
             return scopedAppName.isEmpty ? frontmost.name : scopedAppName
         }()
+        // Invariant: Global Context / General Chat memory commands stay in Tier 3 global memory
+        // and never read, write, edit, or delete the frontmost app's Pet memory (#340).
+        let memoryBundleID: String? = effectiveBundleId.isEmpty ? nil : effectiveBundleId
+        let memoryAppName: String? = dockScope.isGlobalScope ? nil : effectiveAppName
+        let memoryConversationKind: ConversationKind? = dockScope.isGlobalScope ? .general : nil
         let frontmostTaskPlan = FrontmostAppTaskPlan.make(
             query: query,
             bundleId: effectiveBundleId,
@@ -2517,7 +2522,7 @@ extension DockCore {
         }
         if let memoryAnswer = MarkdownMemoryStore.shared.replaceFromCommand(
             query,
-            appBundleID: scopedBundleId.isEmpty ? frontmost.bundleID : scopedBundleId
+            appBundleID: memoryBundleID
         ) {
             l2.chatMessages.append(AIChatMessage(role: .user, content: query))
             l2.chatMessages.append(
@@ -2532,7 +2537,7 @@ extension DockCore {
         }
         if let memoryAnswer = MarkdownMemoryStore.shared.forgetFromCommand(
             query,
-            appBundleID: scopedBundleId.isEmpty ? frontmost.bundleID : scopedBundleId
+            appBundleID: memoryBundleID
         ) {
             l2.chatMessages.append(AIChatMessage(role: .user, content: query))
             l2.chatMessages.append(
@@ -2547,8 +2552,9 @@ extension DockCore {
         }
         if let memoryAnswer = MarkdownMemoryStore.shared.remember(
             query,
-            appBundleID: scopedBundleId.isEmpty ? frontmost.bundleID : scopedBundleId,
-            appName: scopedAppName.isEmpty ? frontmost.name : scopedAppName
+            appBundleID: memoryBundleID,
+            appName: memoryAppName,
+            conversationKind: memoryConversationKind
         ) {
             l2.chatMessages.append(AIChatMessage(role: .user, content: query))
             l2.chatMessages.append(AIChatMessage(role: .assistant, content: memoryAnswer))
@@ -2570,7 +2576,7 @@ extension DockCore {
         }
         if let memoryAnswer = MarkdownMemoryStore.shared.recallAnswer(
             for: query,
-            appBundleID: scopedBundleId.isEmpty ? frontmost.bundleID : scopedBundleId
+            appBundleID: memoryBundleID
         ) {
             l2.chatMessages.append(AIChatMessage(role: .user, content: query))
             l2.chatMessages.append(

@@ -59,4 +59,36 @@ struct MemoryPrivacyContractTests {
             atPath: root.appendingPathComponent("observed.md").path
         ) == false)
     }
+
+    @Test
+    func globalScopeMemoryCommandsDoNotTouchAppPetMemory() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MemoryPrivacyGlobalScope-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MarkdownMemoryStore(rootOverride: root)
+
+        let petResult = store.remember(
+            "Remember that Safari sidebar stays collapsed.",
+            appBundleID: "com.apple.Safari",
+            appName: "Safari"
+        )
+        #expect(petResult?.contains("Safari memory") == true)
+
+        // Global scope (appBundleID: nil) must not recall, replace, or forget the Safari Pet fact.
+        let recall = store.recallAnswer(for: "What do you remember about Safari sidebar?", appBundleID: nil)
+        #expect(recall?.contains("Safari sidebar stays collapsed") != true)
+
+        let replace = store.replaceFromCommand(
+            "Replace memory Safari sidebar stays collapsed with Safari sidebar stays expanded",
+            appBundleID: nil
+        )
+        #expect(replace?.contains("couldn’t find") == true)
+
+        let forget = store.forgetFromCommand("Forget Safari sidebar stays collapsed", appBundleID: nil)
+        #expect(forget?.contains("couldn’t find") == true)
+
+        let appMemory = root.appendingPathComponent("apps/com.apple.Safari.md")
+        let markdown = try String(contentsOf: appMemory, encoding: .utf8)
+        #expect(markdown.contains("- Safari sidebar stays collapsed"))
+    }
 }
