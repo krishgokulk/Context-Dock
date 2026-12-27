@@ -114,6 +114,80 @@ struct AntigravitySubscriptionTests {
         }
     }
 
+    @Test func emptySuccessWithDeniedActionsReportsToolDenialAndLogsSummary() throws {
+        let suite = "AntigravityEmptySuccess-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: DoraXTurnLog.enabledKey)
+        let logURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agy-empty-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: logURL) }
+        let sink = DoraXTurnLog.Sink(defaults: defaults, fileURL: logURL)
+
+        let transcript = [
+            #"{"event":"init","init":{"cwd":"/tmp/secret-prompt-free"}}"#,
+            #"{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}"#,
+            #"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response"}}"#,
+            #"{"event":"step_update","step_update":{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"call_mcp_tool"}}"#,
+            #"{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"mcp","display_name":"McpTool"}]}}"#,
+        ].joined(separator: "\n")
+
+        #expect(throws: AntigravityCLIService.Failure.failed(
+            "Antigravity tried to use a tool (mcp) that headless mode could not approve, so it returned no answer."
+        )) {
+            try AntigravityCLIService.subscriptionAnswer(
+                transcript: transcript,
+                stderr: "agy: no output produced — a tool required the \"mcp\" permission.",
+                status: 0,
+                turnLogSink: sink)
+        }
+        sink.flush()
+        let logged = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(logged.contains("antigravity empty answer"))
+        #expect(logged.contains("completed=0 streamed=0 finalRaw=0 final=0"))
+        #expect(logged.contains("events=[init,step_update:user_input,step_update:agent_response,step_update:tool,result]"))
+        #expect(logged.contains("denied=[mcp]"))
+        #expect(!logged.contains("secret-prompt-free"))
+    }
+
+    @Test func emptySuccessAfterNoiseStrippingReportsFilteredOutput() throws {
+        let suite = "AntigravityStrippedNoise-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: DoraXTurnLog.enabledKey)
+        let logURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agy-noise-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: logURL) }
+        let sink = DoraXTurnLog.Sink(defaults: defaults, fileURL: logURL)
+
+        let noise = "<claude-mem-context>plugin diagnostic only</claude-mem-context>"
+        let transcript = """
+            {"event":"result","result":{"status":"SUCCESS","response":"\(noise)"}}
+            """
+        #expect(throws: AntigravityCLIService.Failure.failed(
+            "Antigravity returned only filtered plugin output."
+        )) {
+            try AntigravityCLIService.subscriptionAnswer(
+                transcript: transcript, status: 0, turnLogSink: sink)
+        }
+        sink.flush()
+        let logged = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(logged.contains("completed=\(noise.count) streamed=0 finalRaw=\(noise.count) final=0"))
+        #expect(logged.contains("denied=[]"))
+        #expect(!logged.contains("plugin diagnostic only"))
+    }
+
+    @Test func emptySuccessWithoutDeniedActionsFallsBackToStderrOrGeneric() throws {
+        let transcript = #"{"event":"result","result":{"status":"SUCCESS","response":""}}"#
+        #expect(throws: AntigravityCLIService.Failure.failed("agy exited without output")) {
+            try AntigravityCLIService.subscriptionAnswer(
+                transcript: transcript, stderr: "agy exited without output", status: 0)
+        }
+        #expect(throws: AntigravityCLIService.Failure.failed("Antigravity returned an empty answer.")) {
+            try AntigravityCLIService.subscriptionAnswer(transcript: transcript, status: 0)
+        }
+    }
+
     @Test func settingsSearchFindsAntigravityUnderAskAndProviders() {
         #expect(SettingsSearch.matches("settings antigravity").contains(.aiProviders))
         #expect(SettingsSearch.matches("agy").contains(.aiProviders))

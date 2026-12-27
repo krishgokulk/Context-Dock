@@ -243,11 +243,61 @@ enum AntigravityCLIService {
         }
     }
 
+    struct TranscriptSummary: Equatable, Sendable {
+        let events: [String]
+        let deniedActions: [String]
+    }
+
+    /// Collects distinct event/step types and any auto-denied actions from a `stream-json`
+    /// transcript without capturing prompt text, tool arguments, or user data.
+    nonisolated static func transcriptSummary(transcript: String) -> TranscriptSummary {
+        var events: [String] = []
+        var seenEvents: Set<String> = []
+        var deniedActions: [String] = []
+        var seenDenied: Set<String> = []
+
+        for rawLine in transcript.split(whereSeparator: \.isNewline) {
+            let trimmed = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let event = object["event"] as? String
+            else { continue }
+
+            let label: String
+            if event == "step_update",
+               let update = object["step_update"] as? [String: Any],
+               let stepType = update["step_type"] as? String, !stepType.isEmpty {
+                label = "step_update:\(stepType)"
+            } else {
+                label = event
+            }
+            if seenEvents.insert(label).inserted {
+                events.append(label)
+            }
+
+            if event == "result",
+               let result = object["result"] as? [String: Any],
+               let denied = result["denied_actions"] as? [[String: Any]] {
+                for item in denied {
+                    let action = (item["action"] as? String)
+                        ?? (item["display_name"] as? String)
+                        ?? ""
+                    let clean = action.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !clean.isEmpty, seenDenied.insert(clean).inserted {
+                        deniedActions.append(clean)
+                    }
+                }
+            }
+        }
+        return TranscriptSummary(events: events, deniedActions: deniedActions)
+    }
+
     /// Reduces a full `stream-json` transcript into a verified answer or throws on incomplete/failed turns.
     nonisolated static func subscriptionAnswer(
         transcript: String,
         stderr: String = "",
-        status: Int32
+        status: Int32,
+        turnLogSink: DoraXTurnLog.Sink = DoraXTurnLog.standard
     ) throws -> String {
         let events = transcript.split(whereSeparator: \.isNewline).map { parse(streamLine: String($0)) }
         if let failure = events.compactMap({ event -> String? in
@@ -272,8 +322,8 @@ enum AntigravityCLIService {
             }
         }
 
+        let errText = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         guard status == 0, let completed = completedResponse else {
-            let errText = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure.failed(errText.isEmpty
                 ? "Antigravity did not finish. Update `agy`, check sign-in, and retry."
                 : errText)
@@ -283,6 +333,27 @@ enum AntigravityCLIService {
             : completed
         let final = ChatAnswerSanitizer.stripPluginNoise(finalRaw)
         guard !final.isEmpty else {
+            let summary = transcriptSummary(transcript: transcript)
+            let eventList = summary.events.joined(separator: ",")
+            let deniedList = summary.deniedActions.joined(separator: ",")
+            if turnLogSink.isEnabled {
+                turnLogSink.record(
+                    "antigravity empty answer — status=\(status) completed=\(completed.count) "
+                        + "streamed=\(streamedText.count) finalRaw=\(finalRaw.count) final=\(final.count) "
+                        + "events=[\(eventList)] denied=[\(deniedList)] stderrLen=\(errText.count)"
+                )
+            }
+            if !summary.deniedActions.isEmpty {
+                throw Failure.failed(
+                    "Antigravity tried to use a tool (\(deniedList)) that headless mode could not approve, so it returned no answer."
+                )
+            }
+            if !finalRaw.isEmpty {
+                throw Failure.failed("Antigravity returned only filtered plugin output.")
+            }
+            if !errText.isEmpty {
+                throw Failure.failed(errText)
+            }
             throw Failure.failed("Antigravity returned an empty answer.")
         }
         return final
