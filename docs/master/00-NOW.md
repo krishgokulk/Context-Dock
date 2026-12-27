@@ -17,14 +17,15 @@ editing. If another agent already owns overlapping work, reconcile its repo-visi
 do not duplicate, overwrite or reset its changes. The scheduled watch remains read-only and does
 not observe private agent sessions. Owner approval remains required for external actions.
 
-**Queue synced at integration HEAD `1aa966ea` (2026-12-26):** PRs **#571** (`2e4be893`, Issue **#57**),
-**#568** (`84cf3bc3`, Issue **#49**), and **#570** (`1aa966ea`, Issue **#56** Half 2), along with earlier
-merges **#569** (`f2478a42`), **#567** (`4e938c6e`), and **#565** (`da93c374`), are merged on
-`general-chat-agent` and recorded under *Done* below.
-Next active queue item for `/loop /builder`: **#572** (`CapabilityRegistry.capabilities(for:)`
-returns global `appBundleID == nil` capabilities, causing `AppAccessPolicy.level(for:)` to report
-`.adapter` for arbitrary bundle IDs — discovered during PR #571 review). No issue is currently
-`in-progress`.
+**Queue synced at integration HEAD `210d52b8` (2026-12-27):** PRs **#575** (`210d52b8`, Issue **#572**),
+**#571** (`2e4be893`, Issue **#57**), **#568** (`84cf3bc3`, Issue **#49**), and **#570**
+(`1aa966ea`, Issue **#56** Half 2), along with earlier merges **#569** (`f2478a42`), **#567**
+(`4e938c6e`), and **#565** (`da93c374`), are merged on `general-chat-agent` and recorded under
+*Done* below.
+Issue **#48** (shipped plugins upgrade path) was already implemented in `0c5024a8` and is being
+closed out with a `shipped:` search-alias filter fix and `PluginStateStore` survival test; **#343**
+was already merged in PR #366. Next active queue item: **#56 (Half 1)** (`menuSnapshotEvidence`
+snapshot age cutoff decision). No other issue is currently `in-progress`.
 
 #70, #69, #71, #73,
 #74 and #72 are implemented and hand-checked in the integration checkout. #73 uses a DEBUG-only
@@ -64,8 +65,10 @@ not assert its current CI or PR status.
 ## Queued (next)
 
 - **Ready in builder queue:**
-  1. **#572 `CapabilityRegistry.capabilities(for:)` / `AppAccessPolicy.level(for:)` scope leak:** `AICapabilityRegistry.swift:224-230` includes global `appBundleID == nil` capabilities, so `AppAccessPolicy.level(for:)` (`AppAccessLevel.swift:47`) reports `.adapter` for arbitrary bundle IDs whenever any global capability is registered. Audit bundle-specific vs bundle+global callers and add a strict bundle-scoped check (`[Issue #572](https://github.com/krishgokulk/Context-Dock/issues/572)`).
-  2. **Follow-ups after #572:** **#48** (shipped plugins upgrade path), **#56** Half 1 (`menuSnapshotEvidence` snapshot age cutoff decision), and **#343** (`App Pets 6/6`, milestone `1.0`).
+  1. **#56 (Half 1) `menuSnapshotEvidence` snapshot age cutoff decision** — Half 2 (`turn prepared` log for no-native-tools providers) merged in PR #570 (`1aa966ea`); Half 1 (snapshot age label vs gate) remains open in `[Issue #56](https://github.com/krishgokulk/Context-Dock/issues/56)`.
+- ~~**#572 `CapabilityRegistry.capabilities(for:)` / `AppAccessPolicy.level(for:)` scope leak**~~ — merged in PR #575 (`210d52b8`): checked bundle-scoped capabilities in `AppAccessPolicy`.
+- ~~**#48 Shipped plugins upgrade path**~~ — originally implemented in `0c5024a8` (`PluginShipped`, `PluginEssentials.seed`, `PluginSeedUpgradeTests`); audited and tightened to strip `shipped:` from `PluginSupersession.userVisibleKeywords(of:)` so `GlobalSearchService` does not index the stamp as a search alias, with explicit `PluginStateStore` survival coverage across upgrade and reset (`fix/48-shipped-plugin-upgrade`).
+- ~~**#343 App Pets Stage 6 — Bounded proactive behavior**~~ — already merged in PR #366 (2026-11-02); removed from follow-up queue.
 - ~~**#49 Corner folder hover card keyboard focus**~~ — merged in PR #568 (`84cf3bc3`): gated `PreviewFolderBrowser` keyboard browsing on `DockKeyRules.folderPreviewAcceptsKeyboard(pointerEnteredCard:)` inside `CornerPinPreviewCard`.
 - ~~**#57 Wire `GeneralChatScopeResolver` into Corner / `DockCore` General Chat paths**~~ — merged in PR #571 (`2e4be893`): wired `GeneralChatScopeResolver` and `CrossAppGeneralChatClarifier.ambiguousScopeQuestion(candidates:)` into `DockCore+GeneralAIActions.swift` / `DockCore+AIChat.swift` with `hasAppAdapterOrCapability(for:)` avoiding the #572 quirk.
 - ~~**#56 (Half 2) Clarify turn prepared log for no-native-tools providers**~~ — merged in PR #570 (`1aa966ea`): updated `AgentToolRegistry.swift` log line + added offline `ToolLessTypedInvocationTests`. Half 1 (snapshot age label vs gate) remains open in #56.

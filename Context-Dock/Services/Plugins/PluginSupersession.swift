@@ -55,6 +55,10 @@ enum PluginSupersession {
 
     /// The keywords a person wrote, without the bookkeeping.
     static func userVisibleKeywords(of manifest: PluginManifest) -> [String] {
-        manifest.keywords.filter { !$0.hasPrefix(prefix) && !$0.hasPrefix(replacesPrefix) }
+        manifest.keywords.filter {
+            !$0.hasPrefix(prefix)
+                && !$0.hasPrefix(replacesPrefix)
+                && !$0.hasPrefix(PluginShipped.prefix)
+        }
     }
 }
