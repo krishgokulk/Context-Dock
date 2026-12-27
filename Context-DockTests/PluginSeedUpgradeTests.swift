@@ -125,8 +125,44 @@ struct PluginSeedUpgradeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         try PluginEssentials.seed(into: root)
         let installed = try installedManifest(root, "sleep")
-        #expect(installed.keywords.contains { $0.hasPrefix(PluginShipped.prefix) })
+        let stampKeyword = try #require(installed.keywords.first { $0.hasPrefix(PluginShipped.prefix) })
+        let normalizedStamp = AppMenuCapabilityCache.normalize(stampKeyword)
         #expect(PluginShipped.userVisibleKeywords(of: installed)
             .allSatisfy { !$0.hasPrefix(PluginShipped.prefix) })
+        #expect(PluginSupersession.userVisibleKeywords(of: installed)
+            .allSatisfy { !$0.hasPrefix(PluginShipped.prefix) })
+        let doc = GlobalSearchService.SearchDocument(plugin: installed, icon: nil)
+        #expect(!doc.aliases.contains(normalizedStamp))
+        #expect(doc.aliases.allSatisfy { !$0.contains("shipped") })
+    }
+
+    @Test("Plugin state survives a shipped manifest upgrade and reset")
+    func stateSurvivesUpgradeAndReset() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stateStore = PluginStateStore(
+            root: root.appendingPathComponent("state", isDirectory: true))
+
+        // Seed an older stamped manifest, then persist user state.
+        var old = try #require(PluginEssentials.all.first { $0.id == "sleep" })
+        old.description = "An older description"
+        old.keywords = PluginShipped.stamped(old.keywords, with: PluginShipped.stamp(for: old))
+        try write(old, to: root)
+        stateStore.set("customKey", to: .string("keep-me"), for: old)
+
+        // Upgrading an untouched shipped copy replaces the manifest without touching state.
+        try PluginEssentials.seed(into: root)
+        let upgraded = try installedManifest(root, "sleep")
+        #expect(upgraded.description != "An older description")
+        #expect(stateStore.state(for: upgraded)["customKey"] == .string("keep-me"))
+
+        // Explicit reset also leaves state intact.
+        var edited = upgraded
+        edited.name = "My Sleep"
+        try write(edited, to: root)
+        try PluginEssentials.reset(pluginID: "sleep", in: root)
+        let reset = try installedManifest(root, "sleep")
+        #expect(reset.name == "Sleep")
+        #expect(stateStore.state(for: reset)["customKey"] == .string("keep-me"))
     }
 }
