@@ -138,4 +138,36 @@ struct ObservedMenuEvidenceTests {
         #expect(evidence != nil)
         #expect(evidence?.root.lowercased() == "playback")
     }
+
+    // MARK: - Snapshot age gates the direct-answer path, keeps labelled prompt evidence (#56)
+
+    @Test func directAnswerAcceptsOnlyFreshSnapshots() {
+        let maxAge = AppScopedChatService.directAnswerMenuSnapshotMaxAge
+        for freshAge in [0, 30, maxAge] {
+            let evidence = AppScopedChatService.menuSnapshotEvidence(
+                query: "what did i watch before?", appName: "Safari",
+                paths: safariMenus, age: freshAge)
+            #expect(evidence?.isFreshForDirectAnswer == true, "age \(freshAge)s should be fresh")
+            #expect(evidence?.age == freshAge)
+        }
+    }
+
+    @Test func directAnswerSkipsStaleOrUnknownSnapshotsWhileKeepingPromptBlock() {
+        let maxAge = AppScopedChatService.directAnswerMenuSnapshotMaxAge
+        let cases: [(TimeInterval?, String)] = [
+            (maxAge + 1, "observed 30 minutes ago"),
+            (1_700 * 60, "observed 1700 minutes ago"),
+            (nil, "from the app's saved menu snapshot"),
+            (-5, "observed just now"),
+        ]
+        for (age, expectedFreshness) in cases {
+            let evidence = AppScopedChatService.menuSnapshotEvidence(
+                query: "what did i watch before?", appName: "Safari",
+                paths: safariMenus, age: age)
+            #expect(evidence != nil, "stale evidence stays available for the labelled prompt block")
+            #expect(evidence?.isFreshForDirectAnswer == false)
+            #expect(evidence?.freshness == expectedFreshness)
+            #expect(evidence?.promptBlock.contains(expectedFreshness) == true)
+        }
+    }
 }

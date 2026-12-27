@@ -81,11 +81,36 @@ enum AppScopedChatService {
         var usedPrivateContext = false
     }
 
+    /// Maximum age (seconds) for an observed menu snapshot to short-circuit a turn with a
+    /// direct answer instead of consulting the model/readers. Older snapshots stay available
+    /// in the prompt block with their freshness label so stale state is never presented as a
+    /// live direct answer (#56).
+    static let directAnswerMenuSnapshotMaxAge: TimeInterval = 30 * 60
+
     struct ObservedMenuEvidence: Equatable {
         let appName: String
         let root: String
         let freshness: String
         let entries: [String]
+        let age: TimeInterval?
+
+        init(
+            appName: String, root: String, freshness: String, entries: [String],
+            age: TimeInterval? = nil
+        ) {
+            self.appName = appName
+            self.root = root
+            self.freshness = freshness
+            self.entries = entries
+            self.age = age
+        }
+
+        /// True when the snapshot is recent enough to return directly without consulting the
+        /// model or live readers. An unknown (`nil`) or negative age is treated as stale.
+        var isFreshForDirectAnswer: Bool {
+            guard let age else { return false }
+            return age >= 0 && age <= AppScopedChatService.directAnswerMenuSnapshotMaxAge
+        }
 
         var promptBlock: String {
             var lines = [
@@ -1490,7 +1515,7 @@ enum AppScopedChatService {
         }()
         return ObservedMenuEvidence(
             appName: appName, root: displayRoot, freshness: freshness,
-            entries: Array(entries.prefix(30)))
+            entries: Array(entries.prefix(30)), age: age)
     }
 
     static func menuSnapshotFactBlock(
@@ -2097,11 +2122,16 @@ enum AppScopedChatService {
             let evidence = observedMenuEvidence(
                 bundleID: bundleID, appName: appName, query: query)
         {
-            log.notice("stage: direct observed menu answer \(evidence.root, privacy: .public)")
-            TurnRecorder.current?.noteRouteSource(.rule)
-            return Answer(
-                text: evidence.directAnswer,
-                toolChips: ["Observed \(evidence.root) · \(evidence.freshness)"])
+            if evidence.isFreshForDirectAnswer {
+                log.notice("stage: direct observed menu answer \(evidence.root, privacy: .public)")
+                TurnRecorder.current?.noteRouteSource(.rule)
+                return Answer(
+                    text: evidence.directAnswer,
+                    toolChips: ["Observed \(evidence.root) · \(evidence.freshness)"])
+            }
+            log.notice(
+                "stage: skipped stale direct menu answer \(evidence.root, privacy: .public) (\(evidence.freshness, privacy: .public))"
+            )
         }
 
         // Which source this question should be answered from — live state, the app's own
