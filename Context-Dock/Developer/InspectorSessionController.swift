@@ -55,6 +55,16 @@ final class InspectorSessionController {
         detailPanel = nil
     }
 
+    /// Locks a specific registration for DEBUG hand checks without synthetic Option-clicks.
+    func lockForHandCheck(_ registration: InspectRegistration) {
+        if !state.isEnabled { enable() }
+        if state.lock(registration.key), registry.registration(for: registration.key) != nil {
+            redraw()
+        } else {
+            presentDetailPanel(for: registration)
+        }
+    }
+
     /// Screen point → the window under it → that window's root space → the registry.
     ///
     /// This is the only place a hit is decided, and it uses the P0 converter verbatim. There is

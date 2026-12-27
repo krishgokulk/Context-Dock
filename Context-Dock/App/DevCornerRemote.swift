@@ -16,6 +16,7 @@ enum DevCornerRemote {
     static let notificationName = Notification.Name("com.krishgokul.ContextDock.dev.corner")
     private static var observer: NSObjectProtocol?
     private static var liveFixtureWindow: NSWindow?
+    private static var diagnosticsWindow: NSWindow?
 
     static func start() {
         guard observer == nil else { return }
@@ -166,6 +167,10 @@ enum DevCornerRemote {
             }
             controller.prompt.isShowingScopeCard = open
             controller.refresh()
+        case "inspect":
+            runInspect(argument)
+        case "diagnostics":
+            runDiagnostics(argument)
         case "state":
             break
         default:
@@ -175,6 +180,123 @@ enum DevCornerRemote {
     }
 
     /// DEBUG-only real-window fixture for ScreenCaptureKit hand checks. It contains no owner data.
+    private static func runInspect(_ argument: String) {
+        let inspector = InspectorSessionController.shared
+        switch argument {
+        case "on":
+            inspector.enable()
+        case "off":
+            inspector.disable()
+        case "toggle":
+            inspector.toggle()
+        case "lock-sample":
+            let registry = InspectRegistry.shared
+            let windowID = registry.windowIDs().first
+            let registration = windowID.flatMap { registry.registrations(in: $0).first }
+                ?? InspectRegistration(
+                    key: InspectRegistryKey(
+                        windowID: InspectWindowID(rawValue: CornerDockController.shared.window?.windowNumber ?? 0),
+                        id: .generalChat.thread,
+                        instanceToken: UUID()
+                    ),
+                    frameInWindowRoot: CGRect(x: 24, y: 80, width: 472, height: 220),
+                    source: InspectSource(
+                        file: "Context-Dock/Search/GeneralChatSurface.swift",
+                        line: 38,
+                        type: "GeneralChatSurface"
+                    ),
+                    depth: 1
+                )
+            inspector.lockForHandCheck(registration)
+        default:
+            inspector.toggle()
+        }
+    }
+
+    private static func runDiagnostics(_ argument: String) {
+        switch argument {
+        case "close":
+            diagnosticsWindow?.orderOut(nil)
+        case "clear":
+            DoraXDiagnosticCapture.shared.clear()
+        case "capture-sample":
+            let registry = InspectRegistry.shared
+            let reg: InspectRegistration
+            if let wid = registry.windowIDs().first,
+               let live = registry.registrations(in: wid).first {
+                reg = live
+            } else {
+                reg = InspectRegistration(
+                    key: InspectRegistryKey(
+                        windowID: InspectWindowID(rawValue: CornerDockController.shared.window?.windowNumber ?? 0),
+                        id: .generalChat.thread,
+                        instanceToken: UUID()
+                    ),
+                    frameInWindowRoot: CGRect(x: 24, y: 80, width: 472, height: 220),
+                    source: InspectSource(
+                        file: "Context-Dock/Search/GeneralChatSurface.swift",
+                        line: 38,
+                        type: "GeneralChatSurface"
+                    ),
+                    depth: 1
+                )
+            }
+            let binding = InspectRootBindings.shared.binding(for: reg.key.windowID)
+            let targetWindow = binding?.window ?? CornerDockController.shared.window
+            let packet = UIBugPacketBuilder.capture(
+                registration: reg,
+                ordinal: registry.ordinal(for: reg.key),
+                isExactRegion: true,
+                note: "Hand-check sample capture",
+                expectedBounds: "height >= 240",
+                window: targetWindow,
+                rootView: binding?.rootView ?? targetWindow?.contentView
+            )
+            DoraXDiagnosticCapture.shared.recordBugPacket(packet)
+            writePacketDump(packet)
+            showDiagnosticsWindow()
+        default:
+            showDiagnosticsWindow()
+        }
+    }
+
+    private static func showDiagnosticsWindow() {
+        let window: NSWindow
+        if let existing = diagnosticsWindow {
+            window = existing
+        } else {
+            let created = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
+                styleMask: [.titled, .closable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            created.title = "DoraX Diagnostics (Hand Check)"
+            created.isReleasedWhenClosed = false
+            created.contentView = NSHostingView(
+                rootView: DiagnosticsPanel()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            )
+            created.center()
+            diagnosticsWindow = created
+            window = created
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func writePacketDump(_ packet: UIBugPacket) {
+        guard let directory = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Context-Dock") else { return }
+        try? packet.markdown().write(
+            to: directory.appendingPathComponent("last-ui-bug-packet.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+    }
+
     private static func startLiveFixture() {
         let window: NSWindow
         if let existing = liveFixtureWindow {

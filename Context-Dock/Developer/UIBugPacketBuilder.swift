@@ -103,17 +103,20 @@ enum UIBugPacketBuilder {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             let start = Date().addingTimeInterval(-windowSeconds)
             let position = store.position(date: start)
-            let rawEntries = try store.getEntries(at: position)
+            let predicate = NSPredicate(format: "date >= %@", start as NSDate)
+            let rawEntries = try store.getEntries(at: position, matching: predicate)
             let formatter = DateFormatter()
             formatter.dateFormat = "HH:mm:ss.SSS"
 
             var lines: [String] = []
             for entry in rawEntries {
-                guard let log = entry as? OSLogEntryLog else { continue }
+                guard let log = entry as? OSLogEntryLog, log.date >= start else { continue }
                 let ts = formatter.string(from: log.date)
                 let message = log.composedMessage.replacingOccurrences(of: "\n", with: " ")
                 lines.append("[\(ts)] \(log.subsystem): \(message)")
-                if lines.count >= maxEntries { break }
+            }
+            if lines.count > maxEntries {
+                lines = Array(lines.suffix(maxEntries))
             }
             return UIBugPacket.LogSlice(entries: lines, windowSeconds: windowSeconds)
         } catch {
