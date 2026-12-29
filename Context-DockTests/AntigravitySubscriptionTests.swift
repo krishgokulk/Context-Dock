@@ -188,6 +188,20 @@ struct AntigravitySubscriptionTests {
         }
     }
 
+    @Test func subscriptionPromptPrependsHeadlessTextOnlyInstruction() {
+        let withSystem = AntigravityCLIService.subscriptionPrompt(
+            systemPrompt: "You are DoraX.",
+            userTurn: "open a tab")
+        #expect(withSystem.hasPrefix(AntigravityCLIService.headlessTextOnlyInstruction))
+        #expect(withSystem.contains("Do NOT call any MCP tools"))
+        #expect(withSystem.contains("You are DoraX.\n\nopen a tab"))
+
+        let withoutSystem = AntigravityCLIService.subscriptionPrompt(
+            systemPrompt: "   \n ",
+            userTurn: "open a tab")
+        #expect(withoutSystem == AntigravityCLIService.headlessTextOnlyInstruction + "\n\nopen a tab")
+    }
+
     @Test func settingsSearchFindsAntigravityUnderAskAndProviders() {
         #expect(SettingsSearch.matches("settings antigravity").contains(.aiProviders))
         #expect(SettingsSearch.matches("agy").contains(.aiProviders))
