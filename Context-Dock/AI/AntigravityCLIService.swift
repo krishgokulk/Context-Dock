@@ -124,6 +124,29 @@ enum AntigravityCLIService {
         }
     }
 
+    /// Explicit contract prepended to every headless `agy --print` turn so the agent
+    /// answers in plain text instead of calling MCP/shell/file tools that headless mode
+    /// auto-denies (returning `status=SUCCESS` with empty `response` and `denied_actions`).
+    nonisolated static let headlessTextOnlyInstruction = """
+        [DoraX headless answer-only turn]
+        Do NOT call any MCP tools, shell commands, file tools, or external tools. \
+        Headless mode cannot approve tool permissions and will discard the turn with an empty answer. \
+        Reply directly in plain text. If the user asks to perform an action in a Mac app, \
+        describe the exact step or shortcut concisely without calling a tool.
+        """
+
+    /// Builds the full prompt for one headless Antigravity subscription turn.
+    nonisolated static func subscriptionPrompt(
+        systemPrompt: String,
+        userTurn: String
+    ) -> String {
+        let trimmedSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedSystem.isEmpty {
+            return headlessTextOnlyInstruction + "\n\n" + userTurn
+        }
+        return headlessTextOnlyInstruction + "\n\n" + trimmedSystem + "\n\n" + userTurn
+    }
+
     /// Pure argument builder for one non-interactive Antigravity subscription turn.
     /// Prompt is attached via `--print=<prompt>` so text beginning with `-` is never parsed as a flag.
     nonisolated static func subscriptionArguments(
@@ -392,9 +415,9 @@ enum AntigravityCLIService {
                 let fittedHistory = ChatHistoryBudget.fit(history, provider: .antigravitySubscription)
                 let userTurn = ClaudeCodeCLIService.promptWithHistory(
                     message: message, history: fittedHistory)
-                let fullPrompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? userTurn
-                    : systemPrompt + "\n\n" + userTurn
+                let fullPrompt = subscriptionPrompt(
+                    systemPrompt: systemPrompt,
+                    userTurn: userTurn)
 
                 let args = subscriptionArguments(
                     prompt: fullPrompt,
